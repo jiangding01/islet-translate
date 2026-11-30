@@ -72,11 +72,12 @@ export default defineConfig({
         suggested_key: { default: 'Alt+Shift+K', mac: 'MacCtrl+Shift+K' },
         description: '__MSG_manifest_commands_openPalette__',
       },
-      // macOS only: on Windows and Linux Alt+Shift+I is Chrome's feedback form and Ctrl+Shift+I
-      // the developer tools; the context menu works everywhere. See
+      // Not Alt+Shift+I: on Windows and Linux it is Chrome's feedback form (Ctrl+Shift+I the
+      // developer tools). A `default` is required: Chrome refuses to load the whole extension when
+      // a suggested_key has neither the current platform nor `default`. See
       // docs/plans/m4e1-input-translate.md, section 1. The fourth and last suggested key.
       'translate-input': {
-        suggested_key: { mac: 'MacCtrl+Shift+I' },
+        suggested_key: { default: 'Alt+Shift+Y', mac: 'MacCtrl+Shift+I' },
         description: '__MSG_manifest_commands_translateInput__',
       },
     },

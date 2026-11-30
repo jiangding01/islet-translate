@@ -93,13 +93,24 @@ assert.deepEqual(
   { default: 'Alt+Shift+K', mac: 'MacCtrl+Shift+K' },
   'Missing or changed open-palette shortcut',
 );
-// macOS only (docs/plans/m4e1-input-translate.md, section 1): Windows and Linux have no free
-// default, and the fourth suggested key is the last one Chrome allows.
+// Alt+Shift+I is Chrome's feedback form on Windows and Linux (docs/plans/m4e1-input-translate.md,
+// section 1); the fourth suggested key is the last one Chrome allows.
 assert.deepEqual(
   manifest.commands?.['translate-input']?.suggested_key,
-  { mac: 'MacCtrl+Shift+I' },
+  { default: 'Alt+Shift+Y', mac: 'MacCtrl+Shift+I' },
   'Missing or changed translate-input shortcut',
 );
+// Chrome refuses to load the whole extension when a suggested_key has neither the current
+// platform nor `default` (a mac-only key passes on macOS and breaks Windows and Linux; found by
+// the M4-E1 CI run). Every suggested key therefore carries a `default`.
+for (const [name, command] of Object.entries(manifest.commands ?? {})) {
+  const key = command?.suggested_key;
+  if (key === undefined) continue;
+  assert.ok(
+    typeof key === 'string' || (typeof key?.default === 'string' && key.default !== ''),
+    `Command ${name}: suggested_key needs a non-empty default`,
+  );
+}
 
 // The on-demand runtimes: the only web accessible resources, reachable only by the content
 // script through a dynamic URL.

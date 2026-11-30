@@ -39,7 +39,7 @@
 ## 方案
 
 ### 1. 入口
-- **快捷键**：新命令 `translate-input`，`suggested_key: { mac: 'MacCtrl+Shift+I' }`，**Windows/Linux 不设默认键**。依据：Chrome 官方帮助页写明 Windows/Linux 的 `Alt+Shift+I` 是「Open a feedback form」，`chrome.commands` 文档说部分 Chrome 快捷键始终优先、扩展无法覆盖；`Ctrl+Shift+I` 是开发者工具。这是总方案第 2 条预先定好的分支（「有冲突就不设默认快捷键，靠右键菜单」）。这是第 4 个、也是最后一个默认快捷键名额（上限是 4 个 suggested key，命令数本身不限）。用户可在 `chrome://extensions/shortcuts` 自己绑。
+- **快捷键**：新命令 `translate-input`，`suggested_key: { default: 'Alt+Shift+Y', mac: 'MacCtrl+Shift+I' }`。依据：Chrome 官方帮助页写明 Windows/Linux 的 `Alt+Shift+I` 是「Open a feedback form」，`chrome.commands` 文档说部分 Chrome 快捷键始终优先、扩展无法覆盖；`Ctrl+Shift+I` 是开发者工具。**原定「Windows/Linux 不设默认键」（总方案第 2 条的预定分支）不可行**：Chrome 要求 `suggested_key` 至少有当前平台的键或 `default`，否则拒绝加载整个扩展（只写 `mac` 在 macOS 上可用、在 Windows/Linux 上整个扩展加载失败；`default: ""`、`mac: ""` 同样被拒；2026-11-30 本机三种写法实验复现，CI 的 Linux e2e 全部失败即由此发现）。用户 2026-11-30 决定：Windows/Linux 默认用 `Alt+Shift+Y`（Chrome 帮助页列出的 Windows/Linux Alt+Shift 组合只有 I 反馈表单、A 聚焦非活动对话框、T 聚焦工具栏、N 分屏，Y 未被占用；S、K 是本扩展已用的），macOS 保持 `⌃⇧I`。这是第 4 个、也是最后一个默认快捷键名额（上限是 4 个 suggested key，命令数本身不限）。用户可在 `chrome://extensions/shortcuts` 修改。
 - **右键菜单**：新菜单项 `translate-input`，`contexts: ['editable']`，标题「翻译此输入框」，`documentUrlPatterns` 沿用 `MENU_URL_PATTERNS`。
 - **分发**：后台 `context-menu.ts` 的命令与菜单点击都发 `input.translate` 给顶层框架（`frameId: 0`）。菜单点击时带上 `info.frameId`：不为 0 说明右键点在 iframe 里，runtime 只提示「暂不支持网页内嵌框架里的输入框」。
 - **常驻层**：`bootstrap.ts` 加 `lazy('input')` 与 `onMessage('input.translate', …)`，`content.ts` 加一个 loader。和 palette、selection 完全同一个模式，不加任何常驻监听。
@@ -170,14 +170,14 @@
 | `src/lib/config/{schema,defaults,types,merge,paths}.ts` | `language.inputTarget` |
 | `src/entrypoints/options/GeneralPage.tsx` | 新增一行 |
 | `src/locales/{en,zh_CN,zh_TW}.yml` | 第 9 节文案 |
-| `scripts/check-size.mjs`、`scripts/check-build.mjs` | 预算；WAR 列表、`RUNTIME_KEYS`、`translate-input` 的 `suggested_key` 恰为 `{ mac: 'MacCtrl+Shift+I' }` 的断言 |
+| `scripts/check-size.mjs`、`scripts/check-build.mjs` | 预算；WAR 列表、`RUNTIME_KEYS`、`translate-input` 的 `suggested_key` 恰为 `{ default: 'Alt+Shift+Y', mac: 'MacCtrl+Shift+I' }`、且每条带 `suggested_key` 的命令都必须有非空 `default` 的断言 |
 | `tests/e2e/input.e2e.test.ts`（新）、`tests/e2e/fixtures/*` | 见「测试」 |
 | `CHANGELOG.md`、`HANDOFF.md`、`README*.md`、`docs/known-issues.md` | 文档同步（本批不改 `docs/dom-contract.md`） |
 
 ## 与既有约定的偏差
 | 原文 | 本稿 | 理由 |
 |---|---|---|
-| 规范 3.6：默认 `⌥I`，可选三连空格 | macOS `⌃⇧I`，Windows/Linux 无默认键 + 右键菜单，不做三连空格 | 总方案第 1、2 条已定 |
+| 规范 3.6：默认 `⌥I`，可选三连空格 | macOS `⌃⇧I`，Windows/Linux `Alt+Shift+Y` + 右键菜单，不做三连空格 | 总方案第 1 条已定；Windows/Linux 原定「无默认键」因 Chrome 规则不可行，改键见第 1 节（用户 2026-11-30 决定） |
 | 规范 3.6：在带 `[data-et-ignore]` 的元素中禁用 | 不做 | 这个属性目前不存在，加上就是新的对外 DOM 约定；代码编辑器、密码框已按选择器排除 |
 | 规范 3.6：右上角「翻译中」胶囊 + 下方 2.5 秒 Toast | 只有下方一个气泡，完成后 6 秒 | 一处 UI；「还原」按钮需要时间点到 |
 | 规范 3.6：失败 3 秒消失 | 失败 6 秒，带「重试」 | 给出可操作的下一步 |
@@ -217,7 +217,7 @@
 `npm run check`（含 `check:size`、`check:build`、`check:i18n`）与 `npm run build && npm run test:e2e` 全部通过。
 
 ## 真机验收（生产构建，`npm run build` 后加载 `.output/chrome-mv3`）
-1. macOS `⌃⇧I` 生效；Windows 或 Linux 上 `chrome://extensions/shortcuts` 里该命令为空、可自己绑。
+1. macOS `⌃⇧I`、Windows 或 Linux `Alt+Shift+Y` 生效，且不与页面或 Chrome 冲突。
 2. 兼容清单，每个站点做「翻译 → `⌘Z` / 还原 → 再翻译 → 发送或保存」：
    - 原生：任意搜索框、GitHub issue 评论框（`textarea`）；
    - `contenteditable`：普通 `contenteditable` 示例页；
@@ -261,7 +261,8 @@
 
 ## 附录 C：快捷键核实（2026-11-30）
 - Chrome 帮助「Chrome keyboard shortcuts」（https://support.google.com/chrome/answer/157179）：Windows/Linux 的 `Alt+Shift+I` 为「Open a feedback form」；`Ctrl+Shift+I` 为开发者工具；macOS 只列 `⌘⇧I`，未列 `⌃⇧I`。
-- `chrome.commands` 文档（https://developer.chrome.com/docs/extensions/reference/api/commands）：部分系统与 Chrome 快捷键始终优先、扩展不能覆盖；`suggested_key` 可只写 `mac` 等单个平台；建议快捷键最多 4 个。
+- `chrome.commands` 文档（https://developer.chrome.com/docs/extensions/reference/api/commands）：部分系统与 Chrome 快捷键始终优先、扩展不能覆盖；建议快捷键最多 4 个。
+- **更正（2026-11-30）**：原先「`suggested_key` 可只写 `mac` 等单个平台」的判断有误。只写单个平台会让其他平台的扩展加载失败：Chrome 要求至少有当前平台的键或 `default`。本机实验：只写 `windows`、加空 `default`、加空 `mac` 三种写法均失败（整个扩展被拒绝加载）。所以必须带非空 `default`，`check-build` 已加断言。
 
 ## 审查记录（第 1 稿，Opus 对抗式审查，2026-11-30）
 | 发现 | 处理 |
@@ -313,6 +314,10 @@
 6. **e2e 剪贴板**：按方案用 `Browser.grantPermissions` 授权后在页面里 `navigator.clipboard.readText()` 读回；为此在 harness 加了 `grantClipboard()`。
 7. **原生输入框「写了一半」一律退回原文**（审查 L2 与 T2(b) 的合并）：审查要求 setter 写了一半时用 setter 写回原文，同时要求 `maxlength` 截断（走 `execCommand` 那一步）的 e2e 最终为原文、显示「这个输入框不接受写入」。第 2 轮审查后定为：原生 `input`/`textarea` 无论哪一步写了一半，都**只用原生 setter** 写回原文，不调用 `undo`（撤的是撤销栈顶，可能是用户的历史，且会抢焦点）。写回前确认框里仍是这一步刚写完时的读数（`partial.after`），用户在等待窗口里改过就不碰；焦点已在页面别处时照样退回（第 3 轮审查后，焦点只决定气泡时长：已在别处时用 `FAILED_MS` 自动消失，否则常驻）。读回等于原文就显示 `input.rejected` + 复制译文；否则显示 `input.partial`，此时撤销栈顶通常就是我们 `exec` 那一步，`⌘Z` 提示属实。例外：等待窗口里用户打过字时，栈顶是用户的输入；setter 那一步写了一半、又被 setter 改成第三种内容后，`⌘Z` 能否撤回未验证（文案同样带 `$1`，不新增文案）。`contenteditable` 不退回（撤销历史归编辑器管），照常显示 `input.partial`。「还原」按钮在 `exec` 路径上仍先 `undo`（用户主动点的，且已校验写后快照一致）。
 8. **Chrome 不为 `execCommand` 派发 `beforeinput`**：e2e 实测（fixture 计数为 0），方案「最脆弱的假设」里「Chrome 会为它派发 `beforeinput`/`input`」的前半句不成立，编辑器只能从 `input` 事件或 DOM 变化里得知这次写入。所以审查 T2(a) 的「拦掉 beforeinput」无法让第 1 步失效，fixture 改为同时拦 `beforeinput` 并撤回带 `inputType` 的浏览器编辑，用来验证退到 setter。
+9. **快捷键改为 Windows/Linux `Alt+Shift+Y`**：原方案「Windows/Linux 不设默认键」会让这两个平台整个扩展加载失败（Chrome 要求 `suggested_key` 有当前平台的键或 `default`，原因与实验见第 1 节与附录 C），由 CI 的 Linux e2e 全部失败发现；用户 2026-11-30 决定改用 `Alt+Shift+Y`，macOS 仍为 `⌃⇧I`。
+
+### CI 修复（2026-11-30）
+快捷键改为 `{ default: 'Alt+Shift+Y', mac: 'MacCtrl+Shift+I' }`，并在 `scripts/check-build.mjs` 加断言：每条带 `suggested_key` 的命令都必须有非空 `default`，`translate-input` 的值恰为新值。README、CHANGELOG、HANDOFF 同步。
 
 ### 实现审查（check，第 1 轮，2026-11-30）
 | 发现 | 处理 |
