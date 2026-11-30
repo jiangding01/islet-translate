@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+## [0.7.0] - 2026-11-30
+
+### 本版要点
+- 翻译风格与术语库：用 AI 引擎翻译时可以选 5 种风格，也可以自定义；术语库最多 500 条，Google 和 AI 引擎都会按设定的译法翻出专有名词；术语支持 CSV、JSON 导入导出。
+- 输入框翻译与润色：在网页输入框里写好的文字可以一键译成外文（macOS `⌃⇧I`，Windows / Linux `Alt+Shift+Y`，也可以右键），或者用 AI 服务润色；可以还原，也可以撤销，草稿不留在缓存里。
+- AI 引擎更快更省：OpenAI、Gemini 默认用模型的最低思考档；自定义服务可以填写额外请求参数。
+- 首次安装欢迎页：装好就能看到一次真实翻译，并给出快捷键和「固定到工具栏」的提示。
+
 ### 新增
 - 用 OpenAI、Gemini 翻译时默认用模型的最低思考档，更快也更省 token；设置 → 翻译服务里 OpenAI、Gemini 的详情新增与 DeepSeek 相同的「思考模式」开关（默认关）。只对官方文档写明档位的模型生效：OpenAI 的 GPT-5 系列（含默认模型 `gpt-5-mini`）与 GPT-5.1 及以后的已收录模型，Gemini 2.5 Flash / Flash-Lite / Pro、3.x 与 Gemini 4 的已收录模型；OpenAI 只在接口地址是官方 `https://api.openai.com/v1` 时生效，改成代理地址后不下发。其他模型、别名（如 `gemini-flash-latest`）不显示开关，请求与以前相同。无法完全关闭思考的模型（如 `gpt-5-mini`、Gemini 2.5 Pro、Gemini 3.x）开关下方会说明「关闭时使用最低档」。测试连接也按这个开关发请求（#92）。
 - 内置 OpenAI 与每个自定义服务的详情里新增「额外请求参数（JSON）」：填一个 JSON 对象（例如 `{"reasoning_effort": "low"}`），会合并进每次翻译请求，用来给模型或网关传额外参数；`model`、`stream`、`messages` 不能被覆盖。不是 JSON 对象时当场提示、不保存，测试连接按钮不可用。测试连接会带上当前填写的内容。Gemini、DeepSeek 不开放此项（#92）。
@@ -310,7 +318,8 @@
 ### 文档
 - 2026-11-12：整理分模块技术方案 `docs/design/00–15`，把前期逆向研究资料归档。
 
-[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.6.0...HEAD
+[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/jiangding01/islet-translate/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/jiangding01/islet-translate/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/jiangding01/islet-translate/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/jiangding01/islet-translate/compare/v0.3.0...v0.4.0

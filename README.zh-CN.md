@@ -72,7 +72,7 @@
 
 **从 GitHub Release 下载**
 
-1. 打开 [Releases](https://github.com/jiangding01/islet-translate/releases) 页面，在最新版本里下载 `Islet-Translate-v<版本号>-chrome.zip`（例如 `Islet-Translate-v0.6.0-chrome.zip`）。
+1. 打开 [Releases](https://github.com/jiangding01/islet-translate/releases) 页面，在最新版本里下载 `Islet-Translate-v<版本号>-chrome.zip`（例如 `Islet-Translate-v0.7.0-chrome.zip`）。
 2. 解压后打开 `chrome://extensions`，启用「开发者模式」，点击「加载已解压的扩展程序」，选择解压出的文件夹。
 3. 可选：每个版本还附带一个 `.sha256` 文件。在 zip 所在目录运行 `sha256sum -c Islet-Translate-v<版本号>-chrome.zip.sha256`（macOS 用 `shasum -a 256 -c`）即可校验下载。
 
@@ -112,10 +112,10 @@ npm run build
 | 引擎 | 配置 |
 | --- | --- |
 | Google 翻译 | 免费，零配置，默认引擎 |
-| OpenAI | 自带 API 密钥 |
+| OpenAI | 自带 API 密钥；官方写明思考档位的模型默认用最低档（更快、更省），设置里还可填额外请求参数（JSON） |
 | DeepSeek | 自带 API 密钥；翻译默认关闭思考模式（更快、更省），可在设置里打开 |
-| Gemini | 自带 API 密钥，并填写模型 |
-| 自定义 | 任意 OpenAI 兼容接口，预设 Ollama、LM Studio、OpenRouter、硅基流动 |
+| Gemini | 自带 API 密钥，并填写模型；官方写明思考档位的模型默认用最低档 |
+| 自定义 | 任意 OpenAI 兼容接口，预设 Ollama、LM Studio、OpenRouter、硅基流动；可填额外请求参数（JSON） |
 
 添加自定义服务时，浏览器会请求访问该地址。最多可添加 10 个。
 
@@ -369,14 +369,15 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 | ✅ 已完成 | v0.5.0（GitHub Release） |
 | ✅ 已完成 | 体验债小批：AI 批量翻译逐段显示与撤回重译 |
 | ✅ 已完成 | v0.6.0（GitHub Release） |
+| ✅ 已完成 | M4-A AI 引擎的思考档位与额外请求参数 |
 | ✅ 已完成 | M4-B 翻译风格（5 个预设与自定义风格） |
 | ✅ 已完成 | M4-C 术语库与专有名词保护 |
 | ✅ 已完成 | M4-D 术语导入导出 |
 | ✅ 已完成 | M4-E1 输入翻译 |
 | ✅ 已完成 | M4-E2 润色 |
 | ✅ 已完成 | M4-F 首次安装引导 |
-| 下一步 | M4 收尾，评估发版 |
-| 之后 | M3e Chrome 内置本地引擎（延后到 M4 之后） |
+| ✅ 已完成 | v0.7.0（GitHub Release） |
+| 下一步 | 评估 M3e Chrome 内置本地引擎，或内置更多常用 LLM 提供商 |
 | 之后 | M5 YouTube 字幕、文章精翻、生词本、双语导出 |
 | 之后 | M6 TikTok 与字幕文件 |
 | 之后 | M7 可选打磨 |
