@@ -72,7 +72,7 @@ Islet Translate is not in a web store yet. There are three ways to install it.
 
 **From a GitHub Release**
 
-1. Open the [Releases](https://github.com/jiangding01/islet-translate/releases) page and download `Islet-Translate-v<version>-chrome.zip` (for example `Islet-Translate-v0.6.0-chrome.zip`) from the latest release.
+1. Open the [Releases](https://github.com/jiangding01/islet-translate/releases) page and download `Islet-Translate-v<version>-chrome.zip` (for example `Islet-Translate-v0.7.0-chrome.zip`) from the latest release.
 2. Unzip it, open `chrome://extensions`, turn on Developer mode, and choose **Load unpacked**, then select the unzipped folder.
 3. Optional: each release also has a `.sha256` file. Run `sha256sum -c Islet-Translate-v<version>-chrome.zip.sha256` next to the zip (on macOS, `shasum -a 256 -c`) to check the download.
 
@@ -112,10 +112,10 @@ Change them at `chrome://extensions/shortcuts`.
 | Engine | Setup |
 | --- | --- |
 | Google Translate | Free, no setup. The default. |
-| OpenAI | Your own API key |
+| OpenAI | Your own API key. Models with documented thinking levels use the lowest one by default (faster, cheaper); the Settings page also takes extra request parameters (JSON) |
 | DeepSeek | Your own API key. Thinking mode is off by default for translation (faster, cheaper); turn it on in Settings |
-| Gemini | Your own API key and a model ID |
-| Custom | Any OpenAI-compatible API, with presets for Ollama, LM Studio, OpenRouter and SiliconFlow |
+| Gemini | Your own API key and a model ID. Models with documented thinking levels use the lowest one by default |
+| Custom | Any OpenAI-compatible API, with presets for Ollama, LM Studio, OpenRouter and SiliconFlow; extra request parameters (JSON) can be added |
 
 When you add a custom service, the browser asks for access to its address. Add up to 10.
 
@@ -369,14 +369,15 @@ Unit tests sit next to the source they cover and are named `*.test.ts`.
 | ✅ Done | v0.5.0 as a GitHub Release |
 | ✅ Done | A small batch of polish: AI batch translations shown paragraph by paragraph, with misaligned ones taken back |
 | ✅ Done | v0.6.0 as a GitHub Release |
+| ✅ Done | M4-A thinking level and extra request parameters for AI engines |
 | ✅ Done | M4-B translation styles (5 presets and custom styles) |
 | ✅ Done | M4-C glossary and proper-noun protection |
 | ✅ Done | M4-D glossary import and export |
 | ✅ Done | M4-E1 text box translation |
 | ✅ Done | M4-E2 polishing |
 | ✅ Done | M4-F first-run welcome |
-| Next | Wrap up M4 and consider a release |
-| Later | M3e Chrome's built-in local engine (moved after M4) |
+| ✅ Done | v0.7.0 as a GitHub Release |
+| Next | Evaluate M3e Chrome's built-in local engine, or built-in support for more common LLM providers |
 | Later | M5 YouTube subtitles, article refinement, vocabulary list, bilingual export |
 | Later | M6 TikTok and subtitle files |
 | Later | M7 optional polish |
