@@ -89,6 +89,7 @@ let runtime: InputRuntime | undefined;
 let config: ConfigV1;
 let configWatchers: ((config: ConfigV1) => void)[];
 let unwatch: ReturnType<typeof vi.fn<() => void>>;
+let openSettings: ReturnType<typeof vi.fn<() => void>>;
 
 /** One object, so a test can spy on it. */
 const runtimeDeps: InputRuntimeDeps = {
@@ -97,6 +98,7 @@ const runtimeDeps: InputRuntimeDeps = {
     configWatchers.push(callback);
     return unwatch;
   },
+  openSettings: () => openSettings(),
 };
 
 interface SetupOptions {
@@ -177,6 +179,7 @@ beforeEach(() => {
   config = createDefaultConfig('zh-CN');
   configWatchers = [];
   unwatch = vi.fn<() => void>();
+  openSettings = vi.fn<() => void>();
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
 });
 
@@ -664,7 +667,7 @@ describe('refusals', () => {
     [
       'a password box',
       '<input id="box" type="password" value="secret">',
-      '不翻译密码框和代码编辑器',
+      '不处理密码、验证码等输入框',
     ],
     ['the page body', '<p id="box" tabindex="-1">Text</p>', '请先点进一个输入框'],
     [
@@ -1080,5 +1083,344 @@ describe('copy', () => {
     expect(document.activeElement).toBe(box);
     expect(bubbleText()).toBe('这个输入框不接受写入');
     Reflect.deleteProperty(document, 'execCommand');
+  });
+});
+
+describe('polishing (M4-E2)', () => {
+  const DRAFT = '我们周五之前能不能把这个报告给发过来';
+  const POLISHED = '我们能否在周五前把这份报告发过来？';
+
+  async function polish(t: ReturnType<typeof setup>, frameId?: number) {
+    t.runtime.polish({ frameId });
+    await flush();
+  }
+
+  beforeEach(() => {
+    config.translation.engine = 'deepseek';
+  });
+
+  it('sends an uncached polish with no target and no force, and writes the result back', async () => {
+    config.language.inputTarget = 'ja';
+    const t = setup();
+    const box = field(`<textarea id="box">${DRAFT}</textarea>`);
+    await polish(t);
+    expect(t.sent[0]?.payload).toEqual({
+      items: [{ id: 'i', text: DRAFT }],
+      source: 'auto',
+      stream: true,
+      noCache: true,
+      task: 'polish',
+    });
+    expect(bubbleText()).toBe('正在润色…');
+    answer(t, POLISHED);
+    await flush();
+    expect(box.value).toBe(POLISHED);
+    expect(bubbleText()).toBe('已润色');
+    expect(root().querySelector('.h')?.textContent).toBe('⌘Z 也能撤销');
+    expect(button().textContent).toBe('还原');
+  });
+
+  it('Restore puts the draft back', async () => {
+    const t = setup();
+    const box = field(`<textarea id="box">${DRAFT}</textarea>`);
+    await polish(t);
+    answer(t, POLISHED);
+    await flush();
+    button().click();
+    await flush();
+    expect(box.value).toBe(DRAFT);
+    expect(bubbleText()).toBeUndefined();
+  });
+
+  describe('with Google, the default engine', () => {
+    beforeEach(() => {
+      config.translation.engine = 'google';
+    });
+
+    it('sends nothing and offers the settings, for a trusted click only', async () => {
+      const untrusted = setup({ trusted: false });
+      const box = field(`<textarea id="box">${DRAFT}</textarea>`);
+      await polish(untrusted);
+      expect(untrusted.sent).toHaveLength(0);
+      expect(bubbleText()).toBe('润色需要 AI 服务');
+      expect(button().textContent).toBe('去设置');
+      button().click();
+      expect(openSettings).not.toHaveBeenCalled();
+      expect(bubbleText()).toBe('润色需要 AI 服务');
+      runtime?.dispose();
+
+      const t = setup();
+      box.focus();
+      await polish(t);
+      button().click();
+      expect(openSettings).toHaveBeenCalledOnce();
+      expect(bubbleText()).toBeUndefined();
+      expect(box.value).toBe(DRAFT);
+    });
+
+    it('still gives a refusal first (not in a text box)', async () => {
+      const t = setup();
+      field('<p id="box" tabindex="-1">Text</p>');
+      await polish(t);
+      expect(bubbleText()).toBe('请先点进一个输入框');
+    });
+
+    it('closes a finished translation first: its listeners and Restore are gone', async () => {
+      const remove = vi.spyOn(document, 'removeEventListener');
+      const t = setup();
+      const box = field();
+      await start(t);
+      answer(t, TRANSLATION);
+      await flush();
+      expect(bubbleText()).toBe('已翻译');
+      expect(unwatch).not.toHaveBeenCalled();
+      await polish(t);
+      expect(bubbleText()).toBe('润色需要 AI 服务');
+      expect(unwatch).toHaveBeenCalledTimes(1);
+      expect(remove.mock.calls.some(([type, , capture]) => type === 'input' && capture)).toBe(true);
+      // Typing reaches no session any more (the old one would have closed the bubble).
+      box.value += '!';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(bubbleText()).toBe('润色需要 AI 服务');
+      button().click();
+      expect(openSettings).toHaveBeenCalledOnce();
+      expect(t.writer.env.undo).not.toHaveBeenCalled();
+      expect(box.value).toBe(`${TRANSLATION}!`);
+    });
+
+    it('does not stop a translation', async () => {
+      const t = setup();
+      field();
+      await start(t);
+      expect(t.sent).toHaveLength(1);
+    });
+  });
+
+  it('the background refusing a machine engine shows the settings, not Retry', async () => {
+    const t = setup();
+    field(`<textarea id="box">${DRAFT}</textarea>`);
+    await polish(t);
+    t.sent[0]?.finish({
+      status: 'error',
+      error: withUserMessage(appError('config', 'config/polish-needs-ai', 'mt')),
+    });
+    await flush();
+    expect(bubbleText()).toBe('润色需要 AI 服务');
+    expect(button().textContent).toBe('去设置');
+    button().click();
+    expect(openSettings).toHaveBeenCalledOnce();
+  });
+
+  it('a result that reads the same, spaces and line breaks aside, is not written', async () => {
+    const t = setup();
+    const box = field('<textarea id="box">Could you send me the report?</textarea>');
+    await polish(t);
+    answer(t, 'Could you send me\nthe report?');
+    await flush();
+    expect(bubbleText()).toBe('已经很通顺，不用改');
+    expect(t.writer.ran).toEqual([]);
+    expect(box.value).toBe('Could you send me the report?');
+  });
+
+  it('a result in another writing system is not written, and can be copied', async () => {
+    const t = setup();
+    const box = field(`<textarea id="box">${DRAFT}</textarea>`);
+    await polish(t);
+    answer(t, 'Could you send this report over before Friday?');
+    await flush();
+    expect(bubbleText()).toBe('润色结果换了语言，没有写入');
+    expect(t.writer.ran).toEqual([]);
+    expect(box.value).toBe(DRAFT);
+    expect(button().textContent).toBe('复制结果');
+    button().click();
+    await flush();
+    expect(t.writeClipboard).toHaveBeenCalledWith('Could you send this report over before Friday?');
+  });
+
+  it('a cut-off result is not written', async () => {
+    const t = setup();
+    const box = field(`<textarea id="box">${DRAFT}</textarea>`);
+    await polish(t);
+    answer(t, '我们');
+    await flush();
+    expect(bubbleText()).toBe('结果看起来不完整，没有写入');
+    expect(t.writer.ran).toEqual([]);
+    expect(box.value).toBe(DRAFT);
+  });
+
+  it('a failure shows the reason, and Retry polishes again', async () => {
+    const t = setup();
+    field(`<textarea id="box">${DRAFT}</textarea>`);
+    await polish(t);
+    const error = withUserMessage(appError('provider', 'provider/unauthorized', 'no key'));
+    t.sent[0]?.chunk({ id: 'i', error });
+    await flush();
+    expect(bubbleText()).toBe(error.userMessage);
+    expect(button().textContent).toBe('重试');
+    button().click();
+    await flush();
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent[1]?.payload).toMatchObject({ task: 'polish' });
+    expect(bubbleText()).toBe('正在润色…');
+  });
+
+  it('too long a text has its own notice', async () => {
+    const t = setup();
+    field(`<textarea id="box">${'字'.repeat(2001)}</textarea>`);
+    await polish(t);
+    expect(bubbleText()).toBe('文字太长，最多润色 2,000 字');
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it('is voided by typing like a translation', async () => {
+    const t = setup();
+    const box = field(`<textarea id="box">${DRAFT}</textarea>`);
+    await polish(t);
+    box.value += '吗';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(t.sent[0]?.cancel).toHaveBeenCalled();
+    answer(t, POLISHED);
+    await flush();
+    expect(t.writer.ran).toEqual([]);
+    expect(bubbleText()).toBeUndefined();
+  });
+
+  describe('one after the other (section 5)', () => {
+    it('the same mode again cancels', async () => {
+      const t = setup();
+      field(`<textarea id="box">${DRAFT}</textarea>`);
+      await polish(t);
+      await polish(t);
+      expect(t.sent).toHaveLength(1);
+      expect(t.sent[0]?.cancel).toHaveBeenCalled();
+      expect(bubbleText()).toBeUndefined();
+    });
+
+    it('the other mode while waiting for the answer cancels and starts over in it', async () => {
+      const t = setup();
+      const box = field(`<textarea id="box">${DRAFT}</textarea>`);
+      await polish(t);
+      await start(t);
+      expect(t.sent[0]?.cancel).toHaveBeenCalled();
+      expect(t.sent).toHaveLength(2);
+      expect(t.sent[1]?.payload).not.toHaveProperty('task');
+      expect(bubbleText()).toBe('正在翻译…');
+      answer(t, TRANSLATION, 'translated', 0);
+      answer(t, TRANSLATION, 'translated', 1);
+      await flush();
+      expect(box.value).toBe(TRANSLATION);
+      expect(bubbleText()).toBe('已翻译');
+    });
+
+    it('also while the first one still reads the config (by its mode, not the last bubble)', async () => {
+      const t = setup();
+      field();
+      await start(t);
+      answer(t, TRANSLATION);
+      await flush();
+      expect(bubbleText()).toBe('已翻译');
+      // The polish still reads the config when the translation is asked for.
+      t.runtime.polish({});
+      t.runtime.translate({});
+      await flush();
+      expect(t.sent).toHaveLength(2);
+      expect(t.sent[1]?.payload).not.toHaveProperty('task');
+      expect(bubbleText()).toBe('正在翻译…');
+    });
+
+    it('the other mode while writing back only cancels', async () => {
+      let release: () => void = () => {};
+      const writer = fakeWriter([
+        ['exec', nothing],
+        ['setter', writes],
+      ]);
+      writer.env.hold = new Promise((resolve) => {
+        release = resolve;
+      });
+      const t = setup({ writer });
+      const box = field();
+      await start(t);
+      answer(t, TRANSLATION);
+      await flush();
+      expect(writer.ran).toEqual(['exec']);
+      await polish(t);
+      release();
+      await flush();
+      expect(t.sent).toHaveLength(1);
+      expect(writer.ran).toEqual(['exec']);
+      expect(box.value).toBe('这周五之前可以把报告发我吗');
+      expect(bubbleText()).toBeUndefined();
+    });
+
+    it('the other mode right after cancelling a write still running only cancels', async () => {
+      let release: () => void = () => {};
+      const writer = fakeWriter([
+        ['exec', nothing],
+        ['setter', writes],
+      ]);
+      writer.env.hold = new Promise((resolve) => {
+        release = resolve;
+      });
+      const t = setup({ writer });
+      field();
+      await start(t);
+      answer(t, TRANSLATION);
+      await flush();
+      button().click();
+      expect(bubbleText()).toBeUndefined();
+      // The cancelled write is still settling: that is still in flight.
+      await polish(t);
+      release();
+      await flush();
+      expect(t.sent).toHaveLength(1);
+      expect(bubbleText()).toBeUndefined();
+      // Once the write has ended nothing is left behind: the next press starts again.
+      await polish(t);
+      expect(t.sent).toHaveLength(2);
+    });
+
+    it('the other mode while Restore is undoing only cancels', async () => {
+      const t = setup();
+      const box = field();
+      await start(t);
+      answer(t, TRANSLATION);
+      await flush();
+      let release: () => void = () => {};
+      t.writer.env.hold = new Promise((resolve) => {
+        release = resolve;
+      });
+      t.writer.env.undoTo = '这周五之前可以把报告发我吗';
+      button().click();
+      expect(t.writer.env.undo).toHaveBeenCalledWith(box);
+      await polish(t);
+      release();
+      await flush();
+      expect(t.sent).toHaveLength(1);
+      expect(box.value).toBe('这周五之前可以把报告发我吗');
+      // Once the undo has ended nothing is left behind: the next press starts again.
+      await polish(t);
+      expect(t.sent).toHaveLength(2);
+    });
+
+    it('after a translation, a polish works on the translation and restores to it', async () => {
+      const t = setup();
+      const box = field();
+      await start(t);
+      answer(t, TRANSLATION);
+      await flush();
+      expect(bubbleText()).toBe('已翻译');
+      await polish(t);
+      expect(t.sent[1]?.payload).toMatchObject({
+        task: 'polish',
+        items: [{ id: 'i', text: TRANSLATION }],
+      });
+      answer(t, 'Could you send me the report by Friday, please?');
+      await flush();
+      expect(box.value).toBe('Could you send me the report by Friday, please?');
+      expect(bubbleText()).toBe('已润色');
+      button().click();
+      await flush();
+      expect(box.value).toBe(TRANSLATION);
+    });
   });
 });

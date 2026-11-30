@@ -174,7 +174,7 @@ describe('text box translation', () => {
   it('refuses a password box, an empty box and the page itself with a notice', async () => {
     await h.openPage('e2e-input.html');
     await translate('#password');
-    await waitBubble('不翻译密码框和代码编辑器');
+    await waitBubble('不处理密码、验证码等输入框');
     await translate('#empty');
     await waitBubble('输入框是空的');
     await h.evaluate('document.activeElement.blur()');

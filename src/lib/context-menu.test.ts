@@ -5,6 +5,7 @@ import {
   createMenuHandlers,
   MENU_INPUT_ID,
   MENU_PAGE_ID,
+  MENU_POLISH_ID,
   MENU_SELECTION_ID,
   type MenuApi,
   type MenuDeps,
@@ -41,7 +42,7 @@ function fakeApi(options: { failCreateAt?: number } = {}) {
 }
 
 describe('rebuildContextMenus', () => {
-  it('removes everything, then creates the three items one after another', async () => {
+  it('removes everything, then creates the four items one after another', async () => {
     const fake = fakeApi();
     await rebuildContextMenus(fake.api);
     expect(fake.events).toEqual([
@@ -53,11 +54,13 @@ describe('rebuildContextMenus', () => {
       'create:translate-page:end',
       'create:translate-input:start',
       'create:translate-input:end',
+      'create:polish-input:start',
+      'create:polish-input:end',
     ]);
     expect(fake.overlapped()).toBe(false);
   });
 
-  it('creates the selection, page and text box items with their titles and contexts', async () => {
+  it('creates the selection, page and two text box items with their titles and contexts', async () => {
     const fake = fakeApi();
     await rebuildContextMenus(fake.api);
     expect(fake.created).toEqual([
@@ -76,6 +79,12 @@ describe('rebuildContextMenus', () => {
       {
         id: 'translate-input',
         title: '翻译此输入框',
+        contexts: ['editable'],
+        documentUrlPatterns: URL_PATTERNS,
+      },
+      {
+        id: 'polish-input',
+        title: '润色此输入框',
         contexts: ['editable'],
         documentUrlPatterns: URL_PATTERNS,
       },
@@ -125,6 +134,16 @@ describe('menu clicks', () => {
     expect(send.mock.calls).toEqual([
       ['input.translate', { frameId: 0 }, { tabId: 9, frameId: 0 }],
       ['input.translate', { frameId: 7 }, { tabId: 9, frameId: 0 }],
+    ]);
+  });
+
+  it('the polish item sends input.polish with the menu frame to frame 0 (M4-E2)', () => {
+    const { handlers, send } = setup();
+    handlers.onClicked({ menuItemId: MENU_POLISH_ID, frameId: 0 }, { id: 9 });
+    handlers.onClicked({ menuItemId: MENU_POLISH_ID, frameId: 7 }, { id: 9 });
+    expect(send.mock.calls).toEqual([
+      ['input.polish', { frameId: 0 }, { tabId: 9, frameId: 0 }],
+      ['input.polish', { frameId: 7 }, { tabId: 9, frameId: 0 }],
     ]);
   });
 
@@ -217,6 +236,7 @@ describe('context menu copy', () => {
       { title: 'Translate selected text' },
       { title: 'Translate this page / Show original' },
       { title: 'Translate this text box' },
+      { title: 'Polish this text box' },
     ]);
   });
 });

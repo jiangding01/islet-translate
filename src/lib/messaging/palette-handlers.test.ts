@@ -36,6 +36,26 @@ describe('options.open', () => {
     expect(deps.openOptionsPage).toHaveBeenCalledOnce();
   });
 
+  it('opens the services page when asked, and nothing for another page (M4-E2)', async () => {
+    const { deps, handlers } = setup();
+    expect(await handlers['options.open'](TOP, { page: 'services' })).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(deps.openOptionsPage).toHaveBeenLastCalledWith('services');
+    for (const page of ['general', 'glossary', '', null, 1]) {
+      expect(await handlers['options.open'](TOP, { page })).toMatchObject(REJECTED);
+    }
+    expect(deps.openOptionsPage).toHaveBeenCalledOnce();
+  });
+
+  it('without a page, opens the options page as before', async () => {
+    const { deps, handlers } = setup();
+    await handlers['options.open'](TOP);
+    await handlers['options.open'](TOP, {});
+    expect(deps.openOptionsPage.mock.calls).toEqual([[undefined], [undefined]]);
+  });
+
   it('answers with the error when the page cannot be opened', async () => {
     const { deps, handlers } = setup();
     deps.openOptionsPage.mockRejectedValue(new Error('no'));

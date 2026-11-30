@@ -9,7 +9,8 @@ export interface PaletteSenderLike {
 }
 
 export interface PaletteHandlerDeps {
-  openOptionsPage(): Promise<void>;
+  /** No page: the settings page as the browser opens it. `services`: a new tab on that page. */
+  openOptionsPage(page?: 'services'): Promise<void>;
   /** `commands.getAll()`: `shortcut` is empty when the command has no key. */
   getAllCommands(): Promise<{ name?: string; shortcut?: string }[]>;
 }
@@ -17,8 +18,9 @@ export interface PaletteHandlerDeps {
 const SHORTCUT_NAMES = ['translate-page', 'translate-selection', 'open-palette'] as const;
 
 /**
- * `options.open` and `shortcuts.get`: the palette's two narrow messages. Top frame of a tab
- * only (like `page.status`); they read or navigate, and touch no storage.
+ * `options.open` and `shortcuts.get`: the palette's two narrow messages (the text box bubble
+ * sends `options.open` too). Top frame of a tab only (like `page.status`); they read or
+ * navigate, and touch no storage.
  */
 export function createPaletteHandlers(deps: PaletteHandlerDeps) {
   const guard = (sender: PaletteSenderLike | undefined) => {
@@ -27,11 +29,18 @@ export function createPaletteHandlers(deps: PaletteHandlerDeps) {
     }
   };
   return {
-    'options.open': handle(async (sender: PaletteSenderLike | undefined) => {
-      guard(sender);
-      await deps.openOptionsPage();
-      return null;
-    }),
+    'options.open': handle(
+      async (sender: PaletteSenderLike | undefined, args?: { page?: unknown } | null) => {
+        guard(sender);
+        const page = args?.page;
+        // One page only: anything else is refused, not opened as the general page.
+        if (page !== undefined && page !== 'services') {
+          throw appError('validation', 'validation/invalid-payload', 'Invalid options page');
+        }
+        await deps.openOptionsPage(page);
+        return null;
+      },
+    ),
     'shortcuts.get': handle(async (sender: PaletteSenderLike | undefined) => {
       guard(sender);
       const all = await deps.getAllCommands();

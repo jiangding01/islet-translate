@@ -135,10 +135,16 @@ export default defineBackground(() => {
   );
   // The palette's two narrow messages: top frame of a tab only, read or navigate only.
   const palette = createPaletteHandlers({
-    openOptionsPage: () => browser.runtime.openOptionsPage(),
+    // `openOptionsPage` takes no hash: the services page (the only one the handler lets
+    // through) is a new tab each time, as the popup does.
+    openOptionsPage: async (page) => {
+      if (page)
+        await browser.tabs.create({ url: `${browser.runtime.getURL('/options.html')}#services` });
+      else await browser.runtime.openOptionsPage();
+    },
     getAllCommands: () => browser.commands.getAll(),
   });
-  onMessage('options.open', ({ sender }) => palette['options.open'](sender));
+  onMessage('options.open', ({ data, sender }) => palette['options.open'](sender, data));
   onMessage('shortcuts.get', ({ sender }) => palette['shortcuts.get'](sender));
   browser.tabs.onUpdated.addListener((tabId, change) => {
     if (change.status === 'loading') void icon.reset(tabId);

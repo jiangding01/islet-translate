@@ -20,6 +20,10 @@ manifest:
     openPalette: Open the command palette
     translateInput: Translate this text box
 
+# Context menu items without a shortcut (the others share the commands' copy above).
+menus:
+  polishInput: Polish this text box
+
 # Error copy (the code → key table in src/lib/error-messages.ts; the content side,
 # src/content/error-text.ts, reuses three of them). Pattern: what happened + what to do.
 errors:
@@ -41,6 +45,7 @@ errors:
     glossaryDuplicate: A term with the same source already exists.
     glossaryMissing: This term has been deleted.
     glossaryNewerVersion: The glossary was saved by a newer version of the extension and can't be changed in this version.
+    polishNeedsAi: Polishing needs an AI service
   network:
     extensionUnreachable: Can't connect to the extension. Reload the extension and try again.
     pageUnreachable: Can't connect to this page. Refresh it and try again. The extension doesn't work on restricted pages such as the Chrome Web Store.
@@ -604,7 +609,6 @@ input:
   undoHint: $1 also undoes
   # $1: the target language's own name.
   same: Already in $1
-  failed: Translation failed
   retry: Retry
   rejected: This text box won't accept the text
   rich: Has links or images, so nothing was replaced
@@ -617,7 +621,19 @@ input:
   copied: Copied
   noTarget: Click into a text box first
   frame: Text boxes inside embedded frames aren't supported yet
-  excluded: Password fields and code editors are skipped
+  excluded: Password and verification code fields are skipped
   empty: The text box is empty
   # $1: the limit, formatted (2000).
   tooLong: Too long. Up to $1 characters
+  # Polishing (M4-E2): the same bubble, its own copy.
+  polishing: Polishing…
+  polished: Polished
+  polishSame: Already reads well. Nothing to change
+  polishNeedsAi: Polishing needs an AI service
+  # The button that opens the translation services settings.
+  openSettings: Settings
+  languageChanged: The result is in another language, so nothing was replaced
+  polishTruncated: The result looks incomplete, so nothing was replaced
+  copyResult: Copy result
+  # $1: the limit, formatted (2000).
+  polishTooLong: Too long. Up to $1 characters

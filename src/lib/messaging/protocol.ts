@@ -142,8 +142,11 @@ export interface ProtocolMap {
   'engine.options'(): Result<EngineOptions>;
   /** content → background: drives the toolbar icon's status dot for the sender tab. */
   'page.status'(status: PageStatus): Result<null>;
-  /** content → background (top frame): opens the settings page. Navigation only. */
-  'options.open'(): Result<null>;
+  /**
+   * content → background (top frame): opens the settings page. Navigation only. `page`
+   * (`services` only): a new tab on that settings page (the text box's "Settings", M4-E2).
+   */
+  'options.open'(args?: { page?: 'services' }): Result<null>;
   /** content → background (top frame): the keys actually in effect for the palette's rows. */
   'shortcuts.get'(): Result<PaletteShortcuts>;
   /** extension pages → background: "总是翻译此站". */
@@ -160,6 +163,8 @@ export interface ProtocolMap {
    * one in flight. From the context menu `frameId` is the menu's frame (not 0: an iframe).
    */
   'input.translate'(args: { frameId?: number }): Result<null>;
+  /** background → content (frameId 0): polish the focused text box (M4-E2); as above. */
+  'input.polish'(args: { frameId?: number }): Result<null>;
 }
 
 export const { sendMessage, onMessage } = defineExtensionMessaging<ProtocolMap>();
@@ -201,6 +206,12 @@ export interface TranslateRequest {
    * another request's segment, and kept out of the HTTP cache.
    */
   noCache?: true;
+  /**
+   * `polish` (M4-E2): rewrite the item in its own language with the polish prompt; AI engines
+   * only (`config/polish-needs-ai`). Needs `stream`, `noCache` and a single item; no
+   * same-language skip, glossary or style.
+   */
+  task?: 'polish';
 }
 
 /**

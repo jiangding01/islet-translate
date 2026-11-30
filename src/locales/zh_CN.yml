@@ -14,6 +14,10 @@ manifest:
     openPalette: 打开指令台
     translateInput: 翻译此输入框
 
+# 没有快捷键的右键菜单项（其余与上面的命令共用文案）。
+menus:
+  polishInput: 润色此输入框
+
 # 错误文案（src/lib/error-messages.ts 的错误码 → 键表；内容侧 src/content/error-text.ts 复用其中 3 条）。
 # 写法：发生了什么 + 怎么办。
 errors:
@@ -35,6 +39,7 @@ errors:
     glossaryDuplicate: 已有相同原文的术语。
     glossaryMissing: 这条术语已被删除。
     glossaryNewerVersion: 术语库由更新版本的扩展写入，当前版本不能修改。
+    polishNeedsAi: 润色需要 AI 服务
   network:
     extensionUnreachable: 无法连接扩展后台，请重新加载扩展后重试。
     pageUnreachable: 无法连接页面，请刷新网页后重试。Chrome 商店等受限页面无法使用。
@@ -589,7 +594,6 @@ input:
   undoHint: $1 也能撤销
   # $1：目标语言的本地名称。
   same: 已经是 $1，不用翻译
-  failed: 翻译失败
   retry: 重试
   rejected: 这个输入框不接受写入
   rich: 框里有链接或图片，没有写入
@@ -602,7 +606,19 @@ input:
   copied: 已复制
   noTarget: 请先点进一个输入框
   frame: 暂不支持网页内嵌框架里的输入框
-  excluded: 不翻译密码框和代码编辑器
+  excluded: 不处理密码、验证码等输入框
   empty: 输入框是空的
   # $1：上限，已格式化（2000）。
   tooLong: 文字太长，最多翻译 $1 字
+  # 润色（M4-E2）：同一个气泡，自己的文案。
+  polishing: 正在润色…
+  polished: 已润色
+  polishSame: 已经很通顺，不用改
+  polishNeedsAi: 润色需要 AI 服务
+  # 打开「翻译服务」设置的按钮。
+  openSettings: 去设置
+  languageChanged: 润色结果换了语言，没有写入
+  polishTruncated: 结果看起来不完整，没有写入
+  copyResult: 复制结果
+  # $1：上限，已格式化（2000）。
+  polishTooLong: 文字太长，最多润色 $1 字

@@ -19,7 +19,7 @@ import type { ItemOutcome } from './codec';
 import { createSameLanguageCheck, type DetectLanguage, detectWithBrowser } from './language';
 import { checkEngineEndpoint } from './permissions';
 import { buildPrompt, promptDigest } from './prompt';
-import { abortedError } from './providers/errors';
+import { abortedError, emptyTranslationError } from './providers/errors';
 import { getAdapter as registryAdapter, resolveProviderSettings } from './providers/registry';
 import { createScheduler, type Scheduler } from './scheduler';
 import type { SecretStore } from './secrets';
@@ -186,7 +186,28 @@ export function parseTranslateRequest(payload: unknown): TranslateRequest {
     if (noCache !== true) throw invalidPayloadError();
     request.noCache = true;
   }
+  if (payload.task !== undefined) {
+    // A polish is a text box draft: one streamed item, never cached (M4-E2).
+    if (payload.task !== 'polish' || !request.stream || !request.noCache) {
+      throw invalidPayloadError();
+    }
+    request.task = 'polish';
+  }
   return request;
+}
+
+/** A label a polish reply may start with ("Polished:", "润色后："). */
+const POLISH_LABEL = /^(?:polished|revised|润色后|潤飾後|潤色後|修改后|修改後)\s*[:：]\s*/i;
+
+/**
+ * Drops a leading polish label the source does not start with (cleanTextOutput keeps it).
+ * Throws `validation/empty-translation` when the label was all there was.
+ */
+export function stripPolishLabel(source: string, text: string): string {
+  if (POLISH_LABEL.test(source)) return text;
+  const rest = text.replace(POLISH_LABEL, '');
+  if (rest === '') throw emptyTranslationError();
+  return rest;
 }
 
 function throwIfAborted(signal: AbortSignal) {
@@ -300,10 +321,15 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
     const engine = request.engine ?? config.translation.engine;
     const adapter = getAdapter(engine);
     const settings = resolveProviderSettings(engine, config);
+    // A polish (M4-E2) is an AI rewrite in the text's own language: no skip, terms or style.
+    const polish = request.task === 'polish';
+    if (polish && adapter.kind === 'mt') {
+      throw appError('config', 'config/polish-needs-ai', 'Polishing needs an AI engine');
+    }
 
     // 2. Same-language skip (only when the source is detected, and not when forced).
     let candidates = pending;
-    if (source === 'auto' && !request.force) {
+    if (source === 'auto' && !request.force && !polish) {
       const same = await Promise.all(pending.map((item) => isSameLanguage(item.text, target)));
       throwIfAborted(signal);
       candidates = [];
@@ -321,7 +347,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
     // without terms (and its cache key) stays exactly as before; a segment that is nothing but
     // terms is answered here. Machine translation never marks a segment that already reads like
     // a mark.
-    const glossary = deps.getGlossary ? await deps.getGlossary() : [];
+    const glossary = deps.getGlossary && !polish ? await deps.getGlossary() : [];
     throwIfAborted(signal);
     const mt = adapter.kind === 'mt';
     const plain: Pending[] = [];
@@ -353,9 +379,11 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
     // Stream requests use the plain-text prompt; its digest keeps their cache apart. The
     // style is read per request and only by AI engines; its line is part of the digest.
     const format = request.stream ? 'text' : 'batch';
-    const style = adapter.kind === 'llm' ? resolveStyle(config) : undefined;
+    const style = adapter.kind === 'llm' && !polish ? resolveStyle(config) : undefined;
     const prompt =
-      adapter.kind === 'llm' ? buildPrompt({ source, target, format, style }) : undefined;
+      adapter.kind === 'llm'
+        ? buildPrompt({ source, target, format, style, task: request.task })
+        : undefined;
     const digest = prompt ? await promptDigest(prompt) : '';
     // '' by default, as before M4-A: only params that change the request key it apart.
     const params = settings.cacheParams
@@ -555,7 +583,15 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
       };
 
       const runs: Promise<unknown>[] = [];
-      if (misses.length > 0) runs.push(deliver(misses, submitPlain(misses)));
+      if (misses.length > 0) {
+        runs.push(
+          deliver(
+            misses,
+            submitPlain(misses),
+            polish ? (item, text) => stripPolishLabel(item.text, text) : undefined,
+          ),
+        );
+      }
       if (termMisses.length > 0) {
         const byKey = new Map(termMisses.map((item) => [item.key, item]));
         const termPrompt =

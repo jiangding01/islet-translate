@@ -105,10 +105,14 @@ function fakePaletteRuntime(): PaletteRuntime {
 
 const paletteDeps: Omit<PaletteRuntimeDeps, 'page'> = { getConfig: vi.fn(), send: vi.fn() };
 
-const inputDeps: InputRuntimeDeps = { getConfig: vi.fn(), watchConfig: vi.fn() };
+const inputDeps: InputRuntimeDeps = {
+  getConfig: vi.fn(),
+  watchConfig: vi.fn(),
+  openSettings: vi.fn(),
+};
 
 function fakeInputRuntime(): InputRuntime {
-  return { translate: vi.fn(), dispose: vi.fn() };
+  return { translate: vi.fn(), polish: vi.fn(), dispose: vi.fn() };
 }
 
 interface SetupOptions {
@@ -867,6 +871,16 @@ describe('input runtime (M4-E1)', () => {
     expect(t.load).not.toHaveBeenCalled();
     expect(t.loadSelection).not.toHaveBeenCalled();
     expect(t.loadPalette).not.toHaveBeenCalled();
+  });
+
+  it('forwards input.polish to the same runtime, with the frame (M4-E2)', async () => {
+    const t = setup();
+    expect(await t.send('input.polish', { frameId: 2 })).toEqual({ ok: true, data: null });
+    expect(t.inputRuntime.polish).toHaveBeenCalledWith({ frameId: 2 });
+    expect(t.inputRuntime.translate).not.toHaveBeenCalled();
+    await t.send('input.translate', {});
+    expect(t.loadInput).toHaveBeenCalledTimes(1);
+    expect(t.inputRuntime.polish).toHaveBeenCalledTimes(1);
   });
 
   it('reports page-unreachable when the runtime cannot load, and tries again next time', async () => {
