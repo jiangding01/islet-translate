@@ -39,7 +39,9 @@ const entries = [
     // Raised to 7.5KB (2026-11-20, user approved, M3b plan): the hold-to-toggle watch.
     // Raised to 7.75KB (2026-11-23, user approved, M3c plan): the palette loader, the page
     // action table, the card/palette exclusion and the hold watch's own-host check.
-    budget: 7.75 * KB,
+    // Raised to 8KB (user 2026-11-26 批准，M4 总方案, docs/plans/m4.md): the input runtime's
+    // loader and its message route (M4-E1).
+    budget: 8 * KB,
     files: manifest.content_scripts?.flatMap((script) => script.js ?? []) ?? [],
   },
   {
@@ -72,6 +74,14 @@ const entries = [
     // picker). Raise explicitly, never quietly.
     budget: 18 * KB,
     files: runtimeFiles('palette-runtime'),
+  },
+  {
+    name: 'input-runtime',
+    // Text box translation (M4-E1): target rules, write-back, the bubble and its own Port.
+    // Budget 10KB (用户 2026-11-26 批准，M4 总方案, docs/plans/m4.md). Raise explicitly, never
+    // quietly.
+    budget: 10 * KB,
+    files: runtimeFiles('input-runtime'),
   },
   {
     name: 'background',

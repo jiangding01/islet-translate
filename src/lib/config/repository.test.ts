@@ -46,7 +46,7 @@ describe('ConfigRepository', () => {
       schemaVersion: 1,
       data: {
         ui: { theme: 'system' },
-        language: { target: 'en', source: 'auto' },
+        language: { target: 'en', source: 'auto', inputTarget: 'en' },
         ...EXTRA_DEFAULTS,
       },
     });
@@ -54,7 +54,9 @@ describe('ConfigRepository', () => {
   });
 
   it('does not write when stored data is already valid', async () => {
-    const store = memoryStore(full({ theme: 'dark' }, { target: 'ja', source: 'auto' }));
+    const store = memoryStore(
+      full({ theme: 'dark' }, { target: 'ja', source: 'auto', inputTarget: 'en' }),
+    );
     const set = vi.spyOn(store, 'set');
     await createConfigRepository({ store, uiLanguage }).load();
     expect(set).not.toHaveBeenCalled();
@@ -89,7 +91,7 @@ describe('ConfigRepository', () => {
     const snapshot = await repo.patch([{ path: 'language.target', value: 'zh-TW' }]);
     expect(snapshot.data).toEqual({
       ui: { theme: 'system' },
-      language: { target: 'zh-TW', source: 'auto' },
+      language: { target: 'zh-TW', source: 'auto', inputTarget: 'en' },
       ...EXTRA_DEFAULTS,
       future: { keep: true },
     });
@@ -152,7 +154,7 @@ describe('ConfigRepository', () => {
     });
     expect((await repo.reset()).data).toMatchObject({
       ui: { theme: 'system' },
-      language: { target: 'en', source: 'auto' },
+      language: { target: 'en', source: 'auto', inputTarget: 'en' },
       x: 1,
     });
   });

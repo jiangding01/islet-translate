@@ -144,9 +144,12 @@ export interface Harness {
   waitForExtPage(path: string): Promise<ExtPage>;
   /**
    * Runs `fn` (a function expression, given the shadow root) on the shadow root of the first
-   * element with this tag name in the test page, closed roots included.
+   * element with this tag name in the test page, closed roots included. `tag[attr]` also
+   * requires the attribute (the text box bubble is a `div[data-et]`).
    */
   shadow<T = unknown>(tagName: string, fn: string): Promise<T>;
+  /** Lets the fixture origin read and write the clipboard (CDP Browser.grantPermissions). */
+  grantClipboard(): Promise<void>;
   /** Stops the worker; the next event restarts it, interception included. */
   stopServiceWorker(): Promise<void>;
   /**
@@ -775,8 +778,15 @@ async function start(
     },
     async shadow<T>(tagName: string, fn: string) {
       const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }, page());
+      const [, name = tagName, attribute] = /^([\w-]+)(?:\[([\w-]+)\])?$/.exec(tagName) ?? [];
       const find = (node: Json): Json | undefined => {
-        if (node.nodeName === tagName.toUpperCase()) return node;
+        if (
+          node.nodeName === name.toUpperCase() &&
+          (!attribute || (node.attributes ?? []).includes(attribute)) &&
+          node.shadowRoots?.length
+        ) {
+          return node;
+        }
         const inner = [...(node.children ?? []), ...(node.shadowRoots ?? [])];
         if (node.contentDocument) inner.push(node.contentDocument);
         for (const child of inner) {
@@ -807,6 +817,12 @@ async function start(
         throw new Error(d.exception?.description ?? d.text);
       }
       return reply.result?.value as T;
+    },
+    async grantClipboard() {
+      await cdp.send('Browser.grantPermissions', {
+        origin,
+        permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
+      });
     },
     async stopServiceWorker() {
       const stops = swStops;

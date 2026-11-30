@@ -3,6 +3,8 @@ import { handle } from '@/lib/messaging/handle';
 import type { onMessage, PageInfo, PageState } from '@/lib/messaging/protocol';
 import {
   IDLE_PAGE_STATE,
+  type InputRuntimeDeps,
+  type InputRuntimeFactory,
   type PageActions,
   type PageRuntimeDeps,
   type PageRuntimeFactory,
@@ -52,6 +54,11 @@ export interface BootstrapDeps {
     loadFactory(): Promise<PaletteRuntimeFactory>;
     /** The bootstrap adds its page action table (`page`). */
     runtime: Omit<PaletteRuntimeDeps, 'page'>;
+  };
+  /** Text box translation (M4-E1): loaded on the first `input.translate`. */
+  input: {
+    loadFactory(): Promise<InputRuntimeFactory>;
+    runtime: InputRuntimeDeps;
   };
 }
 
@@ -224,6 +231,17 @@ export function createBootstrap(deps: BootstrapDeps): Bootstrap {
     'palette.toggle',
     handle(async () => {
       await togglePalette();
+      return null;
+    }),
+  );
+
+  const input = lazy('input', async () => (await deps.input.loadFactory())(deps.input.runtime));
+
+  // The text box shortcut and menu item; the runtime finds the box and answers in its bubble.
+  deps.onMessage(
+    'input.translate',
+    handle(async ({ data }) => {
+      (await input.load()).translate({ frameId: data?.frameId });
       return null;
     }),
   );

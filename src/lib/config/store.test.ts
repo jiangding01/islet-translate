@@ -6,7 +6,11 @@ import type { ConfigSnapshot } from './types';
 
 const snapshot = (theme: 'system' | 'light' | 'dark'): ConfigSnapshot => ({
   schemaVersion: 1,
-  data: { ui: { theme }, language: { target: 'en', source: 'auto' }, ...EXTRA_DEFAULTS },
+  data: {
+    ui: { theme },
+    language: { target: 'en', source: 'auto', inputTarget: 'en' },
+    ...EXTRA_DEFAULTS,
+  },
 });
 
 function setup(read: () => Promise<ConfigSnapshot>) {

@@ -12,6 +12,7 @@ manifest:
     translatePage: 翻譯此頁 / 顯示原文
     translateSelection: 翻譯選取文字
     openPalette: 開啟指令台
+    translateInput: 翻譯此輸入框
 
 # 錯誤文案（src/lib/error-messages.ts 的錯誤碼 → 鍵表；內容端 src/content/error-text.ts 複用其中 3 條）。
 # 寫法：發生了什麼 + 怎麼辦。
@@ -172,6 +173,9 @@ options:
   general:
     targetLanguage: 目標語言
     targetLanguageHint: 網頁會被翻譯成這種語言
+    # 輸入翻譯（M4-E1）的目標語言，緊接在整頁的目標語言下面。
+    inputTarget: 輸入翻譯目標語言
+    inputTargetHint: 在網頁輸入框裡按快捷鍵或按右鍵選擇「翻譯此輸入框」，把寫好的文字譯成這種語言。
     sourceLanguage: 來源語言
     sourceLanguageHint: 自動偵測適合大多數網頁；偵測不準時再手動指定
     recommended: 建議
@@ -574,3 +578,31 @@ palette:
     done: 已翻譯該區域
     # 讀屏播報：確認後，該區域不再翻譯。
     excluded: 該區域不再翻譯
+
+# 輸入翻譯（src/content/input）：掛在焦點輸入框下沿的氣泡。
+input:
+  translating: 正在翻譯…
+  cancel: 取消
+  done: 已翻譯
+  restore: 還原
+  # $1：復原鍵，⌘Z 或 Ctrl+Z。
+  undoHint: $1 也能復原
+  # $1：目標語言的本地名稱。
+  same: 已經是 $1，不用翻譯
+  failed: 翻譯失敗
+  retry: 重試
+  rejected: 這個輸入框不接受寫入
+  rich: 框裡有連結或圖片，沒有寫入
+  truncated: 譯文看起來不完整，沒有寫入
+  # $1：復原鍵，⌘Z 或 Ctrl+Z。
+  partial: 輸入框只改了一部分，可用 $1 復原
+  # $1：復原鍵，⌘Z 或 Ctrl+Z。
+  changed: 內容已改動，請用 $1 復原
+  copy: 複製譯文
+  copied: 已複製
+  noTarget: 請先點進一個輸入框
+  frame: 暫不支援網頁內嵌框架裡的輸入框
+  excluded: 不翻譯密碼框和程式碼編輯器
+  empty: 輸入框是空的
+  # $1：上限，已格式化（2000）。
+  tooLong: 文字太長，最多翻譯 $1 字

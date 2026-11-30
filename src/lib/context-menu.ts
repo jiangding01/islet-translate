@@ -6,17 +6,21 @@ import { i18n } from '#i18n';
 
 export const MENU_SELECTION_ID = 'translate-selection';
 export const MENU_PAGE_ID = 'translate-page';
+export const MENU_INPUT_ID = 'translate-input';
 const COMMAND_SELECTION = 'translate-selection';
 const COMMAND_PAGE = 'translate-page';
 const COMMAND_PALETTE = 'open-palette';
+const COMMAND_INPUT = 'translate-input';
 
 /** Web pages only: the content script runs nowhere else, so a menu item would do nothing. */
 export const MENU_URL_PATTERNS = ['http://*/*', 'https://*/*'];
 
+type MenuContext = 'selection' | 'page' | 'editable';
+
 export interface MenuItem {
   id: string;
   title: string;
-  contexts: ['selection' | 'page', ...('selection' | 'page')[]];
+  contexts: [MenuContext, ...MenuContext[]];
   documentUrlPatterns: string[];
 }
 
@@ -46,6 +50,12 @@ export async function rebuildContextMenus(api: MenuApi): Promise<void> {
     contexts: ['page'],
     documentUrlPatterns: MENU_URL_PATTERNS,
   });
+  await api.create({
+    id: MENU_INPUT_ID,
+    title: i18n.t('manifest.commands.translateInput'),
+    contexts: ['editable'],
+    documentUrlPatterns: MENU_URL_PATTERNS,
+  });
 }
 
 export interface MenuClick {
@@ -64,10 +74,12 @@ export interface Target {
   frameId?: number;
 }
 
+type MenuMessage = 'selection.open' | 'page.toggle' | 'palette.toggle' | 'input.translate';
+
 export interface MenuDeps {
   /** Sends a message to a tab's content script; rejects when nothing listens. */
   send(
-    type: 'selection.open' | 'page.toggle' | 'palette.toggle',
+    type: MenuMessage,
     data: { selectionText?: string; frameId?: number } | undefined,
     target: Target,
   ): Promise<unknown>;
@@ -102,10 +114,13 @@ export function createMenuHandlers(deps: MenuDeps): MenuHandlers {
         );
       } else if (info.menuItemId === MENU_PAGE_ID) {
         quiet(deps.send('page.toggle', undefined, { tabId, frameId: 0 }));
+      } else if (info.menuItemId === MENU_INPUT_ID) {
+        // Top frame too: a text box in an iframe only gets a notice there.
+        quiet(deps.send('input.translate', { frameId: info.frameId }, { tabId, frameId: 0 }));
       }
     },
     onCommand(command, tab) {
-      let type: 'selection.open' | 'page.toggle' | 'palette.toggle';
+      let type: MenuMessage;
       let data: { selectionText?: string } | undefined;
       if (command === COMMAND_PAGE) {
         type = 'page.toggle';
@@ -115,6 +130,10 @@ export function createMenuHandlers(deps: MenuDeps): MenuHandlers {
       } else if (command === COMMAND_SELECTION) {
         // No `selectionText`: the content script reads its own selection.
         type = 'selection.open';
+        data = {};
+      } else if (command === COMMAND_INPUT) {
+        // The focused text box, wherever it is (the content script decides).
+        type = 'input.translate';
         data = {};
       } else {
         return;

@@ -59,6 +59,7 @@ describe('whitelist', () => {
       'ui.theme',
       'language.target',
       'language.source',
+      'language.inputTarget',
       'translation.engine',
       'translation.style',
       'page.style',

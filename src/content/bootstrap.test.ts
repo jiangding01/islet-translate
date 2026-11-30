@@ -4,6 +4,9 @@ import type { onMessage, PageState } from '@/lib/messaging/protocol';
 import { createBootstrap } from './bootstrap';
 import {
   IDLE_PAGE_STATE,
+  type InputRuntime,
+  type InputRuntimeDeps,
+  type InputRuntimeFactory,
   type PageRuntimeDeps,
   type PageRuntimeFactory,
   type PaletteRuntime,
@@ -102,6 +105,12 @@ function fakePaletteRuntime(): PaletteRuntime {
 
 const paletteDeps: Omit<PaletteRuntimeDeps, 'page'> = { getConfig: vi.fn(), send: vi.fn() };
 
+const inputDeps: InputRuntimeDeps = { getConfig: vi.fn(), watchConfig: vi.fn() };
+
+function fakeInputRuntime(): InputRuntime {
+  return { translate: vi.fn(), dispose: vi.fn() };
+}
+
 interface SetupOptions {
   top?: SelectionSnapshot;
   hasFocus?: boolean;
@@ -109,6 +118,7 @@ interface SetupOptions {
   alive?: () => boolean;
   onContextLost?: () => void;
   loadPalette?: () => Promise<PaletteRuntimeFactory>;
+  loadInput?: () => Promise<InputRuntimeFactory>;
 }
 
 function setup(loadFactory?: () => Promise<PageRuntimeFactory>, options: SetupOptions = {}) {
@@ -122,6 +132,9 @@ function setup(loadFactory?: () => Promise<PageRuntimeFactory>, options: SetupOp
   const paletteRuntime = fakePaletteRuntime();
   const createPalette = vi.fn<PaletteRuntimeFactory>(() => paletteRuntime);
   const loadPalette = vi.fn(options.loadPalette ?? (async () => createPalette));
+  const inputRuntime = fakeInputRuntime();
+  const createInput = vi.fn<InputRuntimeFactory>(() => inputRuntime);
+  const loadInput = vi.fn(options.loadInput ?? (async () => createInput));
   const bootstrap = createBootstrap({
     onMessage: ((type: string, handler: Handler) => {
       handlers.set(type, handler);
@@ -138,6 +151,7 @@ function setup(loadFactory?: () => Promise<PageRuntimeFactory>, options: SetupOp
       onContextLost: options.onContextLost,
     },
     palette: { loadFactory: loadPalette, runtime: paletteDeps },
+    input: { loadFactory: loadInput, runtime: inputDeps },
   });
   const send = (type: string, data?: unknown) => {
     const handler = handlers.get(type);
@@ -156,6 +170,9 @@ function setup(loadFactory?: () => Promise<PageRuntimeFactory>, options: SetupOp
     paletteRuntime,
     createPalette,
     loadPalette,
+    inputRuntime,
+    createInput,
+    loadInput,
   };
 }
 
@@ -829,5 +846,35 @@ describe('palette runtime', () => {
     fail = false;
     expect(await t.send('palette.toggle')).toEqual({ ok: true, data: null });
     expect(create).toHaveBeenCalledOnce();
+  });
+});
+
+describe('input runtime (M4-E1)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('is not loaded until input.translate, then loads once and forwards each one', async () => {
+    const t = setup();
+    expect(t.loadInput).not.toHaveBeenCalled();
+    expect(await t.send('input.translate', {})).toEqual({ ok: true, data: null });
+    expect(t.createInput).toHaveBeenCalledWith(inputDeps);
+    expect(t.inputRuntime.translate).toHaveBeenCalledWith({ frameId: undefined });
+    expect(await t.send('input.translate', { frameId: 3 })).toEqual({ ok: true, data: null });
+    expect(t.loadInput).toHaveBeenCalledTimes(1);
+    expect(t.inputRuntime.translate).toHaveBeenLastCalledWith({ frameId: 3 });
+    // Neither the page, the card nor the palette is loaded for it.
+    expect(t.load).not.toHaveBeenCalled();
+    expect(t.loadSelection).not.toHaveBeenCalled();
+    expect(t.loadPalette).not.toHaveBeenCalled();
+  });
+
+  it('reports page-unreachable when the runtime cannot load, and tries again next time', async () => {
+    const t = setup(undefined, { loadInput: async () => Promise.reject(new Error('boom')) });
+    const reply = (await t.send('input.translate', {})) as Result<unknown>;
+    expect(reply.ok).toBe(false);
+    if (!reply.ok) expect(reply.error.code).toBe('network/page-unreachable');
+    await t.send('input.translate', {});
+    expect(t.loadInput).toHaveBeenCalledTimes(2);
   });
 });

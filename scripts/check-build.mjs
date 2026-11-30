@@ -93,6 +93,24 @@ assert.deepEqual(
   { default: 'Alt+Shift+K', mac: 'MacCtrl+Shift+K' },
   'Missing or changed open-palette shortcut',
 );
+// Alt+Shift+I is Chrome's feedback form on Windows and Linux (docs/plans/m4e1-input-translate.md,
+// section 1); the fourth suggested key is the last one Chrome allows.
+assert.deepEqual(
+  manifest.commands?.['translate-input']?.suggested_key,
+  { default: 'Alt+Shift+Y', mac: 'MacCtrl+Shift+I' },
+  'Missing or changed translate-input shortcut',
+);
+// Chrome refuses to load the whole extension when a suggested_key has neither the current
+// platform nor `default` (a mac-only key passes on macOS and breaks Windows and Linux; found by
+// the M4-E1 CI run). Every suggested key therefore carries a `default`.
+for (const [name, command] of Object.entries(manifest.commands ?? {})) {
+  const key = command?.suggested_key;
+  if (key === undefined) continue;
+  assert.ok(
+    typeof key === 'string' || (typeof key?.default === 'string' && key.default !== ''),
+    `Command ${name}: suggested_key needs a non-empty default`,
+  );
+}
 
 // The on-demand runtimes: the only web accessible resources, reachable only by the content
 // script through a dynamic URL.
@@ -103,6 +121,7 @@ assert.deepEqual(
     { resources: ['page-runtime.js'], matches: WAR_MATCHES, use_dynamic_url: true },
     { resources: ['selection-runtime.js'], matches: WAR_MATCHES, use_dynamic_url: true },
     { resources: ['palette-runtime.js'], matches: WAR_MATCHES, use_dynamic_url: true },
+    { resources: ['input-runtime.js'], matches: WAR_MATCHES, use_dynamic_url: true },
   ],
   'Missing or changed web_accessible_resources',
 );
@@ -113,6 +132,7 @@ const RUNTIME_KEYS = {
   'page-runtime.js': 'islet-translate.page-runtime',
   'selection-runtime.js': 'islet-translate.selection-runtime',
   'palette-runtime.js': 'islet-translate.palette-runtime',
+  'input-runtime.js': 'islet-translate.input-runtime',
 };
 // The one allowed read of the extension ID: wxt/browser picking `browser` or `chrome`.
 // If WXT rewrites this shim the check fails loudly; inspect the new form before exempting it.

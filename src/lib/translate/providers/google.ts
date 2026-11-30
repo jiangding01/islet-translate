@@ -67,7 +67,11 @@ async function primary(batch: string[], ctx: ProviderContext, html = false): Pro
 
 async function single(text: string, ctx: ProviderContext): Promise<string> {
   const url = `${BASE}/single?${query(ctx)}&dt=t&q=${encodeURIComponent(text)}`;
-  const response = await safeFetch(ctx, url, { method: 'GET' });
+  const response = await safeFetch(ctx, url, {
+    method: 'GET',
+    // A draft's text is in the URL: keep it out of the HTTP cache.
+    ...(ctx.noStore && { cache: 'no-store' }),
+  });
   if (!response.ok) throw await errorFromResponse(response);
   let json: unknown;
   try {

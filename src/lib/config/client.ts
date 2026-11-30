@@ -83,6 +83,9 @@ export function normalizeConfig(raw: unknown, uiLanguage: string): ConfigSnapsho
           language.source === 'auto' || isLanguageCode(language.source)
             ? language.source
             : defaults.data.language.source,
+        inputTarget: isLanguageCode(language.inputTarget)
+          ? language.inputTarget
+          : defaults.data.language.inputTarget,
       },
       customProviders,
       page: {

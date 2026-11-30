@@ -3,6 +3,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createGetMessage, loadLocales } from '../../scripts/i18n-messages.mjs';
 import {
   createMenuHandlers,
+  MENU_INPUT_ID,
   MENU_PAGE_ID,
   MENU_SELECTION_ID,
   type MenuApi,
@@ -40,7 +41,7 @@ function fakeApi(options: { failCreateAt?: number } = {}) {
 }
 
 describe('rebuildContextMenus', () => {
-  it('removes everything, then creates the two items one after another', async () => {
+  it('removes everything, then creates the three items one after another', async () => {
     const fake = fakeApi();
     await rebuildContextMenus(fake.api);
     expect(fake.events).toEqual([
@@ -50,11 +51,13 @@ describe('rebuildContextMenus', () => {
       'create:translate-selection:end',
       'create:translate-page:start',
       'create:translate-page:end',
+      'create:translate-input:start',
+      'create:translate-input:end',
     ]);
     expect(fake.overlapped()).toBe(false);
   });
 
-  it('creates the selection item and the page item with their titles and contexts', async () => {
+  it('creates the selection, page and text box items with their titles and contexts', async () => {
     const fake = fakeApi();
     await rebuildContextMenus(fake.api);
     expect(fake.created).toEqual([
@@ -68,6 +71,12 @@ describe('rebuildContextMenus', () => {
         id: 'translate-page',
         title: '翻译此页 / 显示原文',
         contexts: ['page'],
+        documentUrlPatterns: URL_PATTERNS,
+      },
+      {
+        id: 'translate-input',
+        title: '翻译此输入框',
+        contexts: ['editable'],
         documentUrlPatterns: URL_PATTERNS,
       },
     ]);
@@ -107,6 +116,16 @@ describe('menu clicks', () => {
     const { handlers, send } = setup();
     handlers.onClicked({ menuItemId: MENU_PAGE_ID }, { id: 9 });
     expect(send).toHaveBeenCalledWith('page.toggle', undefined, { tabId: 9, frameId: 0 });
+  });
+
+  it('the text box item sends input.translate with the menu frame to frame 0', () => {
+    const { handlers, send } = setup();
+    handlers.onClicked({ menuItemId: MENU_INPUT_ID, frameId: 0 }, { id: 9 });
+    handlers.onClicked({ menuItemId: MENU_INPUT_ID, frameId: 7 }, { id: 9 });
+    expect(send.mock.calls).toEqual([
+      ['input.translate', { frameId: 0 }, { tabId: 9, frameId: 0 }],
+      ['input.translate', { frameId: 7 }, { tabId: 9, frameId: 0 }],
+    ]);
   });
 
   it('ignores other items and clicks without a tab', () => {
@@ -151,6 +170,13 @@ describe('commands', () => {
     expect(send).toHaveBeenCalledWith('palette.toggle', undefined, { tabId: 5, frameId: 0 });
   });
 
+  it('translate-input sends input.translate to the top frame, without a frame', async () => {
+    const { handlers, send } = setup();
+    handlers.onCommand('translate-input', { id: 5 });
+    await flush();
+    expect(send).toHaveBeenCalledWith('input.translate', {}, { tabId: 5, frameId: 0 });
+  });
+
   it('uses the active tab when the command has none, and does nothing without one', async () => {
     const withTab = setup({ activeTabId: 8 });
     withTab.handlers.onCommand('translate-selection', undefined);
@@ -190,6 +216,7 @@ describe('context menu copy', () => {
     expect(created).toMatchObject([
       { title: 'Translate selected text' },
       { title: 'Translate this page / Show original' },
+      { title: 'Translate this text box' },
     ]);
   });
 });
