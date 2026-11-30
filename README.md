@@ -92,6 +92,8 @@ npm run build
 
 Then load `.output/chrome-mv3` with **Load unpacked** in `chrome://extensions`.
 
+A first install opens a welcome page: pick your target language, see a sample translated right away, and check the shortcuts.
+
 After installing or reloading the extension, refresh pages that were already open. Chrome does not let extensions run on its internal pages, the Web Store or the built-in PDF viewer.
 
 ## ⌨️ Shortcuts
@@ -372,7 +374,8 @@ Unit tests sit next to the source they cover and are named `*.test.ts`.
 | ✅ Done | M4-D glossary import and export |
 | ✅ Done | M4-E1 text box translation |
 | ✅ Done | M4-E2 polishing |
-| Next | The rest of M4: first-run welcome |
+| ✅ Done | M4-F first-run welcome |
+| Next | Wrap up M4 and consider a release |
 | Later | M3e Chrome's built-in local engine (moved after M4) |
 | Later | M5 YouTube subtitles, article refinement, vocabulary list, bilingual export |
 | Later | M6 TikTok and subtitle files |

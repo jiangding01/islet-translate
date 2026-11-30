@@ -22,6 +22,8 @@ import type { ProviderAdapter } from './types';
 // dependencies, so tests need neither a browser nor real messaging.
 
 export const TEST_SAMPLE = 'Hello, world.';
+/** Longest `sample` a draft may carry (the welcome page's is one or two sentences). */
+export const TEST_SAMPLE_MAX = 300;
 /** One sentence never needs longer; bounds how long a test can hold a scheduler slot. */
 export const TEST_DEADLINE_MS = 30_000;
 
@@ -63,7 +65,7 @@ export function isOptionsSender(sender: AdminSender | undefined, optionsUrl: str
 
 function parseDraft(raw: unknown): ProviderTestDraft {
   if (!isRecord(raw)) throw invalidPayload();
-  const { engine, baseURL, model, apiKey, thinking, extraBody } = raw;
+  const { engine, baseURL, model, apiKey, thinking, extraBody, sample } = raw;
   if (
     !isEngineId(engine) ||
     typeof baseURL !== 'string' ||
@@ -73,11 +75,13 @@ function parseDraft(raw: unknown): ProviderTestDraft {
     (apiKey !== undefined && typeof apiKey !== 'string') ||
     (thinking !== undefined && typeof thinking !== 'boolean') ||
     (extraBody !== undefined &&
-      (typeof extraBody !== 'string' || extraBody.length > CUSTOM_PROVIDER_LIMITS.extraBody))
+      (typeof extraBody !== 'string' || extraBody.length > CUSTOM_PROVIDER_LIMITS.extraBody)) ||
+    (sample !== undefined &&
+      (typeof sample !== 'string' || !sample || sample.length > TEST_SAMPLE_MAX))
   ) {
     throw invalidPayload();
   }
-  return { engine, baseURL, model, apiKey, thinking, extraBody };
+  return { engine, baseURL, model, apiKey, thinking, extraBody, sample };
 }
 
 export function createAdminHandlers(deps: AdminDeps) {
@@ -138,7 +142,7 @@ export function createAdminHandlers(deps: AdminDeps) {
       cooldownKey: `test:${randomId()}`,
       adapter,
       context: { source: 'auto', target: config.language.target, settings, apiKey, prompt },
-      segments: [{ key: `test:${randomId()}`, text: TEST_SAMPLE }],
+      segments: [{ key: `test:${randomId()}`, text: draft.sample ?? TEST_SAMPLE }],
       deadlineMs: TEST_DEADLINE_MS,
       // No persist: a connection test never touches the cache.
     });

@@ -41,6 +41,8 @@ export interface ProviderTestDraft {
   thinking?: boolean;
   /** Extra request body text (OpenAI and custom providers), checked like a config write. */
   extraBody?: string;
+  /** Text to translate instead of `Hello, world.` (the welcome page's sample, M4-F). */
+  sample?: string;
 }
 
 export interface ProviderTestResult {

@@ -47,8 +47,9 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/e2e/**/*.e2e.test.ts'],
     fileParallelism: false,
-    // Above launch()'s own worst case (about 35 s of waits): a launch that is still running
-    // when its test or hook times out would start a browser nothing closes.
+    // Above launch()'s own worst case (about 55 s of waits, the welcome page's included): a
+    // launch that is still running when its test or hook times out would start a browser
+    // nothing closes.
     testTimeout: 60_000,
     hookTimeout: 60_000,
     retry: 1,

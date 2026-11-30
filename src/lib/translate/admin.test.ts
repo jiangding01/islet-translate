@@ -8,6 +8,7 @@ import {
   isOptionsSender,
   TEST_DEADLINE_MS,
   TEST_SAMPLE,
+  TEST_SAMPLE_MAX,
 } from './admin';
 import { createScheduler } from './scheduler';
 import { createSecretStore, SECRETS_STORAGE_KEY } from './secrets';
@@ -398,5 +399,46 @@ describe('provider.test', () => {
     );
     expect(result.ok).toBe(true);
     expect(contexts[0]?.apiKey).toBeUndefined();
+  });
+
+  // The welcome page's sample (M4-F) rides on the same test.
+  it('translates the draft sample instead of the test sentence', async () => {
+    const { handlers, submit } = setup();
+    const sample = 'Design is how it works.';
+    const result = await handlers['provider.test'](
+      options,
+      draft({ engine: 'google', baseURL: '', model: '', sample }),
+    );
+    expect(result).toMatchObject({ ok: true, data: { text: `T:${sample}` } });
+    expect(submit.mock.calls[0]?.[0].segments.map((segment) => segment.text)).toEqual([sample]);
+    // Still a test: nothing persisted.
+    expect(submit.mock.calls[0]?.[0].persist).toBeUndefined();
+  });
+
+  it('keeps the test sentence when the draft has no sample', async () => {
+    const { handlers, submit } = setup();
+    await handlers['provider.test'](options, draft());
+    expect(submit.mock.calls[0]?.[0].segments.map((segment) => segment.text)).toEqual([
+      TEST_SAMPLE,
+    ]);
+  });
+
+  it('rejects a sample that is not a string, empty or too long, before any request', async () => {
+    // The limit itself is locked: the welcome page's samples are well under it.
+    expect(TEST_SAMPLE_MAX).toBe(300);
+    const { handlers, submit } = setup();
+    for (const sample of [1, null, ['a'], '', 'x'.repeat(TEST_SAMPLE_MAX + 1)]) {
+      expect(await handlers['provider.test'](options, draft({ sample }))).toMatchObject({
+        ok: false,
+        error: { code: 'validation/invalid-payload' },
+      });
+    }
+    expect(submit).not.toHaveBeenCalled();
+    // The limit itself is allowed.
+    const longest = await handlers['provider.test'](
+      options,
+      draft({ sample: 'x'.repeat(TEST_SAMPLE_MAX) }),
+    );
+    expect(longest.ok).toBe(true);
   });
 });

@@ -24,6 +24,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach } from 'vitest';
 import { findChrome } from '../../scripts/lib/find-chrome.mjs';
+import { WELCOME_SAMPLES } from '../../src/entrypoints/options/welcome-sample';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BUILD = join(ROOT, '.output/chrome-mv3');
@@ -32,6 +33,8 @@ const RESULTS = join(ROOT, 'test-results/e2e');
 const GOOGLE = 'https://translate.googleapis.com/';
 /** The official OpenAI endpoint (a required host permission); only POST chat completions. */
 const OPENAI_CHAT = 'https://api.openai.com/v1/chat/completions';
+/** The welcome page's sample texts (M4-F): their requests are kept apart (fulfillGoogle). */
+const SAMPLE_TEXTS: ReadonlySet<string> = new Set(Object.values(WELCOME_SAMPLES));
 /** Requests the worker may make for real: its own files and the fixture server. */
 const LOCAL = /^(chrome-extension:|http:\/\/127\.0\.0\.1[:/])/;
 const FLAGS = [
@@ -50,6 +53,11 @@ export interface LaunchOptions {
   lang?: string;
   /** Load an unchanged copy of the build (pair with `lang`); `ui` is ignored. */
   raw?: boolean;
+  /**
+   * Keep the welcome page a first install opens (M4-F), reloaded once every request is
+   * intercepted. By default launch closes it, and the test page is the only tab.
+   */
+  keepWelcome?: boolean;
 }
 
 /**
@@ -110,9 +118,17 @@ export interface Harness {
   tabId: number;
   /**
    * Google requests seen (POST /t and GET /single), every `q` they carried and, at the same
-   * index as each `q`, its request's target language (`tl`).
+   * index as each `q`, its request's target language (`tl`). The welcome page's sample (M4-F)
+   * is never in these: the page opens on every launch and its request can arrive at any time,
+   * so each sample text goes to `samples` instead, answered by `mockSample` (never by a test's
+   * handler).
    */
-  google: { count: number; texts: string[]; targets: string[] };
+  google: {
+    count: number;
+    texts: string[];
+    targets: string[];
+    samples: { text: string; target: string }[];
+  };
   /** Replaces the Google handler; no argument restores the default. */
   mockGoogle(handler?: GoogleHandler): void;
   /** OpenAI chat requests seen (POST /v1/chat/completions), in order, as the mock read them. */
@@ -140,6 +156,8 @@ export interface Harness {
   tell<T = unknown>(type: string, data?: unknown): Promise<T>;
   /** Opens an extension page (e.g. options.html) in its own window. */
   extPage(path: string, options?: ExtPageOptions): Promise<ExtPage>;
+  /** The URL of every page target (tabs and windows), as CDP reports it now. */
+  pageUrls(): Promise<string[]>;
   /** Waits for a page the browser opened itself (e.g. the popup) and attaches to it. */
   waitForExtPage(path: string): Promise<ExtPage>;
   /**
@@ -210,6 +228,11 @@ export async function waitFor<T>(
  */
 export function mockTranslate(text: string): string {
   return `【MOCK】${text.replace(/(<[^>]*>|&#?\w+;)|[a-z]+/g, (m, keep) => keep ?? m.toUpperCase())}`;
+}
+
+/** The reply to the welcome page's sample: the mock translation, tagged with its target. */
+export function mockSample(text: string, target: string): string {
+  return `[${target}] ${mockTranslate(text)}`;
 }
 
 /** The body of a paused request: inline, or (when Chrome left it out) its base64 entries. */
@@ -436,11 +459,21 @@ async function start(
   const errors: string[] = [];
   const unmocked: string[] = [];
   const swLog: string[] = [];
-  const google = { count: 0, texts: [] as string[], targets: [] as string[] };
+  const google = {
+    count: 0,
+    texts: [] as string[],
+    targets: [] as string[],
+    samples: [] as { text: string; target: string }[],
+  };
   let handler: GoogleHandler | undefined;
   const llm = { count: 0, requests: [] as LlmRequest[] };
   let llmHandler: LlmHandler | undefined;
-  /** Sessions we set up, by id; the test page is the first page, `sw` our worker. */
+  /**
+   * Targets launch() closes itself (the welcome page): their set-up commands failing as they
+   * close, and anything they log from then on, are not the test's errors.
+   */
+  const closing = new Set<string>();
+  /** Sessions we set up, by id; `page` is the test page (chosen in start-up), `sw` our worker. */
   const sessions = new Map<string, { targetId: string; label: string }>();
   let pageSession: string | undefined;
   let swSession: string | undefined;
@@ -466,12 +499,24 @@ async function start(
     const html = !single && url.searchParams.get('format') === 'html';
     const query = single ? url.searchParams : new URLSearchParams(request.postData ?? '');
     const texts = query.getAll('q');
-    google.count += 1;
-    google.texts.push(...texts);
     const target = url.searchParams.get('tl') ?? '';
-    for (const _text of texts) google.targets.push(target);
+    // The welcome page's sample stays out of the counters and the test's handler, whenever it
+    // comes (its first try may reach the worker before interception and be retried later).
+    const counted = texts.filter((text) => !SAMPLE_TEXTS.has(text));
+    for (const text of texts) {
+      if (SAMPLE_TEXTS.has(text)) google.samples.push({ text, target });
+    }
+    if (counted.length > 0) {
+      google.count += 1;
+      google.texts.push(...counted);
+      for (const _text of counted) google.targets.push(target);
+    }
     const replies = await Promise.all(
-      texts.map(async (text) => (await handler?.(text, { html, single })) ?? mockTranslate(text)),
+      texts.map(async (text) =>
+        SAMPLE_TEXTS.has(text)
+          ? mockSample(text, target)
+          : ((await handler?.(text, { html, single })) ?? mockTranslate(text)),
+      ),
     );
     const status = replies.find((reply) => typeof reply === 'number');
     const body = status ? '' : JSON.stringify(single ? [[[replies[0], 'en']]] : replies);
@@ -529,11 +574,9 @@ async function start(
     const ours = type === 'service_worker' && url.startsWith(`chrome-extension://${extensionId}/`);
     try {
       if (!ours && type !== 'page') return;
-      if (!ours) pageSession ??= sessionId;
-      const label = ours ? 'sw' : sessionId === pageSession ? 'page' : `page ${url}`;
-      sessions.set(sessionId, { targetId, label });
+      // The test page is relabelled `page` once start-up has picked it (by target id).
+      sessions.set(sessionId, { targetId, label: ours ? 'sw' : `page ${url}` });
       const domains = ['Runtime.enable', 'Log.enable'];
-      if (sessionId === pageSession) domains.push('Page.enable');
       await Promise.all(domains.map((method) => cdp.send(method, {}, sessionId)));
       // Pages are intercepted too (the test page with its content script, extension pages):
       // an unmocked request from them is failed and listed like one from the worker.
@@ -554,12 +597,17 @@ async function start(
     return cdp.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' }, sessionId);
   };
 
+  /** Is this session still ours to report on (attached, and not a page we are closing)? */
+  const heard = (sessionId: string) => {
+    const entry = sessions.get(sessionId);
+    return entry !== undefined && !closing.has(entry.targetId);
+  };
   cdp.on((method, params, sessionId = '') => {
-    const label = sessions.get(sessionId)?.label;
+    const label = heard(sessionId) ? sessions.get(sessionId)?.label : undefined;
     const fromSw = label === 'sw';
     const report = (error: Error) => {
       // A target can close in the middle of its set-up (a closed window, a stopped worker).
-      if (sessions.has(params.sessionId ?? sessionId)) errors.push(`${method}: ${error.message}`);
+      if (heard(params.sessionId ?? sessionId)) errors.push(`${method}: ${error.message}`);
     };
     if (method === 'Target.attachedToTarget') onAttached(params).catch(report);
     else if (method === 'Target.detachedFromTarget') {
@@ -624,15 +672,86 @@ async function start(
     return evaluateIn<T>(swSession ?? '', expression);
   };
   // Just after resuming, the worker's context can still lack the extension bindings.
-  await waitFor(() => pageSession && sw(`typeof chrome === 'object' && !!chrome.tabs`), {
+  await waitFor(() => sw(`typeof chrome === 'object' && !!chrome.tabs`), {
     timeout: 15_000,
     message: 'the extension service worker',
   });
-  // The only tab at start-up is the test page; extension pages open in windows of their own.
+  const sessionOf = (targetId: string) =>
+    [...sessions].find(([, entry]) => entry.targetId === targetId)?.[0];
+  const pageTargets = async () =>
+    ((await cdp.send('Target.getTargets')).targetInfos as Json[]).filter((t) => t.type === 'page');
+  const tabCount = () => sw<number>('chrome.tabs.query({}).then((tabs) => tabs.length)');
+
+  // A first install opens the welcome page (M4-F, docs/plans/m4f-onboarding.md section 4),
+  // usually before CDP is attached. Found by its URL, then known by its target id.
+  const welcomeUrl = `chrome-extension://${extensionId}/options.html?welcome`;
+  let welcomeId: string;
+  try {
+    welcomeId = await waitFor(
+      async () => (await pageTargets()).find((t) => t.url === welcomeUrl)?.targetId,
+      { timeout: 5_000, message: 'the welcome page' },
+    );
+  } catch (error) {
+    const urls = (await pageTargets().catch(() => [])).map((t) => t.url);
+    throw new Error(
+      `no welcome page (${welcomeUrl}) at start; open pages: ${JSON.stringify(urls)}. Perhaps ` +
+        "this platform's first load does not report onInstalled with reason 'install' (see " +
+        "docs/plans/m4f-onboarding.md section 4 and 'the most fragile assumption'). " +
+        String(error),
+    );
+  }
+  if (!options.keepWelcome) {
+    closing.add(welcomeId);
+    await cdp.send('Target.closeTarget', { targetId: welcomeId });
+    // closeTarget can return while tabs.query still lists the tab.
+    await waitFor(async () => (await tabCount()) === 1, {
+      timeout: 5_000,
+      message: 'the welcome page to close',
+    });
+    // Detached too, so no later step mistakes it for a live page.
+    await waitFor(() => !sessionOf(welcomeId), {
+      timeout: 2_000,
+      message: 'the welcome page to detach',
+    });
+  }
+
+  // The test page: the start-up about:blank tab, by target id (the URL a page reports when it
+  // is attached, paused, can still be empty or about:blank for any new page).
+  const blanks = (await pageTargets()).filter(
+    (t) => t.targetId !== welcomeId && t.url === 'about:blank',
+  );
+  const testTarget = blanks[0]?.targetId;
+  if (blanks.length !== 1 || !testTarget) {
+    throw new Error(`expected one about:blank page at start, found ${blanks.length}`);
+  }
+  // Attached when auto-attach was set up; the short timeouts keep launch() under the hook timeout.
+  pageSession = await waitFor(() => sessionOf(testTarget), {
+    timeout: 2_000,
+    message: 'the test page to attach',
+  });
+  sessions.set(pageSession, { targetId: testTarget, label: 'page' });
+  await cdp.send('Page.enable', {}, pageSession);
+
+  // The only other tab at start-up is the kept welcome page; extension pages open in windows
+  // of their own.
+  let welcomeSession: string | undefined;
+  let welcomeTab: number | undefined;
+  if (options.keepWelcome) {
+    welcomeSession = await waitFor(() => sessionOf(welcomeId), {
+      timeout: 2_000,
+      message: 'the welcome page to attach',
+    });
+    const session = welcomeSession;
+    welcomeTab = await waitFor(
+      () => evaluateIn<number | undefined>(session, 'chrome.tabs.getCurrent().then((t) => t?.id)'),
+      { timeout: 5_000, message: "the welcome page's tab" },
+    );
+  }
   const tabIds = await sw<number[]>('chrome.tabs.query({}).then((tabs) => tabs.map((t) => t.id))');
-  const [tabId] = tabIds;
-  if (tabIds.length !== 1 || tabId === undefined) {
-    throw new Error(`expected one tab at start, found ${tabIds.length}`);
+  const others = tabIds.filter((id) => id !== welcomeTab);
+  const [tabId] = others;
+  if (others.length !== 1 || tabId === undefined) {
+    throw new Error(`expected one tab besides the welcome page at start, found ${others.length}`);
   }
 
   const message = (type: string, data: unknown) =>
@@ -679,7 +798,7 @@ async function start(
     };
   };
 
-  return {
+  const harness: Harness = {
     extensionId,
     tabId,
     google,
@@ -693,9 +812,8 @@ async function start(
       llmHandler = next;
     },
     resetLogs() {
-      for (const list of [errors, unmocked, swLog, google.texts, google.targets, llm.requests]) {
-        list.length = 0;
-      }
+      const lists = [errors, unmocked, swLog, google.texts, google.targets, llm.requests];
+      for (const list of [...lists, google.samples]) list.length = 0;
       google.count = 0;
       llm.count = 0;
     },
@@ -889,9 +1007,40 @@ async function start(
       writeFileSync(join(dir, 'sw.log'), `${log.join('\n')}\n`);
       const shot = await cdp.send('Page.captureScreenshot', {}, page()).catch(() => null);
       if (shot) writeFileSync(join(dir, 'page.png'), Buffer.from(shot.data, 'base64'));
+      // A kept welcome page that is still open (keepWelcome) is shot too.
+      if (welcomeSession && sessions.has(welcomeSession)) {
+        const welcome = await cdp
+          .send('Page.captureScreenshot', {}, welcomeSession)
+          .catch(() => null);
+        if (welcome) writeFileSync(join(dir, 'welcome.png'), Buffer.from(welcome.data, 'base64'));
+      }
+    },
+    async pageUrls() {
+      return (await pageTargets()).map((t) => String(t.url));
     },
     close,
   };
+
+  // Only the welcome page's samples so far are dropped: their requests may have gone out
+  // before interception. Errors stay, so a start-up error still fails assertNoErrors (the
+  // closed welcome page itself is muted through `closing`).
+  google.samples.length = 0;
+  if (welcomeSession) {
+    // Its first sample went out before interception (failed, then retried at some point): a
+    // reload, now that everything is intercepted, sends it again for the test to see.
+    const session = welcomeSession;
+    await evaluateIn(session, 'window.__etStale = true');
+    await cdp.send('Page.reload', {}, session);
+    await waitFor(
+      () =>
+        evaluateIn<boolean>(
+          session,
+          `!window.__etStale && document.readyState === 'complete' && !!globalThis.chrome?.runtime?.id`,
+        ),
+      { timeout: 5_000, message: 'the welcome page to reload' },
+    );
+  }
+  return harness;
 }
 
 /**
