@@ -1,6 +1,6 @@
 # 发版 v0.7.0 方案
 
-> 状态：发版 PR #PR；`v0.7.0` 标签在 PR 合并、main CI 全绿后经用户确认再推送（第 2 步）。依据：发版节奏（主题批次收尾后发 0.x）；M4（A–F）全部合并，2026-11-30 进入发版。做法沿用 `docs/plans/release-v0.6.0.md`，发版工作流 `.github/workflows/release.yml` 本次不改。
+> 状态：发版 PR #103；`v0.7.0` 标签在 PR 合并、main CI 全绿后经用户确认再推送（第 2 步）。依据：发版节奏（主题批次收尾后发 0.x）；M4（A–F）全部合并，2026-11-30 进入发版。做法沿用 `docs/plans/release-v0.6.0.md`，发版工作流 `.github/workflows/release.yml` 本次不改。
 
 ## 现状（2026-11-30，main `1e3da35`）
 - `package.json` / `package-lock.json` 版本 `0.6.0`；已有 `v0.6.0` 标签与 GitHub Release。
