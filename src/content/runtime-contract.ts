@@ -163,6 +163,8 @@ export interface InputRuntimeDeps {
   getConfig(): Promise<ConfigV1>;
   /** Only subscribed while a request is in flight or the bubble shows: a change voids it. */
   watchConfig(callback: (config: ConfigV1) => void): () => void;
+  /** The bubble's "Settings" (M4-E2): opens the translation services page. Never throws. */
+  openSettings(): void;
 }
 
 export interface InputRuntime {
@@ -171,6 +173,8 @@ export interface InputRuntime {
    * in flight. `frameId` is the menu's frame; anything but 0 is an iframe (only a notice).
    */
   translate(args: { frameId?: number }): void;
+  /** The same for polishing (M4-E2): rewrites the box's text in its own language. */
+  polish(args: { frameId?: number }): void;
   /** Removes everything it added; the runtime is unusable afterwards. */
   dispose(): void;
 }

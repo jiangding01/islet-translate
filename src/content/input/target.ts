@@ -1,13 +1,23 @@
 import { deepActiveElement } from '../selection/watch';
 
-// Text box translation (docs/plans/m4e1-input-translate.md, section 2): which element the
-// shortcut or menu item means, why it may be refused, and its text. Pure DOM reads.
+// Text box translation and polishing (docs/plans/m4e1-input-translate.md, section 2;
+// docs/plans/m4e2-polish.md, section 6): which element the shortcut or menu item means, why it
+// may be refused, and its text. Pure DOM reads.
 
 /** Same limit as the selection card and the palette (selection/request.ts MAX_SOURCE_LENGTH). */
 export const MAX_INPUT_LENGTH = 2000;
 
-/** `input` types whose value is prose (`password` is refused on its own, see `inspect`). */
-const TEXT_TYPES = ['text', 'search', 'url', 'email', 'tel'];
+/** `input` types whose value is prose. */
+const TEXT_TYPES = ['text', 'search'];
+
+/**
+ * Text boxes that are not prose, refused with their own notice (not "Click into a text box"):
+ * the user is in one. `inspect` lets them past the first rule so that the next one names them.
+ */
+const SKIPPED_TYPES = ['password', 'email', 'url', 'tel'];
+
+/** `autocomplete` tokens of one-time codes and payment cards (docs/plans/m4e2-polish.md, 6). */
+const SKIPPED_AUTOCOMPLETE = /^(?:one-time-code|cc-.*)$/;
 
 /** Code editors: their text is code, and their own model ignores what we write. */
 const CODE_EDITORS = '.cm-editor, .CodeMirror, .monaco-editor, .ace_editor';
@@ -87,8 +97,10 @@ export function inspect(element: Element | null): Inspection {
   if (element.nodeName === 'TEXTAREA') field = element as HTMLTextAreaElement;
   else if (element.nodeName === 'INPUT') {
     const type = (element as HTMLInputElement).type;
-    // A password box passes this rule so that the next one names it.
-    if (type === 'password' || TEXT_TYPES.includes(type)) field = element as HTMLInputElement;
+    // A password box (and the like) passes this rule so that the next one names it.
+    if (TEXT_TYPES.includes(type) || SKIPPED_TYPES.includes(type)) {
+      field = element as HTMLInputElement;
+    }
   } else {
     field = editingHost(element);
     kind = 'rich';
@@ -101,7 +113,15 @@ export function inspect(element: Element | null): Inspection {
   ) {
     return { ok: false, reason: 'noTarget' };
   }
-  if ((field as HTMLInputElement).type === 'password' || element.closest(CODE_EDITORS)) {
+  if (
+    (isControl(field) && SKIPPED_TYPES.includes(field.type)) ||
+    (field.getAttribute('autocomplete') ?? '')
+      .toLowerCase()
+      .split(/\s+/)
+      .some((token) => SKIPPED_AUTOCOMPLETE.test(token)) ||
+    field.getAttribute('inputmode') === 'numeric' ||
+    element.closest(CODE_EDITORS)
+  ) {
     return { ok: false, reason: 'excluded', anchor: field };
   }
   const text = readText(field);

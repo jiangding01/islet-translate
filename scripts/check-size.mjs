@@ -87,7 +87,10 @@ const entries = [
     name: 'background',
     // Raised to 66KB (2026-11-26, user approved, M4 plan docs/plans/m4.md), in effect from
     // M4-A (thinking rules and extra request body).
-    budget: 66 * KB,
+    // Raised to 67KB (2026-11-30, user approved, M4-E2 plan section 9): the polish prompt, task
+    // parsing and branches, its error code, the second editable menu item and the settings
+    // page parameter took it to 66.17KB.
+    budget: 67 * KB,
     files: manifest.background?.service_worker ? [manifest.background.service_worker] : [],
   },
   {

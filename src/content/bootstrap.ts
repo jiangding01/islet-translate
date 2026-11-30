@@ -237,11 +237,18 @@ export function createBootstrap(deps: BootstrapDeps): Bootstrap {
 
   const input = lazy('input', async () => (await deps.input.loadFactory())(deps.input.runtime));
 
-  // The text box shortcut and menu item; the runtime finds the box and answers in its bubble.
+  // The text box shortcut and menu items; the runtime finds the box and answers in its bubble.
   deps.onMessage(
     'input.translate',
     handle(async ({ data }) => {
       (await input.load()).translate({ frameId: data?.frameId });
+      return null;
+    }),
+  );
+  deps.onMessage(
+    'input.polish',
+    handle(async ({ data }) => {
+      (await input.load()).polish({ frameId: data?.frameId });
       return null;
     }),
   );

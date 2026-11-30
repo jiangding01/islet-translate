@@ -14,6 +14,10 @@ manifest:
     openPalette: 開啟指令台
     translateInput: 翻譯此輸入框
 
+# 沒有快捷鍵的右鍵選單項目（其餘與上面的命令共用文案）。
+menus:
+  polishInput: 潤飾此輸入框
+
 # 錯誤文案（src/lib/error-messages.ts 的錯誤碼 → 鍵表；內容端 src/content/error-text.ts 複用其中 3 條）。
 # 寫法：發生了什麼 + 怎麼辦。
 errors:
@@ -35,6 +39,7 @@ errors:
     glossaryDuplicate: 已有相同原文的術語。
     glossaryMissing: 這筆術語已被刪除。
     glossaryNewerVersion: 術語庫由較新版本的擴充功能寫入，目前版本無法修改。
+    polishNeedsAi: 潤飾需要 AI 服務
   network:
     extensionUnreachable: 無法連線到擴充功能背景程式，請重新載入擴充功能後重試。
     pageUnreachable: 無法連線到頁面，請重新整理網頁後重試。Chrome 線上應用程式商店等受限頁面無法使用。
@@ -589,7 +594,6 @@ input:
   undoHint: $1 也能復原
   # $1：目標語言的本地名稱。
   same: 已經是 $1，不用翻譯
-  failed: 翻譯失敗
   retry: 重試
   rejected: 這個輸入框不接受寫入
   rich: 框裡有連結或圖片，沒有寫入
@@ -602,7 +606,19 @@ input:
   copied: 已複製
   noTarget: 請先點進一個輸入框
   frame: 暫不支援網頁內嵌框架裡的輸入框
-  excluded: 不翻譯密碼框和程式碼編輯器
+  excluded: 不處理密碼、驗證碼等輸入框
   empty: 輸入框是空的
   # $1：上限，已格式化（2000）。
   tooLong: 文字太長，最多翻譯 $1 字
+  # 潤飾（M4-E2）：同一個氣泡，自己的文案。
+  polishing: 正在潤飾…
+  polished: 已潤飾
+  polishSame: 已經很通順，不用改
+  polishNeedsAi: 潤飾需要 AI 服務
+  # 開啟「翻譯服務」設定的按鈕。
+  openSettings: 前往設定
+  languageChanged: 潤飾結果換了語言，沒有寫入
+  polishTruncated: 結果看起來不完整，沒有寫入
+  copyResult: 複製結果
+  # $1：上限，已格式化（2000）。
+  polishTooLong: 文字太長，最多潤飾 $1 字

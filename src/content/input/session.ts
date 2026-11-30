@@ -14,6 +14,7 @@ import { message, type NoArgKey, uiLocale } from '../i18n';
 import type { InputRuntime, InputRuntimeDeps } from '../runtime-contract';
 import { deepActiveElement } from '../selection/watch';
 import { type Bubble, type BubbleView, createBubble } from './bubble';
+import { changedScript } from './script';
 import {
   type Field,
   findTarget,
@@ -33,12 +34,13 @@ import {
   writeText,
 } from './write';
 
-// Text box translation (docs/plans/m4e1-input-translate.md, sections 3, 5 and 6): one request
-// at a time for the focused box, its result written back, and a bubble that says what
-// happened. While a request is in flight or the bubble shows, a few listeners on the document
-// void it the moment the box is no longer the one that was sent (typing, an input method,
-// the focus really leaving, Escape, the page hidden, the settings changed); otherwise the
-// runtime listens to nothing.
+// Text box translation (docs/plans/m4e1-input-translate.md, sections 3, 5 and 6) and polishing
+// (docs/plans/m4e2-polish.md, sections 2, 4 and 5): one request at a time for the focused box,
+// its result written back, and a bubble that says what happened. While a request is in flight
+// or the bubble shows, a few listeners on the document void it the moment the box is no longer
+// the one that was sent (typing, an input method, the focus really leaving, Escape, the page
+// hidden, the settings changed); otherwise the runtime listens to nothing. Both modes share
+// all of it; only the request, the result checks and the copy differ.
 
 export type InputPort = PortClient<TranslateRequest, TranslateChunk, TranslateDone>;
 
@@ -69,6 +71,25 @@ export const NOTICE_MS = 3000;
 /** How often a lasting bubble checks that its box is still in the page. */
 export const GONE_CHECK_MS = 1000;
 
+/** Translate the box, or rewrite it in its own language (M4-E2). */
+export type InputMode = 'translate' | 'polish';
+
+/** The copy that differs by mode (the rest is shared). */
+const COPY: Record<InputMode, Record<'busy' | 'done' | 'truncated' | 'copy', NoArgKey>> = {
+  translate: {
+    busy: 'input.translating',
+    done: 'input.done',
+    truncated: 'input.truncated',
+    copy: 'input.copy',
+  },
+  polish: {
+    busy: 'input.polishing',
+    done: 'input.polished',
+    truncated: 'input.polishTruncated',
+    copy: 'input.copyResult',
+  },
+};
+
 const REFUSALS: Record<Exclude<Refusal, 'tooLong'>, NoArgKey> = {
   frame: 'input.frame',
   noTarget: 'input.noTarget',
@@ -77,6 +98,7 @@ const REFUSALS: Record<Exclude<Refusal, 'tooLong'>, NoArgKey> = {
 };
 
 interface Session {
+  mode: InputMode;
   element: Field;
   rich: boolean;
   /** What was sent, normalized; also the snapshot the result is checked against. */
@@ -112,7 +134,8 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
   let session: Session | undefined;
   /** Bumped by every start and every void: a start still reading the config is dropped. */
   let serial = 0;
-  let starting = false;
+  /** The mode of a start still reading the config. */
+  let starting: InputMode | undefined;
   /** Our own write in progress: its input events are not the user's. */
   let own: { element: Element; token: number } | undefined;
   let token = 0;
@@ -191,7 +214,7 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
   /** Every way out: the request cancelled, the bubble gone silently, the listeners removed. */
   function close() {
     serial += 1;
-    starting = false;
+    starting = undefined;
     stopTimer();
     stopGoneWatch();
     remaining = 0;
@@ -288,43 +311,75 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
 
   // ---- Starting ------------------------------------------------------------------------
 
-  function refuse(reason: Refusal, anchor: Element | undefined) {
+  function refuse(reason: Refusal, anchor: Element | undefined, mode: InputMode) {
     close();
+    const limit = new Intl.NumberFormat(uiLocale()).format(MAX_INPUT_LENGTH);
     const text =
-      reason === 'tooLong'
-        ? message('input.tooLong', new Intl.NumberFormat(uiLocale()).format(MAX_INPUT_LENGTH))
-        : message(REFUSALS[reason]);
+      reason !== 'tooLong'
+        ? message(REFUSALS[reason])
+        : mode === 'polish'
+          ? message('input.polishTooLong', limit)
+          : message('input.tooLong', limit);
     show({ icon: 'off', text }, anchor, NOTICE_MS);
   }
 
-  async function start(frameId: number | undefined) {
+  /** Polishing with a machine translation engine (M4-E2, section 2): "Settings", no "Retry". */
+  function needsAi(anchor: Element) {
+    show(
+      {
+        icon: 'info',
+        text: message('input.polishNeedsAi'),
+        button: {
+          label: message('input.openSettings'),
+          run: (event) => {
+            if (!trusted(event)) return;
+            close();
+            deps.openSettings();
+          },
+        },
+      },
+      anchor,
+      FAILED_MS,
+    );
+  }
+
+  async function start(mode: InputMode, frameId: number | undefined) {
     // A notice counting down (or a gone check) must not close this start while it reads the config.
     stopTimer();
     stopGoneWatch();
     const id = ++serial;
-    starting = true;
+    starting = mode;
     let config: ConfigV1 | undefined;
     try {
       config = await deps.getConfig();
     } catch {
-      // Unreadable: the default target.
+      // Unreadable: the default target (and the background judges the engine).
     }
     if (id !== serial || disposed) return;
-    starting = false;
+    starting = undefined;
     // From here on, one synchronous block: the text, its edit count and the listeners are
     // taken together (section 5).
-    begin(findTarget(doc, frameId), config?.language.inputTarget ?? 'en');
+    const found = findTarget(doc, frameId);
+    // Google cannot polish: said before anything is sent. Only Google is machine translation
+    // today; the background refuses any other (`config/polish-needs-ai`).
+    if (mode === 'polish' && found.ok && config?.translation.engine === 'google') {
+      close();
+      needsAi(found.element);
+      return;
+    }
+    begin(found, config?.language.inputTarget ?? 'en', mode);
   }
 
-  function begin(found: Inspection, target: LanguageCode) {
+  function begin(found: Inspection, target: LanguageCode, mode: InputMode) {
     if (!found.ok) {
-      refuse(found.reason, found.anchor);
+      refuse(found.reason, found.anchor, mode);
       return;
     }
     close();
     const { element } = found;
     const rich = found.kind === 'rich';
     const current: Session = {
+      mode,
       element,
       rich,
       source: found.text,
@@ -340,7 +395,7 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     show(
       {
         icon: 'spin',
-        text: message('input.translating'),
+        text: message(COPY[mode].busy),
         button: { label: message('input.cancel'), run: () => close() },
       },
       element,
@@ -350,11 +405,13 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
   }
 
   function send(current: Session) {
+    // One item takes the plain-text prompt (line breaks kept); the increments are ignored. A
+    // polish has no target (never put in its prompt) and needs no `force`: the background never
+    // skips a polish as already in the target language.
     const payload: TranslateRequest = {
       items: [{ id: 'i', text: current.source }],
       source: 'auto',
-      target: current.target,
-      // One item takes the plain-text prompt (line breaks kept); the increments are ignored.
+      ...(current.mode === 'polish' ? { task: 'polish' } : { target: current.target }),
       stream: true,
       noCache: true,
     };
@@ -403,10 +460,16 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
 
   function failed(current: Session, error: AppError) {
     settleRequest(current);
+    // Retrying would only fail again: the way out is another engine.
+    if (error.code === 'config/polish-needs-ai') {
+      needsAi(current.element);
+      return;
+    }
     show(
       {
         icon: 'fail',
-        text: errorText(error) || message('input.failed'),
+        // Always some copy: the background's reason, or the generic one.
+        text: errorText(error),
         button: { label: message('input.retry'), run: (event) => retry(current, event) },
       },
       current.element,
@@ -416,20 +479,20 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
 
   function retry(current: Session, event: Event) {
     if (!trusted(event) || session !== current) return;
-    // The box as it is now, not the text sent last time.
-    begin(inspect(current.element), current.target);
+    // The box as it is now, not the text sent last time; in the same mode.
+    begin(inspect(current.element), current.target, current.mode);
   }
 
   /**
-   * Shown with "Copy translation" until something voids it; for `ms` only when the focus is
-   * already elsewhere (no focusout would ever void it).
+   * Shown with "Copy translation" ("Copy result") until something voids it; for `ms` only when
+   * the focus is already elsewhere (no focusout would ever void it).
    */
   function cannotWrite(current: Session, icon: BubbleView['icon'], text: string, ms = 0) {
     show(
       {
         icon,
         text,
-        button: { label: message('input.copy'), run: (event) => copy(current, event) },
+        button: { label: message(COPY[current.mode].copy), run: (event) => copy(current, event) },
       },
       current.element,
       ms,
@@ -450,19 +513,29 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
       close();
       return;
     }
+    const polish = current.mode === 'polish';
+    // A polish is never skipped as the same language; one that only moved spaces or line
+    // breaks reads the same too.
     if (disposition === 'same-language' || sameText(text, current.source)) {
       show(
-        { icon: 'info', text: message('input.same', languageName(current.target)) },
+        polish
+          ? { icon: 'fine', text: message('input.polishSame') }
+          : { icon: 'info', text: message('input.same', languageName(current.target)) },
         element,
         NOTICE_MS,
       );
       return;
     }
     current.translation = text;
+    // A polish in another writing system is a translation nobody asked for (M4-E2, section 4).
+    if (polish && changedScript(current.source, text)) {
+      cannotWrite(current, 'partial', message('input.languageChanged'));
+      return;
+    }
     const length = weightedLength(current.source);
-    // A cut-off translation would replace the whole draft (section 3, length check).
+    // A cut-off result would replace the whole draft (section 3, length check).
     if (length >= RATIO_FLOOR && weightedLength(text) * 3 < length) {
-      cannotWrite(current, 'blocked', message('input.truncated'));
+      cannotWrite(current, 'blocked', message(COPY[current.mode].truncated));
       return;
     }
     const outcome = await write(current, text, true);
@@ -565,7 +638,7 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     show(
       {
         icon: 'ok',
-        text: changed ? message('input.changed', undoKey) : message('input.done'),
+        text: changed ? message('input.changed', undoKey) : message(COPY[current.mode].done),
         // Only the browser's undo history knows the old text.
         hint: exec && !changed ? message('input.undoHint', undoKey) : undefined,
         button: {
@@ -643,15 +716,29 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     if (copied && session === current) bubble.relabel(message('input.copied'));
   }
 
+  /**
+   * Pressed again while a request (or its write-back) is in flight: that is "Cancel". The other
+   * mode while still waiting for the answer cancels and starts over in that mode; while writing
+   * it only cancels (the box may hold half a text). Once done, the other mode starts on the box
+   * as it is now (M4-E2, section 5).
+   */
+  function trigger(mode: InputMode, frameId: number | undefined) {
+    if (disposed) return;
+    // Any write of ours still running (one cancelled meanwhile, a restore's undo) counts too.
+    if (inFlight() || own) {
+      const again = !!own || !!session?.writing || (starting ?? session?.mode) === mode;
+      close();
+      if (again) return;
+    }
+    void start(mode, frameId);
+  }
+
   return {
     translate({ frameId }) {
-      if (disposed) return;
-      // Pressed again while a request (or its write-back) is in flight: that is "Cancel".
-      if (inFlight()) {
-        close();
-        return;
-      }
-      void start(frameId);
+      trigger('translate', frameId);
+    },
+    polish({ frameId }) {
+      trigger('polish', frameId);
     },
     dispose() {
       if (disposed) return;

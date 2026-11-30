@@ -46,8 +46,7 @@ describe('normalize and sameText', () => {
 describe('inspect', () => {
   it('accepts a textarea and the prose input types, with their text', () => {
     mount(`<textarea>你好\r\n世界</textarea>
-      <input type="text" value="a"><input type="search" value="b"><input type="url" value="c">
-      <input type="email" value="d"><input type="tel" value="e">`);
+      <input type="text" value="a"><input type="search" value="b"><input value="c">`);
     expect(inspect(document.querySelector('textarea'))).toMatchObject({
       ok: true,
       kind: 'control',
@@ -67,6 +66,34 @@ describe('inspect', () => {
       expect(inspect(element)).toEqual({ ok: false, reason: 'noTarget' });
     }
     expect(inspect(null)).toEqual({ ok: false, reason: 'noTarget' });
+  });
+
+  it('refuses email, URL and phone boxes as skipped, not as no text box (M4-E2)', () => {
+    mount(`<input type="email" value="a@example.com"><input type="url" value="https://a.b">
+      <input type="tel" value="123">`);
+    for (const input of document.querySelectorAll('input')) {
+      expect(inspect(input)).toEqual({ ok: false, reason: 'excluded', anchor: input });
+    }
+  });
+
+  it('refuses one-time code, payment card and numeric boxes (M4-E2)', () => {
+    mount(`<input autocomplete="one-time-code" value="1"><input autocomplete="cc-number" value="1">
+      <input autocomplete="shipping cc-name" value="a"><input autocomplete="SECTION-x CC-EXP" value="1">
+      <textarea autocomplete="one-time-code">1</textarea>
+      <input inputmode="numeric" value="1">
+      <div contenteditable="true" inputmode="numeric">1</div>`);
+    for (const element of document.body.children) {
+      expect(inspect(element)).toMatchObject({ ok: false, reason: 'excluded' });
+    }
+  });
+
+  it('keeps boxes whose autocomplete or input mode is about prose', () => {
+    mount(`<input autocomplete="name" value="a"><input autocomplete="off" value="b">
+      <input autocomplete="shipping street-address" value="c"><input autocomplete="occ-x" value="d">
+      <input type="search" inputmode="search" value="e"><textarea inputmode="text">f</textarea>`);
+    for (const element of document.body.children) {
+      expect(inspect(element)).toMatchObject({ ok: true });
+    }
   });
 
   it('refuses password boxes and code editors under the box', () => {

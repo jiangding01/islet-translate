@@ -7,6 +7,8 @@ import { i18n } from '#i18n';
 export const MENU_SELECTION_ID = 'translate-selection';
 export const MENU_PAGE_ID = 'translate-page';
 export const MENU_INPUT_ID = 'translate-input';
+/** Polishing (M4-E2): a menu item only, no command (the four default keys are taken). */
+export const MENU_POLISH_ID = 'polish-input';
 const COMMAND_SELECTION = 'translate-selection';
 const COMMAND_PAGE = 'translate-page';
 const COMMAND_PALETTE = 'open-palette';
@@ -56,6 +58,13 @@ export async function rebuildContextMenus(api: MenuApi): Promise<void> {
     contexts: ['editable'],
     documentUrlPatterns: MENU_URL_PATTERNS,
   });
+  // A second editable item: Chrome folds them all under one parent item of the extension.
+  await api.create({
+    id: MENU_POLISH_ID,
+    title: i18n.t('menus.polishInput'),
+    contexts: ['editable'],
+    documentUrlPatterns: MENU_URL_PATTERNS,
+  });
 }
 
 export interface MenuClick {
@@ -74,7 +83,12 @@ export interface Target {
   frameId?: number;
 }
 
-type MenuMessage = 'selection.open' | 'page.toggle' | 'palette.toggle' | 'input.translate';
+type MenuMessage =
+  | 'selection.open'
+  | 'page.toggle'
+  | 'palette.toggle'
+  | 'input.translate'
+  | 'input.polish';
 
 export interface MenuDeps {
   /** Sends a message to a tab's content script; rejects when nothing listens. */
@@ -114,9 +128,15 @@ export function createMenuHandlers(deps: MenuDeps): MenuHandlers {
         );
       } else if (info.menuItemId === MENU_PAGE_ID) {
         quiet(deps.send('page.toggle', undefined, { tabId, frameId: 0 }));
-      } else if (info.menuItemId === MENU_INPUT_ID) {
+      } else if (info.menuItemId === MENU_INPUT_ID || info.menuItemId === MENU_POLISH_ID) {
         // Top frame too: a text box in an iframe only gets a notice there.
-        quiet(deps.send('input.translate', { frameId: info.frameId }, { tabId, frameId: 0 }));
+        quiet(
+          deps.send(
+            info.menuItemId === MENU_INPUT_ID ? 'input.translate' : 'input.polish',
+            { frameId: info.frameId },
+            { tabId, frameId: 0 },
+          ),
+        );
       }
     },
     onCommand(command, tab) {

@@ -107,7 +107,15 @@ export default defineContentScript({
       },
       input: {
         loadFactory: loader<InputRuntimeFactory>('/input-runtime.js', INPUT_RUNTIME_KEY),
-        runtime: { getConfig, watchConfig: watchData },
+        runtime: {
+          getConfig,
+          watchConfig: watchData,
+          openSettings: () => {
+            send('options.open', { page: 'services' }).catch(() => {
+              // Background unreachable: nothing more to do from the page.
+            });
+          },
+        },
       },
     });
 

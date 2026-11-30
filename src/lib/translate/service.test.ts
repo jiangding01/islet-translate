@@ -1798,3 +1798,145 @@ describe('translate service: text box drafts (noCache, M4-E1)', () => {
     );
   });
 });
+
+describe('translate service: polishing (task, M4-E2)', () => {
+  const POLISH = { stream: true, noCache: true, task: 'polish' } as const;
+
+  /** The system and user messages of each AI request, in order. */
+  const messages = (providers: ReturnType<typeof createProviders>) =>
+    (providers.fetch as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls
+      .filter(([url]) => url.endsWith('/chat/completions'))
+      .map(([, init]) => {
+        const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
+        return { system: body.messages[0]?.content ?? '', user: body.messages[1]?.content ?? '' };
+      });
+
+  function polishing(overrides: Partial<TranslateServiceDeps> = {}) {
+    const harness = setup(overrides);
+    harness.config.translation.engine = 'openai';
+    return harness;
+  }
+
+  it('accepts the task only as `polish`, on one streamed draft', () => {
+    const one = items('Hello');
+    expect(parseTranslateRequest({ items: one, ...POLISH })).toMatchObject({ task: 'polish' });
+    expect(parseTranslateRequest({ items: one, stream: true, noCache: true })).not.toHaveProperty(
+      'task',
+    );
+    const rejected = [
+      { items: one, ...POLISH, task: 'translate' },
+      { items: one, ...POLISH, task: true },
+      // Never cached: a polish without noCache is malformed, not quietly stored.
+      { items: one, stream: true, task: 'polish' },
+      { items: one, noCache: true, task: 'polish' },
+      { items: items('a', 'b'), ...POLISH },
+    ];
+    for (const payload of rejected) {
+      expect(() => parseTranslateRequest(payload)).toThrow(
+        expect.objectContaining({ code: 'validation/invalid-payload' }),
+      );
+    }
+  });
+
+  it('is refused with a machine engine, before anything is sent', async () => {
+    const { providers, run } = setup();
+    const result = await run({ items: items('Hello wrold'), ...POLISH });
+    expect(result.outcome).toMatchObject({
+      status: 'error',
+      error: { code: 'config/polish-needs-ai', kind: 'config' },
+    });
+    expect(providers.calls).toHaveLength(0);
+  });
+
+  it('sends the polish prompt and returns the reply', async () => {
+    const { providers, run } = polishing();
+    const result = await run({ items: items('Hello wrold'), ...POLISH });
+    expect(result.byId.i0).toMatchObject({ text: '流:Hello wrold', cached: false });
+    const [sent] = messages(providers);
+    expect(sent?.system).toContain("Polish the user's text");
+    expect(sent?.system).not.toContain('translation engine');
+    expect(sent?.user).toMatch(/^-----BEGIN [0-9a-f]+-----\nHello wrold\n-----END [0-9a-f]+-----$/);
+  });
+
+  it('skips no item as the same language, even unforced', async () => {
+    const { detect, providers, run } = polishing();
+    detect.mockResolvedValue({ isReliable: true, languages: [{ language: 'en', percentage: 99 }] });
+    const result = await run({ items: items('This is English text'), source: 'auto', ...POLISH });
+    expect(result.byId.i0).toMatchObject({ text: '流:This is English text' });
+    expect(detect).not.toHaveBeenCalled();
+    expect(providers.calls).toHaveLength(1);
+  });
+
+  it('takes no glossary and no style', async () => {
+    const getGlossary = vi.fn(
+      async (): Promise<readonly GlossaryEntry[]> => [
+        {
+          id: 'g1',
+          source: 'Sonnet',
+          target: '十四行诗',
+          lang: '',
+          caseSensitive: true,
+        } as GlossaryEntry,
+      ],
+    );
+    const { config, providers, run } = polishing({ getGlossary });
+    config.translation.style = 'tech';
+    const result = await run({ items: items('Sonnet is good'), ...POLISH });
+    expect(result.byId.i0).toMatchObject({ text: '流:Sonnet is good' });
+    expect(getGlossary).not.toHaveBeenCalled();
+    const [sent] = messages(providers);
+    expect(sent?.system).not.toMatch(/Style:/);
+    expect(sent?.user).not.toContain('Glossary');
+  });
+
+  it('never reads, writes or touches the cache', async () => {
+    const { cache, providers, run } = polishing();
+    const getMany = vi.spyOn(cache, 'getMany');
+    const put = vi.spyOn(cache, 'put');
+    const touch = vi.spyOn(cache, 'touch');
+    await run({ items: items('Hello wrold'), ...POLISH });
+    await run({ items: items('Hello wrold'), ...POLISH });
+    await flush();
+    expect(providers.calls).toHaveLength(2);
+    expect(getMany).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    expect(touch).not.toHaveBeenCalled();
+    expect((await cache.stats()).count).toBe(0);
+  });
+
+  it.each([
+    ['Polished: ', 'Hello world.'],
+    ['Revised：', 'Hello world.'],
+    ['润色后：', '你好，世界。'],
+    ['修改後: ', '你好，世界。'],
+  ])('drops a leading "%s" label the source does not have', async (label, text) => {
+    const { providers, run } = polishing();
+    providers.handlers.openaiText = () =>
+      sseResponse([openaiDelta(`${label}${text}`), 'data: [DONE]\n\n']);
+    const result = await run({ items: items('Hello wrold.'), ...POLISH });
+    expect(result.byId.i0).toMatchObject({ text });
+  });
+
+  it('fails as an empty result when the label was all there was', async () => {
+    const { providers, run } = polishing();
+    providers.handlers.openaiText = () =>
+      sseResponse([openaiDelta('Polished: '), 'data: [DONE]\n\n']);
+    const result = await run({ items: items('Hello wrold.'), ...POLISH });
+    expect(result.outcome).toMatchObject({
+      status: 'error',
+      error: { code: 'validation/empty-translation' },
+    });
+    expect(result.chunks.some((chunk) => 'text' in chunk)).toBe(false);
+  });
+
+  it('keeps the label when the source starts with it, and on a translation', async () => {
+    const { config, providers, run } = polishing();
+    providers.handlers.openaiText = () =>
+      sseResponse([openaiDelta('Polished: the new floor.'), 'data: [DONE]\n\n']);
+    const polished = await run({ items: items('Polished: the new flor.'), ...POLISH });
+    expect(polished.byId.i0).toMatchObject({ text: 'Polished: the new floor.' });
+    config.translation.engine = 'openai';
+    const translated = await run({ items: items('擦亮：新地板。'), stream: true, noCache: true });
+    expect(translated.byId.i0).toMatchObject({ text: 'Polished: the new floor.' });
+  });
+});

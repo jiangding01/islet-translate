@@ -16,6 +16,8 @@ const RING = 'M1.5 7a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0';
 const ICONS = {
   spin: ['a', 'M1.8 7a5.2 5.2 0 1 0 10.4 0a5.2 5.2 0 1 0-10.4 0', 'M7 1.8a5.2 5.2 0 0 1 5.2 5.2'],
   ok: ['a', 'M3 7.3l2.6 2.6L11 4.5'],
+  /** The check, dimmed: nothing to change (PolishE2 artboard). */
+  fine: ['d', 'M3 7.3l2.6 2.6L11 4.5'],
   info: ['d', RING, 'M7 6.3v3.6', 'M7 4.2v.1'],
   fail: ['w', RING, 'M7 4.2v3.4', 'M7 9.8v.1'],
   partial: ['w', 'M7 1.8l5.6 9.7H1.4z', 'M7 5.6v2.6', 'M7 10v.1'],
@@ -184,7 +186,10 @@ export function createBubble(env: BubbleEnv): Bubble {
         path.setAttribute('d', d);
         // The spinner's faint ring.
         if (name === 'spin' && index === 0) path.setAttribute('class', 'o');
-        path.setAttribute('stroke-width', name === 'ok' ? '1.7' : color === 'd' ? '1.5' : '1.6');
+        path.setAttribute(
+          'stroke-width',
+          name === 'ok' || name === 'fine' ? '1.7' : color === 'd' ? '1.5' : '1.6',
+        );
         return path;
       }),
     );

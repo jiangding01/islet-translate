@@ -34,6 +34,7 @@ const MESSAGES: Record<string, ErrorKey> = {
   'config/glossary-invalid': 'errors.config.invalidValue',
   'config/glossary-newer-version': 'errors.config.glossaryNewerVersion',
   'config/glossary-write-failed': 'errors.config.writeFailed',
+  'config/polish-needs-ai': 'errors.config.polishNeedsAi',
   'provider/unauthorized': 'errors.provider.unauthorized',
   'provider/local-origin-rejected': 'errors.provider.localOriginRejected',
   'provider/not-found': 'errors.provider.notFound',
