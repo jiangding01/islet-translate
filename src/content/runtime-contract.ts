@@ -154,3 +154,25 @@ export interface PaletteRuntime {
 }
 
 export type PaletteRuntimeFactory = (deps: PaletteRuntimeDeps) => PaletteRuntime;
+
+/** The input runtime (M4-E1) registers its factory under `Symbol.for(INPUT_RUNTIME_KEY)`. */
+export const INPUT_RUNTIME_KEY = 'islet-translate.input-runtime';
+
+/** What the bootstrap lends the input runtime. The runtime opens its own Port. */
+export interface InputRuntimeDeps {
+  getConfig(): Promise<ConfigV1>;
+  /** Only subscribed while a request is in flight or the bubble shows: a change voids it. */
+  watchConfig(callback: (config: ConfigV1) => void): () => void;
+}
+
+export interface InputRuntime {
+  /**
+   * The shortcut or the context menu: translates the focused text box, or cancels the request
+   * in flight. `frameId` is the menu's frame; anything but 0 is an iframe (only a notice).
+   */
+  translate(args: { frameId?: number }): void;
+  /** Removes everything it added; the runtime is unusable afterwards. */
+  dispose(): void;
+}
+
+export type InputRuntimeFactory = (deps: InputRuntimeDeps) => InputRuntime;

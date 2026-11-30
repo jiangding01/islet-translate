@@ -203,6 +203,24 @@ export function GeneralPage({ config }: { config: ConfigV1 }) {
 
         <div className={styles.settingRow}>
           <div className={styles.settingText}>
+            <label id="input-target-label" htmlFor="input-target" className={styles.settingName}>
+              {i18n.t('options.general.inputTarget')}
+            </label>
+            <span className={styles.settingHint}>{i18n.t('options.general.inputTargetHint')}</span>
+          </div>
+          <Select
+            id="input-target"
+            labelledBy="input-target-label"
+            align="end"
+            minWidth={200}
+            value={config.language.inputTarget}
+            options={TARGET_OPTIONS}
+            onChange={(value) => void change({ path: 'language.inputTarget', value })}
+          />
+        </div>
+
+        <div className={styles.settingRow}>
+          <div className={styles.settingText}>
             <label
               id="source-language-label"
               htmlFor="source-language"

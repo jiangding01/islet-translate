@@ -10,7 +10,7 @@ vi.mock('@/lib/languages', async (importOriginal) => ({
 
 const defaults = {
   ui: { theme: 'system' },
-  language: { target: 'ko', source: 'auto' },
+  language: { target: 'ko', source: 'auto', inputTarget: 'en' },
   ...EXTRA_DEFAULTS,
 };
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -61,6 +61,25 @@ describe('readConfig', () => {
       config: { schemaVersion: 1, data: { page: { isleDock: 'bottom' } } },
     });
     expect((await readConfig()).data.page.isleDock).toBe('bottom');
+  });
+
+  it('fills the text box target (English) for a config stored before it existed, and guards it', async () => {
+    await fakeBrowser.storage.local.set({
+      config: { schemaVersion: 1, data: { language: { target: 'ja', source: 'auto' } } },
+    });
+    expect((await readConfig()).data.language).toEqual({
+      target: 'ja',
+      source: 'auto',
+      inputTarget: 'en',
+    });
+    await fakeBrowser.storage.local.set({
+      config: { schemaVersion: 1, data: { language: { inputTarget: 'xx' } } },
+    });
+    expect((await readConfig()).data.language.inputTarget).toBe('en');
+    await fakeBrowser.storage.local.set({
+      config: { schemaVersion: 1, data: { language: { inputTarget: 'zh-TW' } } },
+    });
+    expect((await readConfig()).data.language.inputTarget).toBe('zh-TW');
   });
 
   it('fills the hold key for a config stored before it existed, and guards it', async () => {
@@ -188,7 +207,11 @@ describe('watchConfig', () => {
     expect(callback).toHaveBeenCalledOnce();
     expect(callback).toHaveBeenLastCalledWith({
       schemaVersion: 1,
-      data: { ...defaults, ui: { theme: 'light' }, language: { target: 'ja', source: 'auto' } },
+      data: {
+        ...defaults,
+        ui: { theme: 'light' },
+        language: { target: 'ja', source: 'auto', inputTarget: 'en' },
+      },
     });
 
     unwatch();

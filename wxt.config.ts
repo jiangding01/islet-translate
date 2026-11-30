@@ -25,8 +25,8 @@ export default defineConfig({
     // Popover (114) and @starting-style (117) in the UI; 130 for dynamic-URL web
     // accessible resources (`use_dynamic_url`) that serve the on-demand page runtime.
     minimum_chrome_version: '130',
-    // page-runtime.js, selection-runtime.js and palette-runtime.js are imported by the content
-    // script only.
+    // page-runtime.js, selection-runtime.js, palette-runtime.js and input-runtime.js are imported
+    // by the content script only.
     // The dynamic URL keeps pages from fetching them by extension ID
     // (see docs/plans/m2b-lazy-runtime-and-isle.md).
     web_accessible_resources: [
@@ -42,6 +42,11 @@ export default defineConfig({
       },
       {
         resources: ['palette-runtime.js'],
+        matches: ['http://*/*', 'https://*/*'],
+        use_dynamic_url: true,
+      },
+      {
+        resources: ['input-runtime.js'],
         matches: ['http://*/*', 'https://*/*'],
         use_dynamic_url: true,
       },
@@ -66,6 +71,13 @@ export default defineConfig({
       'open-palette': {
         suggested_key: { default: 'Alt+Shift+K', mac: 'MacCtrl+Shift+K' },
         description: '__MSG_manifest_commands_openPalette__',
+      },
+      // macOS only: on Windows and Linux Alt+Shift+I is Chrome's feedback form and Ctrl+Shift+I
+      // the developer tools; the context menu works everywhere. See
+      // docs/plans/m4e1-input-translate.md, section 1. The fourth and last suggested key.
+      'translate-input': {
+        suggested_key: { mac: 'MacCtrl+Shift+I' },
+        description: '__MSG_manifest_commands_translateInput__',
       },
     },
     icons: {

@@ -107,7 +107,8 @@ export const CONFIG_STORAGE_KEY = 'config';
 
 export interface ConfigV1 {
   ui: { theme: Theme };
-  language: { target: LanguageCode; source: 'auto' | LanguageCode };
+  /** `inputTarget`: what text box translation (M4-E1) translates into. */
+  language: { target: LanguageCode; source: 'auto' | LanguageCode; inputTarget: LanguageCode };
   /** `style`: the translation style of AI engines (M4-B); `general` adds nothing to the prompt. */
   translation: { engine: Engine; style: TranslationStyleId };
   page: { style: PageStyle; mode: PageMode; isleDock: IsleDock; holdKey: HoldKey };

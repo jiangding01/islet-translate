@@ -5,6 +5,8 @@ import { createBootstrap } from '@/content/bootstrap';
 import { createHoldWatch } from '@/content/hold/watch';
 import { loadRuntime } from '@/content/loader';
 import {
+  INPUT_RUNTIME_KEY,
+  type InputRuntimeFactory,
   PAGE_RUNTIME_KEY,
   PALETTE_RUNTIME_KEY,
   type PageRuntimeFactory,
@@ -23,8 +25,9 @@ import { SITE_MEMORY_KEY } from '@/lib/site-memory';
 // Runs on every page. The resident part is only the selection and hold-key watchers (a few
 // listeners and cheap checks, content/selection/watch and content/hold/watch): until a dot,
 // a card or a toggle is wanted it builds no Port and writes no DOM. The page runtime (session,
-// scanner, renderer), the selection runtime (dot, card) and the palette runtime are separate
-// files imported on first use; this entry only routes messages (content/bootstrap).
+// scanner, renderer), the selection runtime (dot, card), the palette runtime and the input
+// runtime (text box translation) are separate files imported on first use; this entry only
+// routes messages (content/bootstrap).
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
@@ -101,6 +104,10 @@ export default defineContentScript({
       palette: {
         loadFactory: loader<PaletteRuntimeFactory>('/palette-runtime.js', PALETTE_RUNTIME_KEY),
         runtime: { getConfig, send },
+      },
+      input: {
+        loadFactory: loader<InputRuntimeFactory>('/input-runtime.js', INPUT_RUNTIME_KEY),
+        runtime: { getConfig, watchConfig: watchData },
       },
     });
 

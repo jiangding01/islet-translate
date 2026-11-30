@@ -155,6 +155,11 @@ export interface ProtocolMap {
   'selection.open'(args: { selectionText?: string; frameId?: number }): Result<null>;
   /** background → content (frameId 0): the open-palette shortcut opens or closes the palette. */
   'palette.toggle'(): Result<null>;
+  /**
+   * background → content (frameId 0): translate the focused text box (M4-E1), or cancel the
+   * one in flight. From the context menu `frameId` is the menu's frame (not 0: an iframe).
+   */
+  'input.translate'(args: { frameId?: number }): Result<null>;
 }
 
 export const { sendMessage, onMessage } = defineExtensionMessaging<ProtocolMap>();
@@ -191,6 +196,11 @@ export interface TranslateRequest {
    * key. The caller decides whether the text is English.
    */
   phonetic?: true;
+  /**
+   * Text box drafts (M4-E1): never read from or written to the cache, never joined with
+   * another request's segment, and kept out of the HTTP cache.
+   */
+  noCache?: true;
 }
 
 /**

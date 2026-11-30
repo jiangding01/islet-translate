@@ -12,6 +12,7 @@ manifest:
     translatePage: 翻译此页 / 显示原文
     translateSelection: 翻译选中文字
     openPalette: 打开指令台
+    translateInput: 翻译此输入框
 
 # 错误文案（src/lib/error-messages.ts 的错误码 → 键表；内容侧 src/content/error-text.ts 复用其中 3 条）。
 # 写法：发生了什么 + 怎么办。
@@ -172,6 +173,9 @@ options:
   general:
     targetLanguage: 目标语言
     targetLanguageHint: 网页会被翻译成这种语言
+    # 输入翻译（M4-E1）的目标语言，紧接在整页的目标语言下面。
+    inputTarget: 输入翻译目标语言
+    inputTargetHint: 在网页输入框里按快捷键或右键选择「翻译此输入框」，把写好的文字译成这种语言。
     sourceLanguage: 源语言
     sourceLanguageHint: 自动检测适合大多数网页；检测不准时再手动指定
     recommended: 推荐
@@ -574,3 +578,31 @@ palette:
     done: 已翻译该区域
     # 读屏播报：确认后，该区域不再翻译。
     excluded: 该区域不再翻译
+
+# 输入翻译（src/content/input）：挂在焦点输入框下沿的气泡。
+input:
+  translating: 正在翻译…
+  cancel: 取消
+  done: 已翻译
+  restore: 还原
+  # $1：撤销键，⌘Z 或 Ctrl+Z。
+  undoHint: $1 也能撤销
+  # $1：目标语言的本地名称。
+  same: 已经是 $1，不用翻译
+  failed: 翻译失败
+  retry: 重试
+  rejected: 这个输入框不接受写入
+  rich: 框里有链接或图片，没有写入
+  truncated: 译文看起来不完整，没有写入
+  # $1：撤销键，⌘Z 或 Ctrl+Z。
+  partial: 输入框只改了一部分，可用 $1 撤销
+  # $1：撤销键，⌘Z 或 Ctrl+Z。
+  changed: 内容已改动，请用 $1 撤销
+  copy: 复制译文
+  copied: 已复制
+  noTarget: 请先点进一个输入框
+  frame: 暂不支持网页内嵌框架里的输入框
+  excluded: 不翻译密码框和代码编辑器
+  empty: 输入框是空的
+  # $1：上限，已格式化（2000）。
+  tooLong: 文字太长，最多翻译 $1 字

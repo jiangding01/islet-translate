@@ -176,11 +176,15 @@ export function parseTranslateRequest(payload: unknown): TranslateRequest {
     if (force !== true) throw invalidPayloadError();
     request.force = true;
   }
-  const { phonetic } = payload;
+  const { phonetic, noCache } = payload;
   if (phonetic !== undefined) {
     if (phonetic !== true) throw invalidPayloadError();
     // A per-word extra: a batch simply does not get it.
     if (items.length === 1) request.phonetic = true;
+  }
+  if (noCache !== undefined) {
+    if (noCache !== true) throw invalidPayloadError();
+    request.noCache = true;
   }
   return request;
 }
@@ -357,8 +361,12 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
     const params = settings.cacheParams
       ? await sha256Hex(stableStringify(settings.cacheParams))
       : '';
-    const keyOf = (text: string, glossaryKey?: string) =>
-      makeCacheKey({
+    // A draft (`noCache`) keys its segments apart with a suffix of its own: it never joins
+    // another request's segment in the scheduler, nor takes that segment's `persist`.
+    const { noCache } = request;
+    const own = noCache ? `#${++sequence}` : '';
+    const keyOf = async (text: string, glossaryKey?: string) =>
+      (await makeCacheKey({
         // Family, not id: re-adding the same endpoint and model reuses the cache.
         engine: engineFamily(engine),
         endpoint: settings.baseURL,
@@ -369,7 +377,10 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         paramsDigest: params,
         text,
         glossary: glossaryKey,
-      });
+      })) + own;
+    /** Cached translations for `keys`; none for a draft, which is never read from the cache. */
+    const lookup = async (keys: string[]) =>
+      noCache ? new Map<string, string>() : cache.getMany([...new Set(keys)]);
     const keyed = await Promise.all(
       plain.map(async (item) => ({ ...item, key: await keyOf(item.text) })),
     );
@@ -380,9 +391,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         key: await keyOf(item.text, await glossaryDigest(item.terms)),
       })),
     );
-    const hits = await cache.getMany([
-      ...new Set([...keyed, ...keyedTerms].map((item) => item.key)),
-    ]);
+    const hits = await lookup([...keyed, ...keyedTerms].map((item) => item.key));
     throwIfAborted(signal);
     const touched = new Set(hits.keys());
     /** A machine reply with its terms filled in; undefined when its marks did not survive. */
@@ -457,7 +466,14 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         cooldownKey: cooldownKeyFor(engine, settings.baseURL),
         adapter,
       };
-      const context = { source, target, settings, apiKey, prompt };
+      const context = {
+        source,
+        target,
+        settings,
+        apiKey,
+        prompt,
+        ...(noCache && { noStore: true }),
+      };
 
       /**
        * Emits each outcome as it settles. `fill` turns a translation into what is shown;
@@ -505,7 +521,8 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
           ...shared,
           context,
           segments: items.map((item) => ({ key: item.key, text: item.text })),
-          persist: (entries) => cache.put(entries),
+          // A draft's results are never stored.
+          persist: noCache ? undefined : (entries) => cache.put(entries),
           ...streamCallbacks,
         });
 
@@ -518,7 +535,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         const plainKeyed = await Promise.all(
           items.map(async (item) => ({ ...item, key: await keyOf(item.text) })),
         );
-        const found = await cache.getMany([...new Set(plainKeyed.map((item) => item.key))]);
+        const found = await lookup(plainKeyed.map((item) => item.key));
         throwIfAborted(signal);
         const rest: typeof plainKeyed = [];
         for (const item of plainKeyed) {
@@ -560,15 +577,17 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
             text: mt ? markTerms(item.text, item.terms) : item.text,
           })),
           // A machine reply whose marks were lost is never cached under the key with terms.
-          persist: (entries) => {
-            const kept = mt
-              ? entries.filter((entry) => {
-                  const item = byKey.get(entry.key);
-                  return item !== undefined && termsIntact(entry.text, item.text, item.terms);
-                })
-              : entries;
-            return kept.length > 0 ? cache.put(kept) : undefined;
-          },
+          persist: noCache
+            ? undefined
+            : (entries) => {
+                const kept = mt
+                  ? entries.filter((entry) => {
+                      const item = byKey.get(entry.key);
+                      return item !== undefined && termsIntact(entry.text, item.text, item.terms);
+                    })
+                  : entries;
+                return kept.length > 0 ? cache.put(kept) : undefined;
+              },
           ...streamCallbacks,
         });
         runs.push(deliver(termMisses, outcomes, restore).then(fallBack));

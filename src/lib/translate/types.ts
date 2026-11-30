@@ -53,6 +53,8 @@ export interface ProviderContext {
    * source, marks removed (see providers/google.ts).
    */
   terms?: boolean;
+  /** A text box draft (`noCache`): GET requests, which carry the text in the URL, skip the HTTP cache. */
+  noStore?: boolean;
   /**
    * Injectable fetch (defaults to globalThis.fetch). The scheduler passes a wrapper
    * that stops its response-header timer once the response arrives.

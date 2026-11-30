@@ -311,7 +311,7 @@ const LENGTH_RATIO = 3;
  * label's ratio ("FAQ" → "常见问题", "OK" → "确定") says nothing about misplacement. From
  * this many of them on, the next must stay within this factor of their median ratio.
  */
-const RATIO_FLOOR = 15;
+export const RATIO_FLOOR = 15;
 const RATIO_ITEMS = 3;
 const RATIO_SPREAD = 2;
 

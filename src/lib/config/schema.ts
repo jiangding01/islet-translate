@@ -48,6 +48,7 @@ export const configSchema = z
     language: z.looseObject({
       target: z.enum(LANGUAGE_CODES),
       source: z.enum(['auto', ...LANGUAGE_CODES]),
+      inputTarget: z.enum(LANGUAGE_CODES),
     }),
     translation: z.looseObject({
       engine: z.custom<Engine>(isEngineId, { message: 'Unknown engine' }),

@@ -1611,6 +1611,29 @@ describe('translate service: glossary (M4-C)', () => {
       expect((await cache.stats()).count).toBe(3);
     });
 
+    it('a draft (noCache) whose marks are lost falls back without ever using the cache', async () => {
+      const { providers, cache, run } = withGlossary([SONNET]);
+      providers.handlers.google = (texts, call) =>
+        call.url.includes('format=html')
+          ? jsonResponse(texts.map((text) => [`H:${text.replace(/<[^>]+>/g, '')}`, 'en']))
+          : googleOk(texts, call);
+      const getMany = vi.spyOn(cache, 'getMany');
+      const put = vi.spyOn(cache, 'put');
+      const touch = vi.spyOn(cache, 'touch');
+      const result = await run({ items: items('Sonnet is good'), stream: true, noCache: true });
+      expect(result.byId.i0).toMatchObject({ text: 'G:Sonnet is good', cached: false });
+      // The marked request, then the fallback without terms.
+      expect(providers.calls.map((call) => call.url.includes('format=html'))).toEqual([
+        true,
+        false,
+      ]);
+      await flush();
+      expect(getMany).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+      expect(touch).not.toHaveBeenCalled();
+      expect((await cache.stats()).count).toBe(0);
+    });
+
     it('asks again without terms when the HTML request fails over (403), so the words stay', async () => {
       const { providers, run } = withGlossary([SONNET]);
       // Every POST /t answers 403: plain mode then falls back to /single.
@@ -1682,5 +1705,96 @@ describe('translate service: glossary (M4-C)', () => {
       await flush();
       expect((await cache.stats()).count).toBe(0);
     });
+  });
+});
+
+describe('translate service: text box drafts (noCache, M4-E1)', () => {
+  it('accepts noCache only as `true`, and keeps it through parsing', () => {
+    const one = items('Hello');
+    expect(parseTranslateRequest({ items: one, stream: true, noCache: true })).toMatchObject({
+      stream: true,
+      noCache: true,
+    });
+    expect(parseTranslateRequest({ items: one })).not.toHaveProperty('noCache');
+    for (const noCache of [false, 'yes', 1]) {
+      expect(() => parseTranslateRequest({ items: one, noCache })).toThrow();
+    }
+  });
+
+  it('never reads, writes or touches the cache', async () => {
+    const { cache, providers, run } = setup();
+    const getMany = vi.spyOn(cache, 'getMany');
+    const put = vi.spyOn(cache, 'put');
+    const touch = vi.spyOn(cache, 'touch');
+    const draft = await run({ items: items('Hello'), stream: true, noCache: true });
+    expect(draft.byId.i0).toMatchObject({ text: 'G:Hello', disposition: 'translated' });
+    // A second draft of the same text is translated again, not served from anywhere.
+    await run({ items: items('Hello'), stream: true, noCache: true });
+    await flush();
+    expect(providers.calls).toHaveLength(2);
+    expect(getMany).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    expect(touch).not.toHaveBeenCalled();
+    expect((await cache.stats()).count).toBe(0);
+  });
+
+  it('ignores an entry already cached for the same text', async () => {
+    const { cache, providers, run } = setup();
+    await run({ items: items('Hello'), stream: true });
+    await cached(cache, 1);
+    const draft = await run({ items: items('Hello'), stream: true, noCache: true });
+    expect(draft.byId.i0).toMatchObject({ cached: false });
+    expect(providers.calls).toHaveLength(2);
+    await flush();
+    expect((await cache.stats()).count).toBe(1);
+  });
+
+  it('is never joined with a concurrent request for the same text, nor stored through it', async () => {
+    const { cache, providers, run } = setup();
+    // Slow enough that the second request arrives while the first is in flight.
+    providers.handlers.google = async (texts, call) => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return googleOk(texts, call);
+    };
+    const [page, draft] = await Promise.all([
+      run({ items: items('Hello'), stream: true }),
+      run({ items: items('Hello'), stream: true, noCache: true }),
+    ]);
+    expect(page.byId.i0).toMatchObject({ text: 'G:Hello' });
+    expect(draft.byId.i0).toMatchObject({ text: 'G:Hello' });
+    // Two segments sent: had they shared a key, the second would have joined the first.
+    expect(providers.sent.filter((text) => text === 'Hello')).toHaveLength(2);
+    await cached(cache, 1);
+  });
+
+  it('asks for the HTTP cache to be skipped; other requests do not', async () => {
+    const contexts: { noStore?: boolean }[] = [];
+    const scheduler: Scheduler = {
+      submit: (request) => {
+        contexts.push(request.context);
+        expect(request.persist === undefined).toBe(request.context.noStore === true);
+        return request.segments.map(
+          async (): Promise<ItemOutcome> => ({ ok: true, text: 'T', verdict: undefined }),
+        );
+      },
+      inspect: () => ({
+        active: { mt: 0, llm: 0 },
+        queued: 0,
+        waiting: 0,
+        segments: 0,
+        callers: 0,
+      }),
+    };
+    const { run } = setup({ scheduler });
+    await run({ items: items('Hello'), stream: true, noCache: true });
+    await run({ items: items('Hello'), stream: true });
+    expect(contexts.map((context) => context.noStore)).toEqual([true, undefined]);
+  });
+
+  it('keeps the cache key of a request without it', async () => {
+    // The stream key captured before M4-A (see the cache key tests above).
+    expect(await lookedUpKeys(keyConfig('openai'), { stream: true })).toBe(
+      'v1:43bf751643cd851f04ccf27221de11344419495d7348bb4f58a59e5d202e547d',
+    );
   });
 });

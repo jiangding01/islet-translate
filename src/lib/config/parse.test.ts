@@ -7,7 +7,7 @@ import { EXTRA_DEFAULTS } from './test-fixtures';
 const uiLanguage = 'ja-JP';
 const defaults = {
   ui: { theme: 'system' },
-  language: { target: 'ja', source: 'auto' },
+  language: { target: 'ja', source: 'auto', inputTarget: 'en' },
   ...EXTRA_DEFAULTS,
 };
 const stored = (data: unknown) => ({ schemaVersion: 1, data });
@@ -24,7 +24,7 @@ describe('parseStoredConfig', () => {
   it('keeps valid data as-is without marking repaired', () => {
     const data = {
       ui: { theme: 'dark' },
-      language: { target: 'ko', source: 'ja' },
+      language: { target: 'ko', source: 'ja', inputTarget: 'zh-TW' },
       translation: { engine: 'openai', style: 'style-aaaaaaaa' },
       page: { style: 'highlight', mode: 'translation', isleDock: 'left', holdKey: 'alt' },
       selection: { showDot: false },
@@ -177,6 +177,15 @@ describe('parseStoredConfig', () => {
     expect(missing.snapshot.data.page.isleDock).toBe('right');
   });
 
+  it('fills the text box target (English) into an older config, and repairs an unknown one', () => {
+    const { inputTarget: _omitted, ...older } = defaults.language;
+    const missing = parse(stored({ ...defaults, language: older }));
+    expect(missing.snapshot.data.language.inputTarget).toBe('en');
+    const broken = parse(stored({ ...defaults, language: { ...older, inputTarget: 'xx' } }));
+    expect(broken.resetPaths).toContain('language.inputTarget');
+    expect(broken.snapshot.data.language.inputTarget).toBe('en');
+  });
+
   it('repairs an unknown hold key to the default and fills it when missing', () => {
     const broken = parse(stored({ ...defaults, page: { ...defaults.page, holdKey: 'shift' } }));
     expect(broken.resetPaths).toContain('page.holdKey');
@@ -283,7 +292,7 @@ describe('parseStoredConfig', () => {
   it('preserves unknown keys at every level', () => {
     const data = {
       ui: { theme: 'dark', density: 'compact' },
-      language: { target: 'en', source: 'auto' },
+      language: { target: 'en', source: 'auto', inputTarget: 'en' },
       ...EXTRA_DEFAULTS,
       future: 1,
     };
@@ -303,7 +312,7 @@ describe('parseStoredConfig', () => {
     expect(result.snapshot.data).toEqual({
       ...defaults,
       ui: { theme: 'dark' },
-      language: { target: 'ko', source: 'auto' },
+      language: { target: 'ko', source: 'auto', inputTarget: 'en' },
     });
     expect(result.repaired).toBe(true);
   });
@@ -319,7 +328,7 @@ describe('parseStoredConfig', () => {
     );
     expect(result.snapshot.data).toEqual({
       ...defaults,
-      language: { target: 'ko', source: 'auto' },
+      language: { target: 'ko', source: 'auto', inputTarget: 'en' },
       providers: {
         ...defaults.providers,
         openai: {
@@ -342,7 +351,7 @@ describe('parseStoredConfig', () => {
     expect(result.snapshot.data).toEqual({
       ...defaults,
       ui: { theme: 'system', keep: true },
-      language: { target: 'ko', source: 'auto' },
+      language: { target: 'ko', source: 'auto', inputTarget: 'en' },
     });
     expect(result.repaired).toBe(true);
     expect(result.resetPaths).toEqual(['ui.theme']);
@@ -352,7 +361,7 @@ describe('parseStoredConfig', () => {
     const result = parse(stored({ ui: { theme: 1 }, language: { target: 'xx', keep: 'y' } }));
     expect(result.snapshot.data).toEqual({
       ...defaults,
-      language: { target: 'ja', source: 'auto', keep: 'y' },
+      language: { target: 'ja', source: 'auto', inputTarget: 'en', keep: 'y' },
     });
     expect(result.resetPaths.sort()).toEqual(['language.target', 'ui.theme']);
   });
@@ -361,7 +370,7 @@ describe('parseStoredConfig', () => {
     const result = parse(stored({ ui: 'x', language: { target: 'ko' } }));
     expect(result.snapshot.data).toEqual({
       ...defaults,
-      language: { target: 'ko', source: 'auto' },
+      language: { target: 'ko', source: 'auto', inputTarget: 'en' },
     });
     expect(result.resetPaths).toEqual(['ui']);
   });
@@ -411,7 +420,7 @@ describe('parseStoredConfig', () => {
     expect(result.snapshot.data).toEqual({
       ...defaults,
       ui: { theme: 'dark' },
-      language: { target: 'en', source: 'auto' },
+      language: { target: 'en', source: 'auto', inputTarget: 'en' },
     });
     expect(result.repaired).toBe(true);
   });

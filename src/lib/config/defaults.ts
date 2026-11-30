@@ -6,7 +6,7 @@ export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 export function createDefaultConfig(uiLanguage: string): ConfigV1 {
   return {
     ui: { theme: 'system' },
-    language: { target: defaultTargetLanguage(uiLanguage), source: 'auto' },
+    language: { target: defaultTargetLanguage(uiLanguage), source: 'auto', inputTarget: 'en' },
     translation: { engine: 'google', style: 'general' },
     page: { style: 'faded', mode: 'bilingual', isleDock: 'right', holdKey: 'ctrl' },
     selection: { showDot: true },

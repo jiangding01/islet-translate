@@ -47,6 +47,23 @@ describe('google adapter', () => {
     expect(events).toEqual([{ type: 'item', index: 0, text: 'Hi' }]);
   });
 
+  it('keeps a draft (noStore, M4-E1) on the single GET endpoint out of the HTTP cache', async () => {
+    const reply = () => jsonResponse([[['ok', 'x']]]);
+    const draft = mockFetch(new Response('', { status: 503 }), reply());
+    await collect(
+      adapter.translate(
+        ['x'],
+        makeCtx({ fetch: draft, source: 'auto', target: 'en', noStore: true }),
+      ),
+    );
+    expect(call(draft, 1).init).toMatchObject({ method: 'GET', cache: 'no-store' });
+    // Everything else as before: no `cache` at all.
+    const page = mockFetch(new Response('', { status: 503 }), reply());
+    await run(['x'], page);
+    expect(call(page, 1).init.cache).toBeUndefined();
+    expect(call(page, 0).init.cache).toBeUndefined();
+  });
+
   it.each([403, 404, 500, 503])('falls back to the single endpoint on HTTP %i', async (status) => {
     const fn = mockFetch(
       new Response('', { status }),

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>E2E text box fixture</title>
+    <!--
+      Smoke e2e fixture (tests/e2e/input.e2e.test.ts): text boxes for the text box translation
+      (M4-E1). #controlled imitates a React controlled input: React keeps the value it last set
+      through the instance's own `value` setter and ignores an `input` event that matches it, so
+      only a write the page did not make itself reaches the component's state (window.__state).
+      #deaf takes nothing: it puts its text back after every change, as an editor that refuses
+      the write would. #guarded is a controlled input that cancels every `beforeinput` and puts
+      back any change the browser's editing made (an `input` event with an `inputType`; Chrome
+      fires no `beforeinput` for execCommand), so only the native setter gets through
+      (window.__guardedState; window.__guardedBeforeinput counts the `beforeinput` events). #short has a maxlength
+      shorter than its translation; every value its `input` events see is in window.__shortValues.
+    -->
+    <style>
+      body {
+        margin: 0;
+        padding: 16px 32px;
+        font: 15px/1.45 system-ui, -apple-system, sans-serif;
+        color: #222;
+      }
+      textarea,
+      input,
+      [contenteditable] {
+        display: block;
+        box-sizing: border-box;
+        width: 420px;
+        margin: 0 0 56px;
+        padding: 8px 10px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <textarea id="message" rows="2">这周五之前可以把报告发我吗</textarea>
+    <textarea id="english" rows="2">Could you send me the weekly report before Friday?</textarea>
+    <input id="controlled" type="text" value="今晚一起吃饭吗" />
+    <input id="guarded" type="text" value="明天见" />
+    <input id="short" type="text" maxlength="8" value="今晚见" />
+    <div id="rich" contenteditable="true">明天上午十点开会，请准时参加</div>
+    <div id="deaf" contenteditable="true">这个编辑器不接受任何写入</div>
+    <input id="password" type="password" value="secret-pass" />
+    <textarea id="empty" rows="1"></textarea>
+    <p id="text">Plain paragraph.</p>
+    <script>
+      (() => {
+        const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        const control = (id, key) => {
+          const input = document.getElementById(id);
+          let tracked = input.value;
+          window[key] = input.value;
+          Object.defineProperty(input, 'value', {
+            configurable: true,
+            get() {
+              return native.get.call(this);
+            },
+            set(value) {
+              tracked = String(value);
+              native.set.call(this, value);
+            },
+          });
+          input.addEventListener('input', () => {
+            const now = input.value;
+            if (now === tracked) return;
+            tracked = now;
+            window[key] = now;
+          });
+          return input;
+        };
+        control('controlled', '__state');
+        const guarded = control('guarded', '__guardedState');
+        let kept = guarded.value;
+        window.__guardedBeforeinput = 0;
+        guarded.addEventListener('beforeinput', (event) => {
+          window.__guardedBeforeinput += 1;
+          event.preventDefault();
+        });
+        // Capture phase: before the controlled-state listener above sees it.
+        guarded.addEventListener(
+          'input',
+          (event) => {
+            if (event.inputType) native.set.call(guarded, kept);
+            else kept = guarded.value;
+          },
+          true,
+        );
+        const short = document.getElementById('short');
+        window.__shortValues = [];
+        short.addEventListener('input', () => window.__shortValues.push(short.value));
+
+        const deaf = document.getElementById('deaf');
+        const text = deaf.textContent;
+        deaf.addEventListener('beforeinput', (event) => event.preventDefault());
+        deaf.addEventListener('input', () => {
+          deaf.textContent = text;
+        });
+      })();
+    </script>
+  </body>
+</html>
