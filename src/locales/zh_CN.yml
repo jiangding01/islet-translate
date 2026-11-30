@@ -479,6 +479,22 @@ options:
       needsGrant: 授权后可以测试
       needsKey: 填写 API Key 后可以测试
       needsModel: 填写模型后可以测试
+  # 首次安装后的欢迎页（Welcome.tsx，M4-F）。
+  welcome:
+    title: 欢迎使用译屿
+    headline: 读懂任何网页，保留原文。
+    target: 翻译成
+    sampleLabel: 示例
+    translating: 正在翻译示例…
+    retry: 重试
+    tipPage: 翻译整页
+    tipSelection: 翻译选中的文字（或点选中后出现的小圆点）
+    tipPalette: 打开指令台
+    noShortcut: 未设置
+    setShortcut: 去设置快捷键
+    pin: 点浏览器右上角的拼图图标，把译屿固定到工具栏，随时一键翻译。
+    start: 开始使用
+    more: 更多设置
 
 # 页面灵岛（src/content/isle）与译文失败占位（src/content/render.ts）。
 isle:

@@ -178,6 +178,15 @@ export default defineBackground(() => {
   };
   browser.runtime.onInstalled.addListener(rebuildMenus);
   browser.runtime.onStartup.addListener(rebuildMenus);
+  // The welcome page (M4-F): a first install only, never an update or a browser update. A
+  // query, not a hash: openOptionsPage() reuses an open options.html#… tab, never this one.
+  browser.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === 'install') {
+      browser.tabs
+        .create({ url: `${browser.runtime.getURL('/options.html')}?welcome` })
+        .catch(() => {});
+    }
+  });
 
   // A key lives exactly as long as its custom provider, however the provider went
   // away (deleted on any page, reset, dropped by repair). The background owns this.

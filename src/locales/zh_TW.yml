@@ -479,6 +479,22 @@ options:
       needsGrant: 授權後可以測試
       needsKey: 填寫 API Key 後可以測試
       needsModel: 填寫模型後可以測試
+  # 首次安裝後的歡迎頁（Welcome.tsx，M4-F）。
+  welcome:
+    title: 歡迎使用譯嶼
+    headline: 讀懂任何網頁，保留原文。
+    target: 翻譯成
+    sampleLabel: 示例
+    translating: 正在翻譯示例…
+    retry: 重試
+    tipPage: 翻譯整頁
+    tipSelection: 翻譯選取的文字（或點選取後出現的小圓點）
+    tipPalette: 開啟指令台
+    noShortcut: 未設定
+    setShortcut: 前往設定快速鍵
+    pin: 點瀏覽器右上角的拼圖圖示，把譯嶼釘選到工具列，隨時一鍵翻譯。
+    start: 開始使用
+    more: 更多設定
 
 # 頁面靈島（src/content/isle）與譯文失敗佔位（src/content/render.ts）。
 isle:

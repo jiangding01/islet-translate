@@ -486,6 +486,22 @@ options:
       needsGrant: Test after granting access
       needsKey: Enter an API key to test
       needsModel: Enter a model to test
+  # The welcome page after a first install (Welcome.tsx, M4-F).
+  welcome:
+    title: Welcome to Islet Translate
+    headline: Read any page, keep the original.
+    target: Translate into
+    sampleLabel: Example
+    translating: Translating the example…
+    retry: Retry
+    tipPage: Translate the page
+    tipSelection: Translate selected text (or click the dot that appears)
+    tipPalette: Open the command palette
+    noShortcut: Not set
+    setShortcut: Set shortcuts
+    pin: Click the puzzle icon at the top right and pin Islet Translate to the toolbar for one-click translation.
+    start: Get started
+    more: More settings
 
 # The page isle (src/content/isle) and the render placeholder (src/content/render.ts).
 isle:

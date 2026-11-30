@@ -175,6 +175,7 @@ describe('command palette', () => {
       { message: 'the settings command to be the first match' },
     );
     // Not a leftover from an earlier step: the page below must be the one this Enter opens.
+    // (tabs.query matches the query string too: this pattern never matches options.html?welcome.)
     expect(
       await h.sw<number>(
         `chrome.tabs.query({ url: chrome.runtime.getURL('options.html') }).then((tabs) => tabs.length)`,

@@ -10,6 +10,7 @@ import { NoticeLine, NoticeProvider, useNoticeState } from './notice';
 import styles from './options.module.css';
 import { ServicesPage } from './ServicesPage';
 import { StylesPage } from './StylesPage';
+import { Welcome } from './Welcome';
 
 type Page = 'general' | 'services' | 'styles' | 'glossary';
 
@@ -44,6 +45,10 @@ export function App() {
   const { state } = useConfig();
   const { api, notice } = useNoticeState();
   const [page, setPage] = useState<Page>(() => pageFromHash());
+  // The welcome page (M4-F, `options.html?welcome`) is not a sidebar page. A query, not a
+  // hash: runtime.openOptionsPage() reuses an open options tab whatever its hash, but opens
+  // its own next to this one. It is left by a new load (`options.html#general`).
+  const [welcome] = useState(() => location.search === '?welcome');
   useTheme(state.status === 'ready' ? state.snapshot.data.ui.theme : undefined);
 
   useEffect(() => {
@@ -51,6 +56,13 @@ export function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  useEffect(() => {
+    document.title = i18n.t(welcome ? 'options.welcome.title' : 'options.title');
+  }, [welcome]);
+
+  // After every hook, so the theme applies here too.
+  if (welcome) return <Welcome />;
 
   const index = PAGES.findIndex((item) => item.id === page);
   const current = PAGES[index] ?? PAGES[0];

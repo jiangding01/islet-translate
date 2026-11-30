@@ -21,7 +21,8 @@ import { LANGUAGES, type LanguageCode } from '@/lib/languages';
 import { useNotice } from './notice';
 import styles from './options.module.css';
 
-const TARGET_OPTIONS: SelectOption<LanguageCode>[] = LANGUAGES.map((language) => ({
+/** Target language options (endonyms); the welcome page uses the same list. */
+export const TARGET_OPTIONS: SelectOption<LanguageCode>[] = LANGUAGES.map((language) => ({
   value: language.code,
   label: language.name,
   sub: language.code,
