@@ -241,6 +241,34 @@ describe('a translation', () => {
     expect(root().querySelector('.h')?.textContent).toBe('');
   });
 
+  // Slate and Draft.js keep their own undo history and take ⌘Z themselves: the browser's
+  // record of the write is never used there (M4 device check, 2026-12-07). Restore still works.
+  it.each([
+    ['Slate', '<div id="box" contenteditable="true" data-slate-editor="true">你好，世界</div>'],
+    [
+      'Draft.js',
+      '<div class="DraftEditor-root"><div id="box" contenteditable="true">你好，世界</div></div>',
+    ],
+  ])('shows no undo hint in %s, which undoes on its own', async (_name, html) => {
+    const t = setup();
+    field(html);
+    await start(t);
+    answer(t, 'Hello, world');
+    await flush();
+    expect(bubbleText()).toBe('已翻译');
+    expect(root().querySelector('.h')?.textContent).toBe('');
+    expect(button().textContent).toBe('还原');
+  });
+
+  it('keeps the undo hint in another rich text editor', async () => {
+    const t = setup();
+    field('<div id="box" contenteditable="true" data-lexical-editor="true">你好，世界</div>');
+    await start(t);
+    answer(t, 'Hello, world');
+    await flush();
+    expect(root().querySelector('.h')?.textContent).toBe('⌘Z 也能撤销');
+  });
+
   it('says so and writes nothing when the text is already in the target language', async () => {
     const t = setup();
     const box = field('<textarea id="box">Weekly report for the team</textarea>');

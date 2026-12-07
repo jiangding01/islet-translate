@@ -125,7 +125,7 @@
 4. **代码编辑器靠选择器排除**：只认 CodeMirror 5/6、Monaco、Ace，未列出的代码编辑器可能被翻译。
 5. **快捷键按下前已经开始的输入法组合检测不到**：只能在之后的 `compositionupdate` 时作废。
 6. **推理模型慢时最长要等调度器的 180 秒时限**：翻译中的气泡随时可以「取消」。
-7. **主流富文本编辑器是否接受 `insertText` 尚待真机验证**（Chrome 不为 `execCommand` 派发 `beforeinput`，编辑器只能从 `input` 事件或 DOM 变化得知）：Lexical、ProseMirror、Slate、Draft.js、Quill 若既不认 `insertText` 也不认合成的 `beforeinput`，就只能「复制译文」（方案「最脆弱的假设」）。
+7. **Slate、Draft.js 上 `⌘Z` / `Ctrl+Z` 撤不回译文，只能用气泡的「还原」**：2026-12-07 真机验收（Chrome 158 与 Chrome for Testing 149）确认 Lexical、ProseMirror、Quill 1.3.7 / 2、`textarea` 与普通 `contenteditable` 都接受 `insertText`，撤销键也能回到原文；Slate、Draft.js 同样能写回，但这两个编辑器自己维护撤销历史并接管撤销键，Chrome 不为 `execCommand` 派发 `beforeinput`，它们的历史里没有这次写入：Slate 按撤销键会退回更早的编辑，Draft.js 没有反应。因此在 `[data-slate-editor]`、`.DraftEditor-root` 里写回完成时不再显示「⌘Z 也能撤销」（#PR）；「还原」照常可用。仍未处理：「输入框只改了一部分，可用 ⌘Z 撤销」「内容已改动，请用 ⌘Z 撤销」两句在这两个编辑器上同样不准（改要新增不带撤销键的文案，未做）。其他自管撤销历史的编辑器未逐一核实。
 8. **输入框右键是子菜单**：M4-E2 加了「润色此输入框」后，输入框上扩展至少有两项，Chrome 会把它们收进一个子菜单（官方文档写明的折叠行为；子菜单的标题未经真机验证），「翻译此输入框」要多悬停一步；有选区时还多一项「翻译选中文字」。
 9. **带 transform / filter 的模态框**：页面把输入框放在带 `transform`、`filter` 等属性的模态框（打开的 `dialog`）里时，气泡挂进该对话框，以它为 `position: fixed` 的定位参照，可能错位或被裁切。
 10. **第 2 步可能与迟到的第 1 步叠加**：编辑器在 300ms 之后才处理 `insertText` 时，第 2 步（合成 `beforeinput`）可能和迟到的插入叠在一起，理论上 `contenteditable` 里可能出现两份译文；尚无主流编辑器复现，真机验收时关注。

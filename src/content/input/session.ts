@@ -634,7 +634,10 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
   }
 
   function showDone(current: Session, changed: boolean) {
-    const exec = current.written?.via === 'exec';
+    // Slate and Draft.js take ⌘Z for their own undo history, which never saw this write.
+    const exec =
+      current.written?.via === 'exec' &&
+      !current.element.closest('[data-slate-editor],.DraftEditor-root');
     show(
       {
         icon: 'ok',
