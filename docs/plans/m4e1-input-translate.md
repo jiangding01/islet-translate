@@ -350,3 +350,8 @@
 | R2：结果路径里焦点已离开就跳过退回，会把半截译文留在框里 | 去掉这一特殊处理：原生框写了一半一律走 `revert`（只用 setter、保留 `after` 校验）；焦点只决定气泡时长，三种气泡在焦点已离开时都用 `FAILED_MS`。F2 用例改写为「the focus already in another box (F2): still put back with the setter, the bubble goes by itself」，恢复跳过退回、或让退回后的气泡改回常驻，都会失败 |
 | R3：文档措辞 | known-issues 第 9 节第 11 条补全取消后的三种结果与 6 秒自动消失；CHANGELOG 改为「通常会先退回原文（框已被用户改过或退不回时除外）」；偏差第 7 条补撤销栈顶的例外并改为「焦点已离开也退回」；第 2 轮 F2 改为「显示结果前一律判断」 |
 
+### 真机验收后的修正（2026-12-08，`fix/input-undo-hint`，#105）
+- 真机验收（`docs/reviews/2026-12-07-m4-acceptance-codex.md`）：Lexical、ProseMirror、Quill 1.3.7 / 2、`textarea`、普通 `contenteditable` 写回与撤销键都正常；Slate、Draft.js 能写回，但撤销键撤不回（两者自管撤销历史，Chrome 不为 `execCommand` 派发 `beforeinput`），气泡却显示「⌘Z 也能撤销」。
+- 修正：`showDone` 在宿主位于 `[data-slate-editor]` 或 `.DraftEditor-root` 内时不显示 `input.undoHint`；「还原」不变（真机确认可用）。`input.partial`、`input.changed` 两句同样带撤销键，未改（需要新文案），记入 `docs/known-issues.md` 第 9 节第 7 条。
+- 测试：`session.test.ts` +3（Slate、Draft.js 无提示且「还原」在；Lexical 宿主仍有提示）。
+- 体积：input-runtime 9.96 → 9.98 KB（预算 10 KB 内，未调预算）。
