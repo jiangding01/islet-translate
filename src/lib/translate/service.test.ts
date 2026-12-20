@@ -700,6 +700,10 @@ async function lookedUpKeys(config: ConfigV1, payload: Partial<TranslateRequest>
 function keyConfig(engine: ConfigV1['translation']['engine']): ConfigV1 {
   const config = createDefaultConfig('zh-CN');
   config.translation.engine = engine;
+  // The default models when the locked keys below were captured: a key holds the model name,
+  // so a later default must not force those keys to be captured again.
+  config.providers.openai.model = 'gpt-5-mini';
+  config.providers.deepseek.model = 'deepseek-chat';
   config.providers.gemini.model = 'gemini-2.5-flash';
   config.customProviders['custom-aaaaaaaa'] = {
     name: 'A',

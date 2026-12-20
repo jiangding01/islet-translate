@@ -13,11 +13,11 @@ export function createDefaultConfig(uiLanguage: string): ConfigV1 {
     providers: {
       openai: {
         baseURL: DEFAULT_OPENAI_BASE_URL,
-        model: 'gpt-5-mini',
+        model: 'gpt-6-luna',
         thinking: false,
         extraBody: '',
       },
-      deepseek: { model: 'deepseek-chat', thinking: false },
+      deepseek: { model: 'deepseek-flash', thinking: false },
       gemini: { model: '', thinking: false },
     },
     customProviders: {},

@@ -141,7 +141,7 @@ describe('provider settings', () => {
     expect(resolveProviderSettings('deepseek', config).extraBody).toEqual(NO_THINKING);
     // The default OpenAI model is a reasoning model on the official endpoint.
     expect(resolveProviderSettings('openai', config).extraBody).toEqual({
-      reasoning_effort: 'minimal',
+      reasoning_effort: 'none',
     });
     for (const engine of ['google', 'gemini', 'custom-aaaaaaaa'] as const) {
       expect(resolveProviderSettings(engine, config)).not.toHaveProperty('extraBody');
@@ -153,7 +153,7 @@ describe('provider settings', () => {
     expect(resolveProviderSettings('deepseek', config)).not.toHaveProperty('extraBody');
     config.providers.openai.extraBody = '{"x": 1}';
     expect(resolveProviderSettings('openai', config).extraBody).toEqual({
-      reasoning_effort: 'minimal',
+      reasoning_effort: 'none',
       x: 1,
     });
     config.customProviders['custom-aaaaaaaa'] = {
