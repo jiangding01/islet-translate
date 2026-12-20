@@ -6,6 +6,9 @@
 
 ## [未发布]
 
+### 变更
+- 内置 AI 服务的默认模型：OpenAI 由 `gpt-5-mini` 改为 `gpt-6-luna`，DeepSeek 由 `deepseek-chat` 改为 `deepseek-flash`。OpenAI 已于 2026-12-11 关停 `gpt-5-mini`，DeepSeek 公告 `deepseek-chat` 自 2026-07-24 停用。`gpt-6-luna` 可以完全关闭思考，默认就不思考（`gpt-5-mini` 只能降到最低档）。**已保存过的设置不会自动更新**：之前用过的请到「设置 → 翻译服务」把模型名改成新的；换模型后译文会重新翻译一次（#PR）。
+
 ### 修复
 - 输入翻译与润色：在 Slate、Draft.js 编辑器里写回完成后，气泡不再显示「⌘Z 也能撤销」。这两个编辑器自己管理撤销历史，撤销键撤不回译屿的写入（Slate 会退回更早的编辑，Draft.js 没有反应）；请用气泡上的「还原」。其他编辑器不受影响。已知限制见 `docs/known-issues.md` 第 9 节第 7 条（#105）。
 

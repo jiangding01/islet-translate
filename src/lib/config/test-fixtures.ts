@@ -6,11 +6,11 @@ export const EXTRA_DEFAULTS = {
   providers: {
     openai: {
       baseURL: 'https://api.openai.com/v1',
-      model: 'gpt-5-mini',
+      model: 'gpt-6-luna',
       thinking: false,
       extraBody: '',
     },
-    deepseek: { model: 'deepseek-chat', thinking: false },
+    deepseek: { model: 'deepseek-flash', thinking: false },
     gemini: { model: '', thinking: false },
   },
   customProviders: {},

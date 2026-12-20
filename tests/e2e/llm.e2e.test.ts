@@ -97,7 +97,7 @@ function pageRequests(): LlmRequest[] {
 
 /** The fields the extension always sets itself (openai-compat.ts). */
 function expectOwnFields(request: LlmRequest) {
-  expect(request.body.model).toBe('gpt-5-mini');
+  expect(request.body.model).toBe('gpt-6-luna');
   expect(request.body.stream).toBe(true);
   expect(request.body.messages).toEqual([
     { role: 'system', content: request.system },
@@ -110,13 +110,13 @@ function expectOwnFields(request: LlmRequest) {
 const styleLine = (request: LlmRequest) => request.system.split('\n')[1] ?? '';
 
 describe('M4-A thinking and extra fields', () => {
-  it('sends gpt-5-mini with the lowest reasoning effort by default and shows the reply', async () => {
+  it('sends gpt-6-luna with thinking off by default and shows the reply', async () => {
     await configure();
     await translatePage();
 
     for (const request of pageRequests()) {
       expectOwnFields(request);
-      expect(request.body.reasoning_effort).toBe('minimal');
+      expect(request.body.reasoning_effort).toBe('none');
     }
     expect(await translation('#title')).toBe('【MOCK】NOTES FROM A QUIET HARBOUR TOWN');
     // The link survives the batch protocol's inline tags.
@@ -147,7 +147,7 @@ describe('M4-A thinking and extra fields', () => {
     for (const request of pageRequests()) {
       expectOwnFields(request);
       expect(request.body.temperature).toBe(0.2);
-      expect(request.body.reasoning_effort).toBe('minimal');
+      expect(request.body.reasoning_effort).toBe('none');
     }
 
     // Extra fields that try to replace the request's own: they go first and lose.

@@ -15,13 +15,13 @@ describe('engine fields', () => {
     expect(engineFields(config, 'google')).toEqual({ baseURL: '', model: '' });
     expect(engineFields(config, 'openai')).toEqual({
       baseURL: 'https://api.openai.com/v1',
-      model: 'gpt-5-mini',
+      model: 'gpt-6-luna',
       thinking: false,
       extraBody: '',
     });
     expect(engineFields(config, 'deepseek')).toEqual({
       baseURL: '',
-      model: 'deepseek-chat',
+      model: 'deepseek-flash',
       thinking: false,
     });
     expect(engineFields(config, 'gemini')).toEqual({ baseURL: '', model: '', thinking: false });

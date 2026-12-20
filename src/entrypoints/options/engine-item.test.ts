@@ -106,15 +106,17 @@ afterEach(() => {
 
 describe('EngineItem: thinking switch', () => {
   it('shows the switch only when the rule table covers the saved model and address', () => {
+    // The default model can stop thinking.
     render('openai', configWith());
-    expect(thinkingHint()).toContain(MINIMUM);
+    expect(thinkingHint()).toBeDefined();
+    expect(thinkingHint()).not.toContain(MINIMUM);
     render(
       'openai',
       configWith((config) => {
-        config.providers.openai.model = 'gpt-5.1';
+        config.providers.openai.model = 'gpt-6.2-sol';
       }),
     );
-    expect(thinkingHint()).not.toContain(MINIMUM);
+    expect(thinkingHint()).toContain(MINIMUM);
     render(
       'openai',
       configWith((config) => {

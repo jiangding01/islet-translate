@@ -186,3 +186,11 @@ content 的默认配置要多带 3 个字段（约 +12 B），为不让 content 
 3. **[低] `{"__proto__":{"x":1}}` 不会发出去，却进了缓存键**。按审查倾向，在 `parseExtraBody` 里把顶层的 `__proto__`、`constructor`、`prototype` 键当作非法（写入、测试连接、设置页都显示「需要是一个 JSON 对象」，运行时忽略、不进键）。嵌套在值里的这些键是普通数据，`JSON.stringify` 会原样发出，缓存键与请求一致，不拦。用例：`extra-body.test.ts`、`registry.test.ts`、`repository.test.ts`。变异：不拒绝保留键，3 条失败。
 4. **[建议] 主机名大写或带 `:443` 时不算官方端点**。`thinking-rules.ts` 改为 `new URL(normalizeBaseURL(baseURL)).href === 'https://api.openai.com/v1'`：主机名转小写、默认端口去掉，仍要求 https、无用户信息、无查询串；解析失败不算官方。用例：`https://API.openai.com/v1`、`https://api.openai.com:443/v1` 命中；`http://api.openai.com/v1`、`:8443`、带用户信息、带查询串、非 URL 不命中。变异：改回字符串比较，1 条失败。
 - 模型名保持区分大小写（OpenAI 的模型 id 本身区分大小写），不做转换。
+
+## 默认模型更换（2026-12-20，`fix/default-models`，#PR）
+- 原因：`gpt-5-mini` 于 2026-12-11 关停（[OpenAI 弃用页](https://developers.openai.com/api/docs/deprecations)，官方推荐 `gpt-6.1-terra`）；`deepseek-chat` 按 2026-04-24 公告自 2026-07-24 停用（[DeepSeek 更新日志](https://api-docs.deepseek.com/updates)），现用名是 `deepseek-flash`。
+- 选择：OpenAI 用 `gpt-6-luna`，标准价每百万 token 输入 $0.10、输出 $0.50，是 `gpt-6.1-terra`（$1 / $5）的十分之一；支持 Chat Completions、流式与 `reasoning_effort: "none"`（不传时默认 `medium`）。它是更低一档的模型，译文质量尚未用真实密钥验证；不满意就换 `gpt-6.1-terra`，它同在规则表的 `none` 组，不用改规则。
+- `deepseek-flash` 默认开启思考，现有的 `thinking: {"type": "disabled"}` 规则必须保留。
+- 不做：不迁移已保存的配置（目前只有作者自己使用，手动改一次即可）；不清理规则表里已关停的 `gpt-5` 系列（无害，且是 `minimal` 档的测试样本），留到发版前例行核对时处理，`gpt-5.1` 将于 2027-04-01 关停。
+- 测试：`service.test.ts` 的 `keyConfig()` 固定为锁定哈希时的旧模型名，**不要为换默认模型重算哈希**，它们用来证明缓存键算法没变。
+- 真机验收：用户 2026-12-20 用真实 DeepSeek 密钥试过 `deepseek-flash`，连接成功。待验：有可用接口时用 `gpt-6-luna` 翻一篇，判断译文质量。
