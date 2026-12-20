@@ -118,6 +118,7 @@ function setup(options: Options = {}) {
       async (): Promise<DetectedLanguages> =>
         options.detection ?? { isReliable: true, languages: [{ language: 'en', percentage: 98 }] },
     ),
+    openSettings: vi.fn<() => void>(),
   };
   const env: CardEnv = {
     win: window,
@@ -849,6 +850,49 @@ describe('card', () => {
     expect(t.$('[data-act="google"]')).toBeNull();
     t.click('[data-act="retry"]');
     expect(t.sent.at(-1)?.payload.engine).toBe('google');
+  });
+
+  describe('problems of the on-device engine', () => {
+    async function failWith(code: `provider/${string}`, language?: string) {
+      const { p } = page();
+      const t = setup({
+        config: (config) => {
+          config.translation.engine = 'chrome-local';
+        },
+      });
+      t.card.open({ source: SENTENCE, selection: snapshotOf(p) });
+      await t.advance(0);
+      t.sent.at(-1)?.chunk({
+        id: 's',
+        error: withUserMessage({ ...appError('provider', code, 'x'), language }),
+      });
+      await t.advance(0);
+      return t;
+    }
+    const buttons = (t: ReturnType<typeof setup>) =>
+      [...(t.host()?.shadowRoot?.querySelectorAll('.ea button') ?? [])].map((el) => el.textContent);
+
+    it('a missing language pack: the settings, or Google this once', async () => {
+      const t = await failWith('provider/local-not-ready', 'ja');
+      expect(t.$('.er')?.textContent).toContain('需要先准备日语的语言包。');
+      expect(buttons(t)).toEqual(['去设置', '这次先用 Google 翻译']);
+      t.click('[data-act="settings"]');
+      expect(t.deps.openSettings).toHaveBeenCalledOnce();
+      expect(t.sent).toHaveLength(1);
+    });
+
+    it('a language it does not read: only Google', async () => {
+      const t = await failWith('provider/local-unsupported-source');
+      expect(t.$('.er')?.textContent).toContain('本地翻译暂不支持这种语言。');
+      expect(buttons(t)).toEqual(['这次先用 Google 翻译']);
+      t.click('[data-act="google"]');
+      expect(t.sent.at(-1)?.payload.engine).toBe('google');
+    });
+
+    it('any other failure can be tried again', async () => {
+      const t = await failWith('provider/server-error');
+      expect(buttons(t)).toEqual(['重试', '这次先用 Google 翻译']);
+    });
   });
 
   it('closes on an outside press unless pinned; Escape closes a pinned one too', async () => {

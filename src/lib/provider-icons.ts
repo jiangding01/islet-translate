@@ -6,7 +6,7 @@ import { type Engine, isBuiltinEngine } from '@/lib/config/types';
 // from the background through `EngineOption.icon`.
 //
 // Source: lobe-icons 1.102.0 (MIT), https://github.com/lobehub/lobe-icons
-// Gemini: the three gradient overlay layers are dropped, keeping the solid #3186FF base.
+// `chrome-local` is our own drawing. Gemini: the three gradient overlay layers are dropped, keeping the solid #3186FF base.
 
 export interface ProviderIconPath {
   d: string;
@@ -41,6 +41,23 @@ export const PROVIDER_ICONS = {
       {
         d: 'M12.225 5.253c2.108 0 3.529.892 4.34 1.638l3.167-3.031C17.787 2.088 15.255 1 12.225 1 7.834 1 4.043 3.469 2.197 7.062l3.63 2.763a6.77 6.77 0 016.398-4.572z',
         fill: '#EB4335',
+      },
+    ],
+  },
+  // Our own mark: the two lines of the product icon on a laptop screen (no vendor logo).
+  'chrome-local': {
+    viewBox: '0 0 24 24',
+    paths: [
+      {
+        d: 'M4.9 3.05h14.2a3.35 3.35 0 013.35 3.35v8.2a3.35 3.35 0 01-3.35 3.35h-14.2a3.35 3.35 0 01-3.35-3.35v-8.2a3.35 3.35 0 013.35-3.35zM4.9 4.95h14.2a1.45 1.45 0 011.45 1.45v8.2a1.45 1.45 0 01-1.45 1.45h-14.2a1.45 1.45 0 01-1.45-1.45v-8.2a1.45 1.45 0 011.45-1.45z',
+        evenOdd: true,
+      },
+      {
+        d: 'M1.5 19.25h21a0.95 0.95 0 010 1.9h-21a0.95 0.95 0 010-1.9zM6.8 7.75h10.4a0.95 0.95 0 010 1.9h-10.4a0.95 0.95 0 010-1.9z',
+      },
+      {
+        d: 'M6.8 11.45h6a1.15 1.15 0 010 2.3h-6a1.15 1.15 0 010-2.3z',
+        fill: '#ECA42D',
       },
     ],
   },

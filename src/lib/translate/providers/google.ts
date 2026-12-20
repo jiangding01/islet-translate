@@ -2,7 +2,7 @@ import { type AppError, isAppError } from '@/lib/errors';
 import { isEchoedTranslation } from '../echo';
 import type { ProviderAdapter, ProviderContext, ProviderEvent } from '../types';
 import { badResponseError, errorFromResponse, safeFetch } from './errors';
-import { fromHtml, hasTags, tagsIntact, toHtml } from './google-html';
+import { fromHtml, hasTags, stripTermMarks, tagsIntact, toHtml } from './google-html';
 
 const BASE = 'https://translate.googleapis.com/translate_a';
 const LIMITS = { maxItems: 50, maxChars: 5000 };
@@ -162,9 +162,6 @@ async function repairTags(batch: string[], texts: string[], ctx: ProviderContext
   return result;
 }
 
-/** Term marks of the service (M4-C); a failed item comes back with them removed. */
-const TERM_MARK = /<\/?g\d{1,3}>/g;
-
 /**
  * A batch with glossary term marks goes straight to HTML mode (spans Google keeps), never to
  * the plain endpoint, retryEchoed, repairTags or /single, which would send the marks as text.
@@ -175,7 +172,7 @@ const TERM_MARK = /<\/?g\d{1,3}>/g;
  * failure (429, 400…) throws, so the scheduler retries and cools down as usual.
  */
 async function* translateTerms(batch: string[], ctx: ProviderContext) {
-  const texts = batch.map((source) => source.replace(TERM_MARK, ''));
+  const texts = batch.map(stripTermMarks);
   let group: { index: number; html: string }[] = [];
   let chars = 0;
   const send = async () => {

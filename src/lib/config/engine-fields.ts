@@ -15,12 +15,13 @@ import {
 interface EngineTraits {
   /** Takes an API key, and needs a model name. */
   keyed: boolean;
-  /** The fixed endpoint, or `editable` when the user sets it. */
-  endpoint: 'editable' | `https://${string}`;
+  /** The fixed endpoint, `editable` when the user sets it, or `none`: nothing is sent anywhere. */
+  endpoint: 'editable' | 'none' | `https://${string}`;
 }
 
 const TRAITS = {
   google: { keyed: false, endpoint: 'https://translate.googleapis.com' },
+  'chrome-local': { keyed: false, endpoint: 'none' },
   openai: { keyed: true, endpoint: 'editable' },
   deepseek: { keyed: true, endpoint: 'https://api.deepseek.com' },
   gemini: { keyed: true, endpoint: 'https://generativelanguage.googleapis.com/v1beta' },
@@ -53,6 +54,7 @@ export interface EngineFields {
 function builtinFields(providers: ConfigV1['providers'], engine: BuiltinEngine): EngineFields {
   switch (engine) {
     case 'google':
+    case 'chrome-local':
       return { baseURL: '', model: '' };
     case 'openai':
       return {
@@ -99,7 +101,7 @@ export function hasEditableBaseURL(engine: Engine): boolean {
   return engineTraits(engine).endpoint === 'editable';
 }
 
-/** Every engine but Google takes an API key (optional for custom providers). */
+/** Every engine but Google and Chrome's own takes an API key (optional for custom providers). */
 export function takesApiKey(engine: Engine): engine is KeyedEngine {
   return engineTraits(engine).keyed;
 }
@@ -127,6 +129,7 @@ export function fieldChange(
     case 'gemini':
       return { path: 'providers.gemini.model', value };
     case 'google':
+    case 'chrome-local':
       return undefined;
     default:
       // A new built-in engine: without this its model name would silently never be saved.

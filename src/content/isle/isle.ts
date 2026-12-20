@@ -145,7 +145,7 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
   let configReady = false;
   let configEngine: Engine | undefined;
   /** Rows the list will have, known from the config before the engine list arrives. */
-  let configRows: number = BUILTIN_ENGINES.length;
+  let configRows = BUILTIN_ENGINES.length - 1;
   let dock: IsleDock = 'right';
   let pendingDock: IsleDock | undefined;
   let last: PageState = session.state();
@@ -1466,7 +1466,9 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
 
   function onConfig(config: ConfigV1) {
     configEngine = config.translation.engine;
-    configRows = BUILTIN_ENGINES.length + Object.keys(config.customProviders).length;
+    // The on-device engine is not listed before it has a language pack, unless it is the default.
+    const local = configEngine === 'chrome-local' ? 1 : 0;
+    configRows = BUILTIN_ENGINES.length - 1 + local + Object.keys(config.customProviders).length;
     const next = config.page.isleDock;
     if (mount === 'none') dock = next;
     else if (next !== (pendingDock ?? dock)) {

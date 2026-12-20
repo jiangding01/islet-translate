@@ -188,6 +188,8 @@ interface Job {
 interface Pair {
   segment: Segment;
   text: string;
+  /** Never stored (see ProviderEvent). */
+  uncached?: true;
 }
 
 interface CooldownState {
@@ -223,24 +225,26 @@ function safely(callback: () => void) {
   }
 }
 
+type ItemEvent = Exclude<ProviderEvent, { type: 'delta' }>;
+
 async function collectItems(
   events: AsyncIterable<ProviderEvent>,
   count: number,
   onDelta?: (delta: string) => void,
 ) {
-  const texts: (string | undefined)[] = new Array(count).fill(undefined);
+  const items: (ItemEvent | undefined)[] = new Array(count).fill(undefined);
   for await (const event of events) {
     if (event.type === 'delta') {
       onDelta?.(event.delta);
       continue;
     }
-    if (event.index < 0 || event.index >= count || texts[event.index] !== undefined) {
+    if (event.index < 0 || event.index >= count || items[event.index] !== undefined) {
       throw badResponseError('Unexpected item index');
     }
-    texts[event.index] = event.text;
+    items[event.index] = event;
   }
-  if (texts.some((text) => text === undefined)) throw badResponseError('Item count mismatch');
-  return texts as string[];
+  if (items.some((item) => item === undefined)) throw badResponseError('Item count mismatch');
+  return items as ItemEvent[];
 }
 
 /**
@@ -621,19 +625,28 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
         // Streams deliver only after their last increment, never early.
         const data = await collectItems(events, texts.length, stream.push);
         for (const [index, segment] of members.entries()) {
-          pairs.push({ segment, text: data[index] ?? '' });
+          const item = data[index];
+          // A page batch a stream joined while queued holds others' segments as well.
+          if (item?.type === 'refused') {
+            job.segments = job.segments.filter((member) => member !== segment);
+            resolveSegment(segment, failure(item.error));
+          } else pairs.push({ segment, text: item?.text ?? '', uncached: item?.uncached });
         }
       } else {
         const seen = new Set<number>();
         for await (const event of events) {
-          if (event.type !== 'item') continue;
+          if (event.type === 'delta') continue;
           const segment = members[event.index];
           if (!segment || seen.has(event.index)) throw badResponseError('Unexpected item index');
           seen.add(event.index);
           // A job that already ended (deadline, every subscriber gone) takes nothing more.
           if (job.state !== 'running') continue;
-          pairs.push({ segment, text: event.text });
           job.segments = job.segments.filter((member) => member !== segment);
+          if (event.type === 'refused') {
+            resolveSegment(segment, failure(event.error));
+            continue;
+          }
+          pairs.push({ segment, text: event.text, uncached: event.uncached });
           const outcome = outcomeOf(event.text);
           if (verdict && outcome.ok) {
             outcome.verdict = verdict;
@@ -735,13 +748,13 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
 
   /**
    * Caches the non-empty translations, except those that echo source sentences (so
-   * the next request tries again). Cached even for segments whose subscribers have
-   * all left: the cost is already paid.
+   * the next request tries again) and those the adapter marked `uncached`. Cached even for
+   * segments whose subscribers have all left: the cost is already paid.
    */
   function persist(task: Task, pairs: readonly Pair[]) {
     const entries: CacheEntry[] = [];
-    for (const { segment, text } of pairs) {
-      if (!isBlank(text) && !isEchoedTranslation(segment.text, text, task.context)) {
+    for (const { segment, text, uncached } of pairs) {
+      if (!uncached && !isBlank(text) && !isEchoedTranslation(segment.text, text, task.context)) {
         entries.push({ key: segment.key, text });
       }
     }

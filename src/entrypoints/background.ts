@@ -9,6 +9,7 @@ import { withUserMessage } from '@/lib/error-messages';
 import { appError, fail, toAppError } from '@/lib/errors';
 import { createGlossaryRepository } from '@/lib/glossary/repository';
 import { GLOSSARY_STORAGE_KEY } from '@/lib/glossary/types';
+import { readLocalPacks } from '@/lib/local-translator';
 import { handle } from '@/lib/messaging/handle';
 import { createPaletteHandlers } from '@/lib/messaging/palette-handlers';
 import {
@@ -80,13 +81,19 @@ export default defineBackground(() => {
   // Read directly from the stores, not through `secrets.status`, which stays extension-page only.
   onMessage(
     'engine.options',
-    handle(async () =>
-      buildEngineOptions({
-        config: (await repo.load()).data,
+    handle(async () => {
+      const { data } = await repo.load();
+      return buildEngineOptions({
+        config: data,
         secrets: await secrets.status(),
         hasPermission: (pattern) => browser.permissions.contains({ origins: [pattern] }),
-      }),
-    ),
+        localPacks: () => readLocalPacks(data.language.target),
+      });
+    }),
+  );
+  onMessage(
+    'local.packs',
+    handle(({ data }) => readLocalPacks(data.target)),
   );
   // Content scripts carry no copy table: errors leave the Port with `userMessage` attached.
   browser.runtime.onConnect.addListener(

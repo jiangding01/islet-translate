@@ -1186,6 +1186,15 @@ describe('polishing (M4-E2)', () => {
       expect(box.value).toBe(DRAFT);
     });
 
+    it('says the same for the on-device engine', async () => {
+      config.translation.engine = 'chrome-local';
+      const t = setup();
+      field();
+      await polish(t);
+      expect(t.sent).toHaveLength(0);
+      expect(bubbleText()).toBe('润色需要 AI 服务');
+    });
+
     it('still gives a refusal first (not in a text box)', async () => {
       const t = setup();
       field('<p id="box" tabindex="-1">Text</p>');
@@ -1237,6 +1246,25 @@ describe('polishing (M4-E2)', () => {
     expect(button().textContent).toBe('去设置');
     button().click();
     expect(openSettings).toHaveBeenCalledOnce();
+  });
+
+  it('a missing on-device language pack names it and shows the settings, not Retry', async () => {
+    const t = setup();
+    const box = field(`<textarea id="box">${DRAFT}</textarea>`);
+    await start(t);
+    t.sent[0]?.finish({
+      status: 'error',
+      error: withUserMessage({
+        ...appError('provider', 'provider/local-not-ready', 'x'),
+        language: 'en',
+      }),
+    });
+    await flush();
+    expect(bubbleText()).toBe('需要先准备英语的语言包。');
+    expect(button().textContent).toBe('去设置');
+    button().click();
+    expect(openSettings).toHaveBeenCalledOnce();
+    expect(box.value).toBe(DRAFT);
   });
 
   it('a result that reads the same, spaces and line breaks aside, is not written', async () => {

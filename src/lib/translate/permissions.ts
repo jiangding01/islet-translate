@@ -7,7 +7,7 @@ import {
   parseEndpointOrigin,
   requiredHostPermission,
 } from '@/lib/endpoint';
-import { appError, fail, type Result } from '@/lib/errors';
+import { appError, fail, ok, type Result } from '@/lib/errors';
 
 export { BUILTIN_ORIGINS, type EndpointOrigin, parseEndpointOrigin };
 
@@ -44,14 +44,16 @@ export async function checkEndpointPermission(
  * The single endpoint gate for every engine, run before any request. It makes
  * the same decision as the pages' `requiredHostPermission`: a built-in origin
  * passes as is; anything else must be https (or http on localhost) and hold the
- * optional host permission. Engines with a fixed endpoint ignore `baseURL`.
+ * optional host permission. Engines with a fixed endpoint ignore `baseURL`; one without an
+ * endpoint (Chrome's own translation) has nothing to check.
  */
 export async function checkEngineEndpoint(
   engine: Engine,
   baseURL: string,
   deps: PermissionDeps = defaultDeps,
-): Promise<Result<EndpointOrigin>> {
+): Promise<Result<EndpointOrigin | null>> {
   const { endpoint } = engineTraits(engine);
+  if (endpoint === 'none') return ok(null);
   const url = endpoint === 'editable' ? baseURL : endpoint;
   const required = requiredHostPermission(url);
   if (!required.ok) return required;

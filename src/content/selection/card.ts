@@ -166,6 +166,9 @@ const PATH = {
 };
 const SOLID = { fill: 'currentColor', stroke: 'none' };
 
+/** Chrome's on-device engine. */
+const LOCAL: Engine = 'chrome-local';
+
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -1002,8 +1005,14 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     } else if (status === 'error') {
       textWrap = undefined;
       shown = '';
-      const actions = node('div', { class: 'ea' }, button('bt', 'retry'));
-      (actions.firstElementChild as HTMLElement).textContent = message('common.retry');
+      const actions = node('div', { class: 'ea' });
+      // The on-device engine's own problems stay until something changes: no retry for them.
+      const onDevice = error?.code.startsWith('provider/local-') && currentEngine() === LOCAL;
+      if (!onDevice || error?.code === 'provider/local-not-ready') {
+        const first = button('bt', onDevice ? 'settings' : 'retry');
+        first.textContent = message(onDevice ? 'card.openSettings' : 'common.retry');
+        actions.append(first);
+      }
       if (currentEngine() !== 'google') {
         const google = button('bt ba', 'google');
         google.textContent = message('common.useGoogleOnce', message('engine.googleName'));
@@ -1719,6 +1728,9 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       engineOverride = 'google';
       renderHeader();
       translate();
+    } else if (action === 'settings') {
+      close();
+      deps.openSettings();
     } else if (action === 'copy') void copy();
     else if (action === 'speak') toggleSpeech();
     else if (action === 'say') sayWord(element);

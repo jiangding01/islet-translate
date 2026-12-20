@@ -11,13 +11,16 @@ import {
   customShort,
   type EngineReadiness,
   engineEntries,
+  engineListed,
   engineReadiness,
   permissionPattern,
+  type ReadinessInput,
 } from '@/lib/engine-view';
 import { describeError } from '@/lib/error-messages';
 import { appError, fail } from '@/lib/errors';
 import { useHostPermission, useHostPermissions } from '@/lib/host-permission';
 import { LANGUAGES, type LanguageCode, languageName } from '@/lib/languages';
+import type { LocalPacks } from '@/lib/local-translator';
 import { call } from '@/lib/messaging/handle';
 import {
   type PageState,
@@ -33,6 +36,7 @@ import {
   pageActive,
   pausedReason,
   skippedText,
+  useLocalPacks,
   usePageSession,
   useShortcut,
   useSiteAlways,
@@ -56,6 +60,9 @@ export function App() {
   const session = usePageSession(page?.tabId);
   const shortcut = useShortcut();
   const site = useSiteAlways(page?.origin);
+  const packs = useLocalPacks(
+    state.status === 'ready' ? state.snapshot.data.language.target : undefined,
+  );
   useTheme(state.status === 'ready' ? state.snapshot.data.ui.theme : undefined);
 
   useEffect(() => {
@@ -188,6 +195,8 @@ export function App() {
             key="idle"
             config={config}
             statuses={statuses}
+            packs={packs}
+            pageLanguage={sourceOf(state.snapshot.data, view.language)}
             shortcut={shortcut}
             onStart={(engine) => void start(engine)}
             onOpenSettings={openServices}
@@ -204,6 +213,8 @@ export function App() {
               variant="anyway"
               config={config}
               statuses={statuses}
+              packs={packs}
+              pageLanguage={sourceOf(state.snapshot.data, undefined)}
               shortcut={shortcut}
               onStart={(engine) => void start(engine)}
               onOpenSettings={openServices}
@@ -258,6 +269,7 @@ export function App() {
         <EngineSelect
           config={config}
           statuses={statuses}
+          packs={packs}
           onChange={(engine) => void save({ path: 'translation.engine', value: engine })}
         />
         <span className={styles.spacer} />
@@ -284,7 +296,16 @@ export function App() {
   );
 }
 
-function useReadiness(config: ConfigV1, statuses: Statuses | undefined) {
+/** What the page will be translated from: the language set by the user wins over the page's. */
+function sourceOf({ language }: ConfigV1, page: LanguageCode | undefined) {
+  return language.source === 'auto' ? page : language.source;
+}
+
+function useReadiness(
+  config: ConfigV1,
+  statuses: Statuses | undefined,
+  local: Pick<ReadinessInput, 'packs' | 'pageLanguage'>,
+) {
   const engine = config.translation.engine;
   const fields = engineFields(config, engine) ?? { baseURL: '', model: '' };
   const granted = useHostPermission(
@@ -295,6 +316,7 @@ function useReadiness(config: ConfigV1, statuses: Statuses | undefined) {
     ...fields,
     secret: takesApiKey(engine) ? statuses?.[engine] : undefined,
     granted,
+    ...local,
   });
 }
 
@@ -310,6 +332,8 @@ function Kbd({ shortcut }: { shortcut: string | undefined }) {
 function IdleActions({
   config,
   statuses,
+  packs,
+  pageLanguage,
   shortcut,
   variant = 'main',
   onStart,
@@ -317,6 +341,9 @@ function IdleActions({
 }: {
   config: ConfigV1;
   statuses: Statuses | undefined;
+  packs: LocalPacks | undefined;
+  /** Absent when the page does not say, or is already in the target language. */
+  pageLanguage?: LanguageCode;
   shortcut: string | undefined;
   /** `anyway`: the page already reads as the target language; a quiet secondary button. */
   variant?: 'main' | 'anyway';
@@ -324,7 +351,7 @@ function IdleActions({
   onOpenSettings: () => void;
 }) {
   const anyway = variant === 'anyway';
-  const readiness = useReadiness(config, statuses);
+  const readiness = useReadiness(config, statuses, { packs, pageLanguage });
   const blocked = statuses !== undefined && readiness.problem !== undefined;
   return (
     <div className={styles.stage}>
@@ -503,19 +530,23 @@ function SessionActions({
   );
 }
 
-/** Grey while the key status or grant is still unknown; green when ready, coral when not. */
+/** Grey while the key status, grant or language packs are still unknown; green when ready, coral when not. */
 function dotFor(state: EngineReadiness, statuses: Statuses | undefined): 'ok' | 'warn' | 'idle' {
-  if (statuses === undefined || state.reason === 'checking-grant') return 'idle';
+  const { reason } = state;
+  if (statuses === undefined || reason === 'checking-grant' || reason === 'checking-packs')
+    return 'idle';
   return state.problem ? 'warn' : 'ok';
 }
 
 function EngineSelect({
   config,
   statuses,
+  packs,
   onChange,
 }: {
   config: ConfigV1;
   statuses: Statuses | undefined;
+  packs: LocalPacks | undefined;
   onChange: (engine: Engine) => void;
 }) {
   const current = config.translation.engine;
@@ -525,25 +556,29 @@ function EngineSelect({
     return { entry, fields, pattern };
   });
   const grants = useHostPermissions(entries.flatMap(({ pattern }) => (pattern ? [pattern] : [])));
-  const options = entries.map(({ entry, fields, pattern }): SelectOption<Engine> => {
+  const options = entries.flatMap(({ entry, fields, pattern }): SelectOption<Engine>[] => {
     const state = engineReadiness({
       engine: entry.id,
       ...fields,
       secret: takesApiKey(entry.id) ? statuses?.[entry.id] : undefined,
       granted: pattern ? grants?.[pattern] : undefined,
+      packs,
     });
-    return {
-      value: entry.id,
-      label: entry.name,
-      sub: state.status,
-      dot: dotFor(state, statuses),
-      icon: (
-        <ProviderIcon
-          icon={providerIconFor(entry.id, fields.baseURL)}
-          fallback={customShort(entry.custom?.name ?? '')}
-        />
-      ),
-    };
+    if (!engineListed(entry.id, state, current)) return [];
+    return [
+      {
+        value: entry.id,
+        label: entry.name,
+        sub: state.status,
+        dot: dotFor(state, statuses),
+        icon: (
+          <ProviderIcon
+            icon={providerIconFor(entry.id, fields.baseURL)}
+            fallback={customShort(entry.custom?.name ?? '')}
+          />
+        ),
+      },
+    ];
   });
   const selected = options.find((option) => option.value === current);
   return (

@@ -127,7 +127,19 @@ export function isEngineLevel(error: AppError): boolean {
     error.code.startsWith('config/') ||
     error.code === 'provider/unauthorized' ||
     error.code === 'provider/quota-exceeded' ||
-    error.code === 'provider/local-origin-rejected'
+    error.code === 'provider/local-origin-rejected' ||
+    error.code === 'provider/local-unavailable' ||
+    isLanguageGap(error)
+  );
+}
+
+/**
+ * Chrome's on-device engine cannot translate from this one language (no pack, or not offered):
+ * a problem of the whole page only when it is the page's language (see `judgeGap`).
+ */
+function isLanguageGap(error: AppError): boolean {
+  return (
+    error.code === 'provider/local-not-ready' || error.code === 'provider/local-unsupported-source'
   );
 }
 
@@ -207,6 +219,13 @@ export function createPageSession(deps: SessionDeps): PageSession {
   const sent = new Set<Unit>();
   const settled = new Set<Unit>();
   const failed = new Set<Unit>();
+  /** Settled without a translation: their language is beyond the engine in use (`passOver`). */
+  const passed = new Set<Unit>();
+  /** Why the last of `passed` was, and whether that is the page's problem (`judgeGap`). */
+  let gap: AppError | undefined;
+  let gapShown = false;
+  /** Already in the reader's language: as good as translated when the page is judged. */
+  const native = new WeakSet<Unit>();
   /** Units of a failed request waiting for their delayed retry: neither pending nor sent. */
   const waiting = new Set<Unit>();
   const translations = new Map<string, string>();
@@ -259,11 +278,12 @@ export function createPageSession(deps: SessionDeps): PageSession {
 
   function status(): PageStatus {
     if (phase === 'idle') return 'idle';
-    if (engineError || failed.size > 0) return 'error';
+    if (problem() || failed.size > 0) return 'error';
     return pending.size > 0 || inFlight > 0 || waiting.size > 0 ? 'running' : 'done';
   }
 
   function report() {
+    judgeGap();
     notify();
     ensureScan();
     if (phase === 'idle' || halted) return;
@@ -286,7 +306,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
       mode: renderer?.mode ?? config?.page.mode ?? 'bilingual',
       translated,
       failed: failed.size,
-      engineError,
+      engineError: problem(),
       engine,
       ...(skipped > 0 ? { skipped } : {}),
       ...(halted ? { halted: true as const } : {}),
@@ -611,6 +631,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
         }
         if (chunk.disposition !== 'translated') {
           settled.add(unit);
+          if (chunk.disposition === 'same-language') native.add(unit);
           release(unit);
           return;
         }
@@ -730,11 +751,61 @@ export function createPageSession(deps: SessionDeps): PageSession {
    */
   function engineFailed(error: AppError, units: Unit[], used: Engine | undefined) {
     if (used === engine) {
-      pause(error, units);
+      if (scope === 'page' && isLanguageGap(error)) passOver(error, units);
+      else pause(error, units);
       return;
     }
     for (const unit of units) pending.add(unit);
     scheduleFlush();
+  }
+
+  /**
+   * Paragraphs in a language the on-device engine cannot read. An English page that quotes
+   * some Japanese goes on without a word, and those stay as they are.
+   */
+  function passOver(error: AppError, units: Unit[]) {
+    gap = error;
+    for (const unit of units) {
+      settled.add(unit);
+      passed.add(unit);
+      release(unit);
+    }
+  }
+
+  /**
+   * Once nothing is on its way: when more text was passed over than can be read (in characters:
+   * a footer's links to other languages are many, and short), it is the page's own language, said once like any engine problem. Nothing is paused for it: the
+   * first screen may be one foreign quote, and the paragraphs scrolled to next take it back.
+   */
+  function judgeGap() {
+    if (passed.size === 0) gap = undefined;
+    if (!gap) {
+      gapShown = false;
+      return;
+    }
+    let read = 0;
+    let unread = 0;
+    for (const unit of passed) unread += unit.seg.text.length;
+    for (const units of unitsByRoot.values()) {
+      for (const unit of units) {
+        const { text } = unit.seg;
+        if (!passed.has(unit) && (native.has(unit) || translations.has(text))) read += text.length;
+      }
+    }
+    if (unread <= read) gapShown = false;
+    else if (pending.size === 0 && inFlight === 0 && waiting.size === 0) gapShown = true;
+  }
+
+  const problem = () => engineError ?? (gapShown ? gap : undefined);
+
+  /** The paragraphs passed over, to be asked for again (another engine, or a new pack). */
+  function takePassed(): Unit[] {
+    const units = [...passed];
+    for (const unit of units) settled.delete(unit);
+    passed.clear();
+    gap = undefined;
+    gapShown = false;
+    return units;
   }
 
   function pause(error: AppError, units: Unit[]) {
@@ -867,6 +938,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
     sent.delete(unit);
     waiting.delete(unit);
     settled.delete(unit);
+    passed.delete(unit);
     failed.delete(unit);
     queued.delete(unit);
     writing.delete(unit);
@@ -934,6 +1006,9 @@ export function createPageSession(deps: SessionDeps): PageSession {
     sent.clear();
     waiting.clear();
     settled.clear();
+    passed.clear();
+    gap = undefined;
+    gapShown = false;
     failed.clear();
     queued.clear();
     writing.clear();
@@ -960,13 +1035,13 @@ export function createPageSession(deps: SessionDeps): PageSession {
     if (
       options.engine !== undefined &&
       phase !== 'idle' &&
-      (options.engine !== engine || engineError !== undefined)
+      (options.engine !== engine || problem() !== undefined)
     ) {
       // "这次先用 Google": switch the running session's engine and resend what is left.
-      // The same engine while paused (engineError) still clears the pause.
+      // The same engine while it has a problem still clears that.
       engine = options.engine;
       engineError = undefined;
-      retry([...failed]);
+      retry([...failed, ...takePassed()]);
       scheduleFlush(true);
       notify();
       if (!grow) return state();
@@ -1312,6 +1387,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
       for (const unit of units) {
         if (unit.skipped) continue;
         for (const set of [pending, sent, waiting, queued, failed]) set.delete(unit);
+        if (passed.delete(unit)) settled.delete(unit);
         release(unit);
         renderer?.drop(unit);
       }
@@ -1404,7 +1480,8 @@ export function createPageSession(deps: SessionDeps): PageSession {
         engineError = undefined;
         scheduleFlush(true);
       }
-      retry([...failed]);
+      // Paragraphs quietly left alone on a page that reads fine stay so.
+      retry([...failed, ...(gapShown ? takePassed() : [])]);
       notify();
       return state();
     },

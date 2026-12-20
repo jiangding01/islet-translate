@@ -1,12 +1,18 @@
 import { type GeneratedI18nStructure, i18n } from '#i18n';
 import type { AppError } from '@/lib/errors';
+import { isLanguageCode } from '@/lib/languages';
+import { localizedLanguageName } from '@/lib/ui-locale';
 
 // Stable error codes → UI copy keys (src/locales, `errors.*`). Extension pages (settings,
 // popup) and the background import it; content scripts must not (scripts/check-build.mjs):
 // they show the `userMessage` the background attaches (src/content/error-text.ts). The copy
 // is looked up per call, never at module top level (docs/plans/i18n.md 4.2).
 
-type ErrorKey = Extract<keyof GeneratedI18nStructure, `errors.${string}`>;
+/** The one entry with a language's name in it is looked up on its own (copyFor). */
+type ErrorKey = Exclude<
+  Extract<keyof GeneratedI18nStructure, `errors.${string}`>,
+  'errors.provider.localNotReady'
+>;
 
 const MESSAGES: Record<string, ErrorKey> = {
   'config/newer-version': 'errors.config.newerVersion',
@@ -37,6 +43,10 @@ const MESSAGES: Record<string, ErrorKey> = {
   'config/polish-needs-ai': 'errors.config.polishNeedsAi',
   'provider/unauthorized': 'errors.provider.unauthorized',
   'provider/local-origin-rejected': 'errors.provider.localOriginRejected',
+  // With the language's name when the error carries one (copyFor).
+  'provider/local-not-ready': 'errors.provider.localNotReadyPair',
+  'provider/local-unsupported-source': 'errors.provider.localUnsupportedSource',
+  'provider/local-unavailable': 'errors.provider.localUnavailable',
   'provider/not-found': 'errors.provider.notFound',
   'provider/quota-exceeded': 'errors.provider.quotaExceeded',
   'provider/server-error': 'errors.provider.serverError',
@@ -52,13 +62,16 @@ const MESSAGES: Record<string, ErrorKey> = {
   'validation/unsupported-page': 'errors.validation.unsupportedPage',
 };
 
-function copyFor(code: string): string | undefined {
+function copyFor({ code, language }: AppError): string | undefined {
+  if (code === 'provider/local-not-ready' && isLanguageCode(language)) {
+    return i18n.t('errors.provider.localNotReady', [localizedLanguageName(language)]);
+  }
   const key = MESSAGES[code];
   return key === undefined ? undefined : i18n.t(key);
 }
 
 export function describeError(error: AppError, fallback = i18n.t('errors.generic')): string {
-  return copyFor(error.code) ?? fallback;
+  return copyFor(error) ?? fallback;
 }
 
 /**
@@ -66,6 +79,6 @@ export function describeError(error: AppError, fallback = i18n.t('errors.generic
  * returned untouched (the content side picks its own fallback). Background only.
  */
 export function withUserMessage(error: AppError): AppError {
-  const userMessage = copyFor(error.code);
+  const userMessage = copyFor(error);
   return userMessage === undefined ? error : { ...error, userMessage };
 }

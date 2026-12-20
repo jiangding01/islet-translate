@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createDefaultConfig } from '@/lib/config/defaults';
 import type { ConfigV1 } from '@/lib/config/types';
+import type { LanguageCode } from '@/lib/languages';
+import type { LocalPacks } from '@/lib/local-translator';
 import { createGetMessage, loadLocales } from '../../scripts/i18n-messages.mjs';
 import {
   builtinName,
   customShort,
   engineEntries,
+  engineListed,
   engineReadiness,
   hostName,
   hostOf,
@@ -27,6 +30,7 @@ describe('engineEntries', () => {
   it('lists built-ins first, then custom providers in stored order, naming unnamed ones by host', () => {
     expect(engineEntries(config()).map((entry) => [entry.id, entry.name])).toEqual([
       ['google', 'Google 翻译'],
+      ['chrome-local', 'Chrome 本地翻译'],
       ['openai', 'OpenAI'],
       ['deepseek', 'DeepSeek'],
       ['gemini', 'Gemini'],
@@ -56,6 +60,58 @@ describe('engineReadiness', () => {
       status: '免费',
       mono: false,
       attention: false,
+    });
+  });
+
+  describe('the on-device engine', () => {
+    const packs = (states: LocalPacks['packs'], supported = true): LocalPacks => ({
+      supported,
+      target: 'zh-CN',
+      packs: states,
+    });
+    const read = (value: LocalPacks | undefined, pageLanguage?: LanguageCode) =>
+      engineReadiness({ ...base, engine: 'chrome-local', packs: value, pageLanguage });
+
+    it('is ready with any pack when the page language is unknown', () => {
+      expect(read(packs({ en: 'downloadable', ja: 'available' }))).toEqual({
+        status: '已就绪',
+        mono: false,
+        attention: false,
+      });
+      expect(read(packs({ en: 'downloadable' }))).toMatchObject({
+        status: '需要语言包',
+        reason: 'needs-pack',
+        problem: '还没有准备语言包',
+      });
+    });
+
+    it("goes by the page language's own pack when that can be had", () => {
+      const value = packs({ en: 'available', ja: 'downloading', 'zh-TW': 'unavailable' });
+      expect(read(value, 'en').reason).toBeUndefined();
+      expect(read(value, 'ja')).toMatchObject({
+        reason: 'needs-pack',
+        problem: '需要先准备日语的语言包',
+      });
+      expect(read(value, 'zh-TW').reason).toBeUndefined();
+    });
+
+    it('is not a problem while unknown, and is one in a browser without it', () => {
+      expect(read(undefined)).toMatchObject({ reason: 'checking-packs', attention: false });
+      expect(read(undefined).problem).toBeUndefined();
+      expect(read(packs({}, false))).toMatchObject({
+        status: '不可用',
+        attention: true,
+        reason: 'unsupported',
+        problem: '此浏览器不支持，请换一个引擎',
+      });
+    });
+
+    it('stays out of the lists until it is ready, unless it is the default', () => {
+      const missing = { reason: 'needs-pack' as const };
+      expect(engineListed('chrome-local', missing, 'google')).toBe(false);
+      expect(engineListed('chrome-local', missing, 'chrome-local')).toBe(true);
+      expect(engineListed('chrome-local', {}, 'google')).toBe(true);
+      expect(engineListed('openai', { reason: 'needs-key' }, 'google')).toBe(true);
     });
   });
 

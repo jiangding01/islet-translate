@@ -422,6 +422,77 @@
   line-height: 21px;
 }
 
+/* ---------------------------------------------------------------- language packs */
+
+.packs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.packsTitle {
+  margin: 0;
+  color: var(--et-color-muted);
+  font-size: var(--et-fs-page-sm);
+  font-weight: var(--et-fw-regular);
+  line-height: 20px;
+}
+.packList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--et-color-border);
+  border-radius: var(--et-radius-lg);
+  background: var(--et-color-field);
+  overflow: hidden;
+}
+.pack {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 10px 8px 14px;
+}
+.pack + .pack {
+  border-top: 1px solid var(--et-color-border);
+}
+.packText {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.packName {
+  font-size: var(--et-fs-page-sm);
+  font-weight: var(--et-fw-medium);
+  line-height: 20px;
+}
+.packSub {
+  color: var(--et-color-muted);
+  font-size: var(--et-fs-page-xs);
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.packFailed {
+  color: var(--et-color-warn);
+}
+.packReady {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  color: var(--et-color-muted);
+  font-size: var(--et-fs-caption);
+  white-space: nowrap;
+}
+.packFill {
+  display: block;
+  height: 100%;
+  border-radius: var(--et-radius-full);
+  background: var(--et-color-accent);
+  transition: width 250ms linear;
+}
+
 /* ---------------------------------------------------------------- fields */
 
 .field {

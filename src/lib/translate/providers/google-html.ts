@@ -1,3 +1,6 @@
+// Also used by Chrome's on-device engine (chrome-local.ts), which keeps these elements far
+// better than the segment tags themselves (docs/reviews/2026-12-20-m3e-local-engine-spike.md).
+//
 // Google's plain-text endpoint sometimes drops the inline tags of a page segment
 // when the sentence is reordered (claude.dev, 2026-11-17: "written and <t0>reviewed
 // by Claude</t0>" came back with no tags at all). Its HTML mode puts them on the
@@ -64,6 +67,16 @@ function sourceKinds(source: string): Map<string, Kind> | undefined {
 /** Whether the source carries segment tags at all. */
 export function hasTags(source: string): boolean {
   return /<\/?(?:tt|uu|t|u|w|z|g)\d{1,3}\/?>/.test(source);
+}
+
+/** The source without its segment tags: what is left when they cannot be sent at all. */
+export function stripTags(source: string): string {
+  return source.replace(SOURCE_TAG, '');
+}
+
+/** Term marks of the service (M4-C); an item that failed comes back with them removed. */
+export function stripTermMarks(source: string): string {
+  return source.replace(/<\/?g\d{1,3}>/g, '');
 }
 
 /**

@@ -59,6 +59,11 @@ export default defineContentScript({
           getURL: (file) => browser.runtime.getURL(file as '/page-runtime.js'),
           importModule: (url) => import(/* @vite-ignore */ url),
         });
+    const openSettings = () => {
+      send('options.open', { page: 'services' }).catch(() => {
+        // Background unreachable: nothing more to do from the page.
+      });
+    };
     const bootstrap = createBootstrap({
       onMessage,
       pageInfo: () => ({
@@ -91,6 +96,7 @@ export default defineContentScript({
           watchConfig: watchData,
           listEngines,
           detectLanguage: (text) => browser.i18n.detectLanguage(text),
+          openSettings,
         },
         read: () => readSelection(document),
         hasFocus: () => document.hasFocus(),
@@ -110,11 +116,7 @@ export default defineContentScript({
         runtime: {
           getConfig,
           watchConfig: watchData,
-          openSettings: () => {
-            send('options.open', { page: 'services' }).catch(() => {
-              // Background unreachable: nothing more to do from the page.
-            });
-          },
+          openSettings,
         },
       },
     });

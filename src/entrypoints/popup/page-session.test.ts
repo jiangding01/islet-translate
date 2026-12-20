@@ -47,6 +47,22 @@ describe('pausedReason', () => {
     expect(pausedReason(appError('config', 'config/model-required', 'x'))).toBe('设置不完整');
   });
 
+  it("says what the on-device engine lacks, by the language's name", async () => {
+    const missing = appError('provider', 'provider/local-not-ready', 'x');
+    expect(pausedReason({ ...missing, language: 'ja' })).toBe('需要先准备日语的语言包');
+    expect(pausedReason(missing)).toBe('还没有准备语言包');
+    expect(pausedReason(appError('provider', 'provider/local-unsupported-source', 'x'))).toBe(
+      '暂不支持这种语言',
+    );
+    expect(pausedReason(appError('provider', 'provider/local-unavailable', 'x'))).toBe(
+      '此浏览器不支持',
+    );
+    await useEnglish();
+    expect(pausedReason({ ...missing, language: 'zh-TW' })).toBe(
+      'Set up the Traditional Chinese language pack first',
+    );
+  });
+
   it('follows the UI language', async () => {
     await useEnglish();
     expect(pausedReason(appError('provider', 'provider/unauthorized', 'x'))).toBe(

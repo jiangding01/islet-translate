@@ -1,5 +1,6 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Result } from '@/lib/errors';
+import type { LanguageCode } from '@/lib/languages';
 import { call } from '@/lib/messaging/handle';
 import {
   type CacheStatsInfo,
@@ -16,6 +17,7 @@ export const admin = {
   setSecret: (provider: SecretProviderId, key: string | null) =>
     call(() => sendMessage('secrets.set', { provider, key })),
   secretStatus: () => call(() => sendMessage('secrets.status', undefined)),
+  localPacks: (target: LanguageCode) => call(() => sendMessage('local.packs', { target })),
   test: (draft: ProviderTestDraft): Promise<Result<ProviderTestResult>> =>
     call(() => sendMessage('provider.test', draft)),
   cacheStats: (): Promise<Result<CacheStatsInfo>> =>

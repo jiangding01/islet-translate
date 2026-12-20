@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { i18n } from '#i18n';
 import type { Engine, PageMode } from '@/lib/config/types';
+import { notReadyText } from '@/lib/engine-view';
 import { type AppError, appError, fail, type Result } from '@/lib/errors';
+import { isLanguageCode, type LanguageCode } from '@/lib/languages';
+import type { LocalPacks } from '@/lib/local-translator';
 import { call } from '@/lib/messaging/handle';
 import { type PageState, sendMessage } from '@/lib/messaging/protocol';
 import { readSiteMemory, SITE_MEMORY_KEY, siteEntry } from '@/lib/site-memory';
-import { uiLocale } from '@/lib/ui-locale';
+import { localizedLanguageName, uiLocale } from '@/lib/ui-locale';
 
 // The panel's view of the page-translation session in the active tab, plus the
 // two things around it: the shortcut and "always translate this site".
@@ -22,6 +25,14 @@ export function pausedReason(error: AppError): string {
       return i18n.t('popup.pausedReason.quotaExceeded');
     case 'provider/local-origin-rejected':
       return i18n.t('popup.pausedReason.localRejected');
+    case 'provider/local-not-ready':
+      return isLanguageCode(error.language)
+        ? i18n.t('engine.notReady.needsPackFor', [localizedLanguageName(error.language)])
+        : notReadyText('needs-pack');
+    case 'provider/local-unsupported-source':
+      return i18n.t('popup.pausedReason.localUnsupportedSource');
+    case 'provider/local-unavailable':
+      return i18n.t('popup.pausedReason.localUnavailable');
     case 'config/permission-missing':
       return i18n.t('popup.pausedReason.permissionMissing');
     default:
@@ -93,6 +104,22 @@ export function usePageSession(tabId: number | undefined): PageSessionControls {
     setMode: (mode) => run((to) => sendMessage('page.setMode', mode, to)),
     retryFailed: () => run((to) => sendMessage('page.retryFailed', undefined, to)),
   };
+}
+
+/** The on-device engine's packs for the target language; undefined until the background answers. */
+export function useLocalPacks(target: LanguageCode | undefined): LocalPacks | undefined {
+  const [packs, setPacks] = useState<LocalPacks>();
+  useEffect(() => {
+    if (target === undefined) return;
+    let live = true;
+    void call(() => sendMessage('local.packs', { target })).then((result) => {
+      if (live && result.ok) setPacks(result.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [target]);
+  return packs?.target === target ? packs : undefined;
 }
 
 /** The shortcut Chrome actually assigned: '' when none, undefined while loading. */

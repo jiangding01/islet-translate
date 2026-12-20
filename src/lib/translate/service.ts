@@ -117,10 +117,10 @@ export function portBusyError(): AppError {
 
 /**
  * Cooldown scope: one per engine family and endpoint origin (custom providers on
- * the same server share it); Google has a fixed endpoint.
+ * the same server share it); Google and Chrome's own engine have no endpoint of their own.
  */
 export function cooldownKeyFor(engine: Engine, baseURL: string): string {
-  if (engine === 'google') return 'google';
+  if (baseURL === '') return engine;
   let origin = baseURL;
   try {
     origin = new URL(baseURL).origin;
@@ -210,6 +210,22 @@ export function stripPolishLabel(source: string, text: string): string {
   const rest = text.replace(POLISH_LABEL, '');
   if (rest === '') throw emptyTranslationError();
   return rest;
+}
+
+/**
+ * `provider/local-not-ready` names the source language, but the settings page lists the packs
+ * by the configured target language, and one pack covers both directions: a text box translated
+ * from that language needs the pack of its own target. Between two other languages no single
+ * row stands for the pair, so none is named.
+ */
+export function nameMissingPack(
+  error: AppError,
+  config: Pick<ConfigV1, 'language'>,
+  target: LanguageCode,
+): AppError {
+  const home = config.language.target;
+  if (error.code !== 'provider/local-not-ready' || target === home) return error;
+  return { ...error, language: error.language === home ? target : undefined };
 }
 
 function throwIfAborted(signal: AbortSignal) {
@@ -538,7 +554,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
                 emit({ id: item.id, revoked: text });
               }
             } else {
-              emit({ id: item.id, error: outcome.error });
+              emit({ id: item.id, error: nameMissingPack(outcome.error, config, target) });
             }
           }),
         );

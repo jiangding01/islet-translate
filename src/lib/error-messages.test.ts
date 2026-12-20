@@ -14,6 +14,14 @@ describe('withUserMessage', () => {
     expect(withUserMessage(error).userMessage).toContain('密钥无效');
   });
 
+  it('names the missing language pack in the UI language, when there is one to name', () => {
+    const missing = appError('provider', 'provider/local-not-ready', 'x');
+    const copy = (language?: string) => withUserMessage({ ...missing, language }).userMessage;
+    expect(copy('ja')).toBe('需要先准备日语的语言包。');
+    expect(copy('zh-TW')).toBe('需要先准备繁体中文的语言包。');
+    expect(copy()).toBe('还没有准备这两种语言的语言包。');
+  });
+
   it('leaves an unknown code without userMessage (no generic fallback)', () => {
     const error = appError('internal', 'internal/whatever', 'x');
     const decorated = withUserMessage(error);
