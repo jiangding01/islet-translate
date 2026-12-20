@@ -565,22 +565,23 @@ describe('region picker (PR4)', () => {
 
   it('a click on another block, with no move before it, confirms the block clicked', async () => {
     await h.openPage('e2e-article.html');
-    // The pointer rests on #word before the pick: no move reaches the picker, so its box
-    // starts from the keyboard's point (the viewport's centre), somewhere else.
-    const word = await rectOf('#word');
-    const at = { x: Math.round(word.x + 40), y: Math.round(word.y + word.h / 2) };
+    // The pointer rests on #intro before the pick: no move reaches the picker, so its box
+    // starts from the keyboard's point (the viewport's centre), somewhere else. #intro is at
+    // the top of the page: only a window about 160px high would put the centre on it.
+    const intro = await rectOf('#intro');
+    const at = { x: Math.round(intro.x + 40), y: Math.round(intro.y + intro.h / 2) };
     await h.input('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
     await startPicking();
     await new Promise((done) => setTimeout(done, 300));
     const box = await boxRect();
-    expect(!!box && Math.abs(box.y - (word.y - 4)) <= 1.5).toBe(false);
+    expect(!!box && Math.abs(box.y - (intro.y - 4)) <= 1.5).toBe(false);
     // Pressed and released where it rests: a click, with no move in between.
     for (const type of ['mousePressed', 'mouseReleased']) {
       await h.input('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
     }
     await waitFor(async () => !(await isPicking()), { message: 'the click to confirm' });
     await waitFor(
-      () => h.evaluate<boolean>(`!!document.querySelector('#word > et-tr:not([data-et-state])')`),
+      () => h.evaluate<boolean>(`!!document.querySelector('#intro > et-tr:not([data-et-state])')`),
       { message: 'the clicked paragraph to be translated' },
     );
     expect(await h.evaluate<number>(`document.querySelectorAll('et-tr').length`)).toBe(1);
