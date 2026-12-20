@@ -72,6 +72,7 @@
       - ~~**另一项 M3 后的改进**：AI 引擎的整页翻译改为逐段出现。模型还在生成一批时，后台边收边解析，某一段完整了就立即渲染；首屏第一批切小。用户已同意排在 M3a、音标之后。~~ 已完成（#83，方案与实施记录见 `docs/plans/llm-batch-incremental.md`）：OpenAI 兼容服务与 Gemini 的整页翻译边收边解析，按「顺序前缀」规则把写完的段立即发给页面；只有整批校验通过的请求才在结束时合并写一次缓存，截断、中断、超时、取消、编号异常或输出受污染时这一批一条不写。「首屏第一批切小」（首屏自适应小批）没有做，仍是观察项，等真机测完首段出现时间再议。残余风险见第 4 节。
       - **引擎供应商图标**（2026-11-17 用户确认效果图和方案）：已实现，见 `docs/plans/provider-icons.md`。设置页「添加服务」对话框里的预设单选项还没有图标，需要时再补。
           - Dependabot：TypeScript 7 已设为忽略（`@dependabot ignore this major version`）。以后单独升级时，需要修改 `src/entrypoints/options/providers.ts:37` 的 Uint8Array 类型。
+  - **单行标题也能翻译**（用户 2026-12-20 手验时提出并同意记录）：目前凡是被网站锁成单行、超出显示省略号的文字，整页翻译一律跳过（`src/content/dom-rules.ts` 的 `isSingleLineLocked`，M3b PR2），文章列表、目录里的标题因此没有译文，例如 `https://claude.dev/blog/rethinking-claude-code-best-practices/` 的目录与 Related posts。方向：对版面容得下的标题允许换行显示译文；导航、标签、按钮仍跳过。影响所有网站的版面，需单独出方案与原型；先后顺序未定。眼下可用「按住翻译」查看这类标题。
   - M3 的输入翻译要兼容 Lexical、ProseMirror、Draft.js、Slate、Quill 等富文本编辑器；M5 的字幕以当前时间 ±10 秒为滚动窗口预取。
 
 来自 M1 架构审查，留到对应批次再做（现在做属于过度设计）：
