@@ -68,6 +68,8 @@
 | `docs/design/00–15`、`reference/*.json` | 旧方案，降级为功能参考；架构、协议、配置写法冲突时不采用 | 实现某功能时查行为细节 |
 | `docs/reviews/*.md` | 评审与核实记录（Codex、FluentRead 调研、UX 分诊等） | 需要取舍理由时读 |
 | `docs/reviews/2026-11-24-gemini-review-verification.md` | Gemini 架构审查的核实、裁决、执行清单与用户决定（小批、Preact、Shadow DOM 门槛） | 排 v0.5.0 后的工作、动 LLM 批量或扫描渲染前读 |
+| `docs/reviews/2026-12-20-full-code-review.md` | 全量代码审查（2026-12-20）：51 条问题按 A–E 五个修复批次加 F 结构性优化排好，**均未修**，修复由用户另行安排 | 排修复批次、动到表中所列文件前读；修掉一条就在「状态」列写 PR 号 |
+| `docs/reviews/2026-12-20-greenfield-design-and-roadmap.md` | 从头设计的取舍与迭代路线，**参考意见、未拍板**；第 5 节列出建议并入现行路线的项 | 排 M5 及之后的路线、评估重构时读 |
 | `docs/history.md` / `docs/known-issues.md` | 历史归档（进度日志、各批次记录）/ 仍有效的已知限制与后续项 | 查历史、查遗留 |
 | `docs/dom-contract.md` | 对外 DOM 约定 | 改渲染结构前读 |
 | `README.md` / `README.zh-CN.md` | 英文（默认）/ 中文 README | 功能或结构变化后两份同步；截图用 `scripts/screenshots/shoot.mjs` 重拍 |
