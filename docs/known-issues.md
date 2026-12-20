@@ -32,7 +32,7 @@
       - **后续项（#58 记录）**：
         1. 冷却计时用 `Date.now`（`mutations.ts`），系统时钟回拨时整页重扫会等到时钟追回，可改 `performance.now`。
         2. `onDirty` 里 `void rescan` 没有串行保护，大页面整页重扫超过 1s 时可能叠跑（PR-E 让 1s 档更常见）。
-        3. page-runtime 预算已按 M3b 方案提到 27 KB（PR3 起，`scripts/check-size.mjs`），PR4 后实测 25.65 KB，PR5、PR6 后实测 26.00 KB，余约 1.0 KB，需盯紧。
+        3. 各包体积上限与余量见 `scripts/check-size.mjs`（`npm run check:size` 输出）。
 
 ## 3. 渲染与分段的既有取舍
 
@@ -94,7 +94,7 @@
 2. 中英等常用语言对的模型能否在用户的网络环境下顺利下载（下载可能依赖 Google 服务器），下载进度与失败如何感知。
 3. `create()` 的用户手势限制实际有多严：offscreen 中能否创建，还是必须由设置页点击触发（FluentRead 的做法是设置页「准备」按钮）。
 
-延后期间的约束：M4 的 `TranslateOptions` 要允许引擎声明「不支持某选项」（本地引擎不接收提示词，术语只能靠占位符保护），避免以后接入本地引擎时返工；background 预算到时需单独报批（现余约 0.5 KB）。
+延后期间的约束：M4 的 `TranslateOptions` 要允许引擎声明「不支持某选项」（本地引擎不接收提示词，术语只能靠占位符保护），避免以后接入本地引擎时返工；background 已于 2026-12-20 放宽到 76 KB，上限以内不必单独报批。
 
 ## 7. 术语库（M4-C）
 

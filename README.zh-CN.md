@@ -161,7 +161,7 @@ npm run dev
 | `npm run test:watch` | Vitest 监听模式 |
 | `npm run test:e2e` | 在真实的 Chrome for Testing 中跑冒烟 e2e。需要先 `npm run build`；浏览器按 `CHROME` 环境变量、再按 Playwright 缓存里最新的版本查找（见 `scripts/lib/find-chrome.mjs`）。不属于 `npm run check` |
 | `npm run check:build` | 校验 manifest 及其引用的入口资源，以及 `_locales` 与 manifest 中的 `__MSG_*__` 文案 |
-| `npm run check:size` | 按入口检查 gzip 体积预算（见下表） |
+| `npm run check:size` | 按入口检查 gzip 体积预算（见下文） |
 | `npm run check:contrast` | 校验颜色 token 的对比度：文字 ≥ 4.5:1，控件与焦点环 ≥ 3:1，亮暗各一套 |
 | `npm run check:i18n` | 各语言文件的键与占位符一致；源码不允许出现中文硬编码，界面文案只写在 `src/locales/*.yml`，豁免用 `i18n-ignore` 注释。基线已清零 |
 | `npm run build:icons` | 重新生成 `public/icon` 与 `docs/assets/icon` 中的扩展图标 |
@@ -169,17 +169,7 @@ npm run dev
 
 ### 体积预算
 
-`npm run check:size` 按入口检查 gzip 体积。音标词表另有预算：每片 40 KB，每种口音合计 2 MB。
-
-| 入口 | 上限 |
-| --- | --- |
-| content | 7.75 KB |
-| page-runtime | 28 KB |
-| selection-runtime | 19 KB |
-| palette-runtime | 18 KB |
-| background | 60 KB |
-| popup | 90 KB |
-| options | 150 KB |
+`npm run check:size` 列出每个入口的 gzip 体积、上限和余量，超出上限即失败。上限与上调规则以 [`scripts/check-size.mjs`](scripts/check-size.mjs) 为准：注入每个网页的内容脚本从严，按需加载的模块和后台留有余量。
 
 ### 持续集成
 
@@ -274,7 +264,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 ├── src/
 │   ├── entrypoints/
 │   │   ├── background.ts        # 后台 Service Worker：配置唯一写入点、翻译服务、消息 handler
-│   │   ├── content.ts           # 内容脚本（首屏引导，约 7KB）
+│   │   ├── content.ts           # 内容脚本（首屏引导，体积从严）
 │   │   ├── page-runtime.ts      # 按需模块：装配整页翻译会话
 │   │   ├── selection-runtime.ts # 按需模块：首次划词时加载，装配划词卡片
 │   │   ├── palette-runtime.ts   # 按需模块：按指令台快捷键或灵岛 ⌘ 时加载，装配指令台
