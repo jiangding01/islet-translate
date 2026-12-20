@@ -1,6 +1,6 @@
 # M3e：Chrome 本地翻译（最小版本）
 
-> 状态：用户 2026-12-20 批准（同日经独立审查修订，采纳情况见文末）。PR0（#112）、原型、PR1（#PR）完成，下一步 PR2。实测依据 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`。
+> 状态：用户 2026-12-20 批准（同日经独立审查修订，采纳情况见文末）。PR0（#112）、原型、PR1（#114）完成，下一步 PR2。实测依据 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`。
 > 既有决定仍有效：可选引擎、不做默认、Google 失败时**不自动**降级，只给一键切换（HANDOFF 第 3 节）。
 
 ## 问题与目标
@@ -116,7 +116,7 @@ background 预计 +1.5–2.5 KB（余 9.78 KB），options 约 +2 KB，selection
 - 验证漏填会报错：临时往 `BUILTIN_ENGINES` 加一个假引擎，`engine-fields`、`registry`、`engine-view`、`provider-icons`、`engine-options`、`EngineItem` 都编译失败。仍会静默走默认分支的地方列在 HANDOFF 第 5 节，PR1 时逐个核对。
 - 独立审查（新旧实现约 5.4 万组差分）：运行时等价，内容脚本等五个网页内产物逐字节相同。按其建议补了 `fieldChange` 的穷举，以及适配器归属、固定端点优先两条断言。唯一语义变化：`checkEngineEndpoint` 对 DeepSeek、Gemini 固定用官方端点，忽略传入地址；两处调用本来就只传官方端点。
 
-## PR1 实施记录（2026-12-20，`feat/m3e-local-engine`，#PR）
+## PR1 实施记录（2026-12-20，`feat/m3e-local-engine`，#114）
 - 位置：适配器 `src/lib/translate/providers/chrome-local.ts`；接口、语言对、就绪判断 `src/lib/local-translator.ts`；设置页 `src/entrypoints/options/local-packs.ts`（状态）与 `LocalPackList.tsx`（界面）；整页会话的「跳过个别语言」在 `src/content/session.ts` 的 `passOver` / `judgeGap`。
 - 与方案不同或方案没写的：
   - 译不了的段落不再「原样返回」，而是逐段带回原因（`ProviderEvent` 的 `refused`）。原样返回会让页面以为它没问题：换引擎后不会补译，整页都缺包时也没有提示。
