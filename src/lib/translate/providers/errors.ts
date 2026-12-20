@@ -1,4 +1,5 @@
 import { type AppError, appError, isAppError } from '@/lib/errors';
+import type { LanguageCode } from '@/lib/languages';
 
 // Error messages never include request or response bodies: they may carry
 // source text or echoed credentials.
@@ -42,6 +43,34 @@ export function outputTruncatedError(): AppError {
 /** The provider's safety filter blocked the prompt or the output. Not retryable as is. */
 export function contentBlockedError(): AppError {
   return appError('provider', 'provider/content-blocked', 'Content was blocked by the provider');
+}
+
+/** Chrome's own translation is not there: an older Chrome, or a policy turned it off. */
+export function localUnavailableError(): AppError {
+  return appError('provider', 'provider/local-unavailable', 'Translator API is not available');
+}
+
+/** The language pack has to be downloaded first, which only a click on the settings page does. */
+export function localNotReadyError(language: LanguageCode): AppError {
+  return {
+    ...appError('provider', 'provider/local-not-ready', 'Language pack is not downloaded'),
+    language,
+  };
+}
+
+export function localUnsupportedSourceError(): AppError {
+  return appError(
+    'provider',
+    'provider/local-unsupported-source',
+    'The source language is not supported on-device',
+  );
+}
+
+/** Chrome's engine failed on its own: a fresh instance may do better. */
+export function localFailedError(): AppError {
+  return appError('provider', 'provider/server-error', 'On-device translation failed', {
+    retryable: true,
+  });
 }
 
 export function emptyTranslationError(): AppError {

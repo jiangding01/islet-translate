@@ -33,6 +33,8 @@ export interface AppError {
    * (never built from source text or secrets). Content scripts show it as text.
    */
   userMessage?: string;
+  /** `provider/local-not-ready` only: whose language pack is missing (a LanguageCode). */
+  language?: string;
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: AppError };

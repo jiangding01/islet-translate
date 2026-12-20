@@ -1944,3 +1944,103 @@ describe('scheduler: revoking items delivered early', () => {
     expect(await outcome).toEqual({ ok: true, text: 'T:x' });
   });
 });
+
+describe('an engine that never uses fetch (on-device)', () => {
+  /** Marks what it answers as a guess; `hang` never settles until the batch is aborted. */
+  const onDevice = (hang = false): ProviderAdapter => ({
+    kind: 'mt',
+    limits: { maxItems: 1, maxChars: 1000 },
+    async *translate(batch, ctx) {
+      if (hang) {
+        await new Promise((_, reject) => {
+          ctx.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      }
+      yield { type: 'item', index: 0, text: `T:${batch[0]}`, uncached: true };
+    },
+  });
+
+  it('shows a guessed translation without storing it', async () => {
+    const { submit, persisted } = setup();
+    const { results } = submit(['a'], { adapter: onDevice(), engine: 'chrome-local' });
+    await vi.waitFor(() => expect(results[0]).toMatchObject({ ok: true, text: 'T:a' }));
+    expect(persisted).toEqual([]);
+  });
+
+  it('does not store one for a streaming caller either', async () => {
+    const scheduler = createScheduler({ random: () => 0 });
+    const persist = vi.fn();
+    const [outcome] = scheduler.submit({
+      caller: 'A',
+      signal: new AbortController().signal,
+      engine: 'chrome-local',
+      adapter: onDevice(),
+      context: CONTEXT,
+      segments: [{ key: 'k', text: 'a' }],
+      persist,
+      onReset: () => {},
+      onDelta: () => {},
+    });
+    expect(await outcome).toMatchObject({ ok: true, text: 'T:a' });
+    expect(persist.mock.calls.flat(2)).toEqual([]);
+  });
+
+  it('fails a refused segment alone, at once and without a retry', async () => {
+    const { submit, persisted } = setup();
+    const error = appError('provider', 'provider/local-not-ready', 'no pack');
+    const translate = vi.fn(async function* (batch: string[]) {
+      for (const [index, text] of batch.entries()) {
+        if (text === 'b') yield { type: 'refused' as const, index, error };
+        else yield { type: 'item' as const, index, text: `T:${text}` };
+      }
+    });
+    const adapter: ProviderAdapter = {
+      kind: 'mt',
+      limits: { maxItems: 10, maxChars: 1000 },
+      translate,
+    };
+    const { results } = submit(['a', 'b', 'c'], { adapter, engine: 'chrome-local' });
+    await vi.waitFor(() => expect(results.filter(Boolean)).toHaveLength(3));
+    expect(results.map((result) => result?.ok)).toEqual([true, false, true]);
+    expect(results[1]).toMatchObject({ error: { code: 'provider/local-not-ready' } });
+    expect(translate).toHaveBeenCalledTimes(1);
+    expect(persisted.flat(2)).toHaveLength(2);
+  });
+
+  it('refuses only that segment when a stream joins its queued batch', async () => {
+    const { submit, scheduler } = setup();
+    const error = appError('provider', 'provider/local-not-ready', 'no pack');
+    const adapter: ProviderAdapter = {
+      kind: 'mt',
+      limits: { maxItems: 10, maxChars: 1000 },
+      translate: async function* (batch) {
+        for (const [index, text] of batch.entries()) {
+          if (text === 'b') yield { type: 'refused', index, error };
+          else yield { type: 'item', index, text: `T:${text}` };
+        }
+      },
+    };
+    // The first batch takes the start slot, so the second is still queued when the card asks.
+    submit(['first'], { adapter });
+    const page = submit(['a', 'b', 'c'], { adapter });
+    const card = submitStream(scheduler, ['a'], { adapter, caller: 'S' });
+    await vi.waitFor(() => expect(page.results.filter(Boolean)).toHaveLength(3));
+    expect(page.results.map((result) => result?.ok)).toEqual([true, false, true]);
+    expect(card.results).toEqual([ok('T:a')]);
+  });
+
+  it('gives its slots back at the deadline, so Google is not blocked by it', async () => {
+    const { submit, net } = setup();
+    const stuck = ['1', '2', '3', '4', '5', '6'];
+    const { results } = submit(stuck, {
+      adapter: onDevice(true),
+      engine: 'chrome-local',
+      deadlineMs: 20,
+    });
+    const google = submit(['g']);
+    await vi.waitFor(() => expect(net.calls).toHaveLength(1));
+    net.calls[0]?.echo();
+    await vi.waitFor(() => expect(google.results[0]).toMatchObject({ ok: true, text: 'T:g' }));
+    expect(results.every((result) => result && !result.ok)).toBe(true);
+  });
+});

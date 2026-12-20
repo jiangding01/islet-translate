@@ -33,9 +33,11 @@ import { requestHostPermission, useHostPermission } from '@/lib/host-permission'
 import type { SecretStatusInfo } from '@/lib/messaging/protocol';
 import { providerIconFor } from '@/lib/provider-icons';
 import { admin } from './hooks';
+import { LocalPackList } from './LocalPackList';
+import type { LocalPackView } from './local-packs';
 import { useNotice } from './notice';
 import styles from './options.module.css';
-import { KEY_LINKS, TEST_BLOCKED_TEXT } from './providers';
+import { KEY_LINKS, testBlockedText } from './providers';
 import { TestStrip } from './TestStrip';
 
 interface Props {
@@ -46,6 +48,8 @@ interface Props {
   /** Just added: highlight once and run a connection test. */
   fresh: boolean;
   secret: SecretStatusInfo | undefined;
+  /** `chrome-local` only: its language packs and the downloads this page started. */
+  local?: LocalPackView;
   onToggle(): void;
   onMakeDefault(): void;
   onSecretsChanged(): void;
@@ -81,7 +85,7 @@ export function splitAround(text: string): [string, string] {
 }
 
 export function EngineItem(props: Props) {
-  const { entry, config, isDefault, expanded, fresh, secret } = props;
+  const { entry, config, isDefault, expanded, fresh, secret, local } = props;
   const { patch } = useConfig();
   const notice = useNotice();
   const panelId = useId();
@@ -130,7 +134,7 @@ export function EngineItem(props: Props) {
 
   const pattern = hasBase ? permissionPattern(saved.baseURL) : undefined;
   const granted = useHostPermission(pattern);
-  const readiness = engineReadiness({ engine, ...saved, secret, granted });
+  const readiness = engineReadiness({ engine, ...saved, secret, granted, packs: local?.packs });
 
   async function apply(change: ConfigChange, text = i18n.t('options.notice.saved')) {
     const result = await patch([change]);
@@ -223,11 +227,9 @@ export function EngineItem(props: Props) {
     keyDraft: keyDraft.trim() !== '',
   });
   const extraValid = !hasExtra || isExtraBodyValid(draft.extraBody);
-  const blocked = testReadiness.reason
-    ? i18n.t(TEST_BLOCKED_TEXT[testReadiness.reason])
-    : extraValid
-      ? undefined
-      : i18n.t('errors.config.invalidExtraBody');
+  const blocked =
+    testBlockedText(testReadiness.reason) ??
+    (extraValid ? undefined : i18n.t('errors.config.invalidExtraBody'));
   // Key saves are not part of it: a key saved mid-test must not discard that result.
   const testedWith = JSON.stringify([
     draft.baseURL.trim(),
@@ -236,7 +238,10 @@ export function EngineItem(props: Props) {
     hasExtra ? draft.extraBody : undefined,
   ]);
 
-  const sub = rowSubtitle(engine, saved);
+  const onDevice = engine === 'chrome-local';
+  const sub =
+    onDevice && readiness.reason === 'unsupported' ? readiness.problem : rowSubtitle(engine, saved);
+  const status = local?.busy ? i18n.t('engine.status.preparing') : readiness.status;
   const [grantBefore, grantAfter] = splitAround(i18n.t('options.engine.grantNeeded', [SPLIT_MARK]));
   const link = builtin ? KEY_LINKS[engine] : undefined;
   const field = (name: TextField) => ({
@@ -292,7 +297,7 @@ export function EngineItem(props: Props) {
           </span>
           <span className={styles.rowStatus}>
             {readiness.attention && <span aria-hidden="true" className={styles.warnDot} />}
-            <span className={readiness.mono ? styles.mono : undefined}>{readiness.status}</span>
+            <span className={readiness.mono ? styles.mono : undefined}>{status}</span>
           </span>
           <svg
             aria-hidden="true"
@@ -316,6 +321,10 @@ export function EngineItem(props: Props) {
               <p className={styles.note}>
                 {i18n.t('options.engine.googleNote', [builtinName('google')])}
               </p>
+            )}
+
+            {local && readiness.reason !== 'unsupported' && (
+              <LocalPackList view={local} target={config.language.target} />
             )}
 
             {!builtin && (
@@ -519,7 +528,8 @@ export function EngineItem(props: Props) {
               </div>
             )}
 
-            {expanded && (
+            {/* The test's sentence is English: with only a Japanese pack it could not pass. */}
+            {expanded && !onDevice && (
               <TestStrip
                 autoRun={fresh}
                 blocked={blocked}
@@ -657,6 +667,8 @@ function rowSubtitle(engine: EngineEntry['id'], saved: Record<TextField, string>
   switch (engine) {
     case 'google':
       return i18n.t('options.engine.subFree');
+    case 'chrome-local':
+      return i18n.t('options.engine.subLocal');
     case 'openai': {
       const host = hostOf(saved.baseURL);
       const model = saved.model || i18n.t('options.engine.subNoModel');

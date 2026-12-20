@@ -1,7 +1,7 @@
 import { i18n } from '#i18n';
 import type { BuiltinEngine, CustomProviderId, CustomStyleId } from '@/lib/config/types';
 import { normalizeBaseURL } from '@/lib/endpoint';
-import { hostName, type NotReady } from '@/lib/engine-view';
+import { hostName, type LocalNotReady, type NotReady } from '@/lib/engine-view';
 
 // Settings-page-only data: kept out of the shared engine view so the toolbar
 // panel does not carry it. Copy is held as keys and looked up at use (docs/plans/i18n.md 4.2).
@@ -114,11 +114,17 @@ export function defaultProviderName(preset: Preset | undefined, baseURL: string)
   return hostName(baseURL);
 }
 
-/** Why the connection test is disabled. */
+/** Why the connection test is disabled; the on-device engine has no such test. */
 export const TEST_BLOCKED_TEXT = {
   'bad-url': 'options.test.blocked.badUrl',
   'checking-grant': 'options.test.blocked.checkingGrant',
   'needs-grant': 'options.test.blocked.needsGrant',
   'needs-key': 'options.test.blocked.needsKey',
   'needs-model': 'options.test.blocked.needsModel',
-} as const satisfies Record<NotReady, string>;
+} as const satisfies Record<Exclude<NotReady, LocalNotReady>, string>;
+
+export function testBlockedText(reason: NotReady | undefined): string | undefined {
+  return reason !== undefined && reason in TEST_BLOCKED_TEXT
+    ? i18n.t(TEST_BLOCKED_TEXT[reason as keyof typeof TEST_BLOCKED_TEXT])
+    : undefined;
+}

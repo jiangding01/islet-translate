@@ -47,6 +47,8 @@ export interface SelectionRuntimeDeps {
   listEngines(): Promise<EngineOptions>;
   /** `i18n.detectLanguage`; rejects when unavailable. */
   detectLanguage(text: string): Promise<DetectedLanguages>;
+  /** The card's "Settings" (a missing language pack): opens the services page. Never throws. */
+  openSettings(): void;
 }
 
 /** A frozen copy of the selection taken by the bootstrap. */

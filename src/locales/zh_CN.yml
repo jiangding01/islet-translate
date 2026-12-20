@@ -63,6 +63,11 @@ errors:
     outputTruncated: 译文超出模型的输出长度，被截断了。请缩小翻译范围，或换一个模型。
     contentBlocked: 这段内容被翻译服务的安全策略拦截，无法翻译。
     badRequest: 翻译服务拒绝了该请求。请检查模型名称等设置后重试。
+    # $1：语言名称（按界面语言）。
+    localNotReady: 需要先准备$1的语言包。
+    localNotReadyPair: 还没有准备这两种语言的语言包。
+    localUnsupportedSource: 本地翻译暂不支持这种语言。
+    localUnavailable: 此浏览器不支持本地翻译，请换一个引擎。
   rateLimit:
     tooManyRequests: 请求过于频繁，服务暂时限流。请稍等片刻后重试。
     portBusy: 当前页面同时进行的翻译请求过多。请稍等片刻后重试。
@@ -77,6 +82,7 @@ errors:
 # 引擎名称与就绪状态（src/lib/engine-view.ts、src/lib/translate/engine-options.ts）。
 engine:
   googleName: Google 翻译
+  chromeLocalName: Chrome 本地翻译
   # 设置页和面板里无名自定义服务的名称（有地址时显示主机名）。
   unnamed: 未命名服务
   # 灵岛里无名自定义服务的名称（不回退到主机名）。
@@ -88,6 +94,10 @@ engine:
     needsGrant: 还没有授权访问这个地址
     needsKey: 还没有填写密钥
     needsModel: 还没有填写模型
+    # $1：语言名称（按界面语言）。
+    needsPackFor: 需要先准备$1的语言包
+    needsPack: 还没有准备语言包
+    unsupported: 此浏览器不支持，请换一个引擎
   status:
     free: 免费
     # $1：密钥末 4 位。
@@ -99,6 +109,10 @@ engine:
     notConfigured: 未配置
     noModel: 未填模型
     unsaved: 未保存
+    ready: 已就绪
+    preparing: 准备中
+    needsPack: 需要语言包
+    unavailable: 不可用
 
 # 面板、设置页与内容模块共用、意思完全相同的词。
 common:
@@ -148,6 +162,8 @@ popup:
     quotaExceeded: 额度已用完
     localRejected: 本地服务拒绝了请求
     permissionMissing: 还没有授权访问接口
+    localUnsupportedSource: 暂不支持这种语言
+    localUnavailable: 此浏览器不支持
     incomplete: 设置不完整
   showOriginal: 显示原文
   stopShowOriginal: 停止并显示原文
@@ -276,8 +292,31 @@ options:
     keyCleared: 已清除密钥
     granted: 已授权
     subFree: 免费 · 无需配置
+    subLocal: 免费 · 离线可用
     subNoModel: 未填写模型
     subNeedsModelId: 需要填写模型 ID
+  # Chrome 本地翻译的语言包列表（LocalPackList.tsx）。
+  local:
+    note: 在本机翻译，网页文字不会上传，断网也能用。质量不如 Google 和 AI 服务，适合备用。
+    # $1：目标语言名称。
+    title: 语言包 · 译成$1
+    size: 约 80 MB
+    prepare: 准备
+    retry: 重试
+    # $1：语言名称。
+    prepareAria: 准备$1语言包
+    # $1：语言名称。
+    retryAria: 重试准备$1语言包
+    waiting: 正在等待 Chrome 下载…
+    waitingSlow: 正在等待 Chrome 下载…网络较慢时可能要等几分钟，可以先离开这一页
+    # $1：百分比的数字。
+    downloading: 正在下载 $1%
+    failed: 下载失败，请检查网络后重试
+    # $1：源语言名称；$2：目标语言名称。
+    pair: $1 ↔ $2
+    # $1：语言名称。
+    ready: $1已就绪
+    footnote: 语言包由 Chrome 从 Google 下载和管理，首次另需约 20 MB。长期不用可能被 Chrome 清理，到时重新准备即可。
   add:
     title: 添加服务
     sub: 任何兼容 OpenAI 接口的服务都可以添加，包括本机运行的模型。
@@ -554,6 +593,8 @@ card:
   unpin: 取消固定
   translating: 正在翻译
   translated: 已翻译
+  # 打开「翻译服务」设置的按钮（语言包还没准备时）。
+  openSettings: 去设置
 
 # 段落翻译失败时的占位（src/content/render.ts）。
 render:

@@ -1,3 +1,4 @@
+import { takesApiKey } from '@/lib/config/engine-fields';
 import type { ConfigV1 } from '@/lib/config/types';
 import { type AppError, appError } from '@/lib/errors';
 import { type LanguageCode, languageName } from '@/lib/languages';
@@ -70,6 +71,13 @@ export const FAILED_MS = 6000;
 export const NOTICE_MS = 3000;
 /** How often a lasting bubble checks that its box is still in the page. */
 export const GONE_CHECK_MS = 1000;
+
+/** What Chrome's on-device engine cannot do until something changes in the settings. */
+const LOCAL_GAPS = [
+  'provider/local-not-ready',
+  'provider/local-unsupported-source',
+  'provider/local-unavailable',
+];
 
 /** Translate the box, or rewrite it in its own language (M4-E2). */
 export type InputMode = 'translate' | 'polish';
@@ -323,12 +331,15 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     show({ icon: 'off', text }, anchor, NOTICE_MS);
   }
 
-  /** Polishing with a machine translation engine (M4-E2, section 2): "Settings", no "Retry". */
-  function needsAi(anchor: Element) {
+  /** Polishing with a machine translation engine (M4-E2, section 2). */
+  const needsAi = (anchor: Element) => needsSettings(anchor, message('input.polishNeedsAi'));
+
+  /** Retrying would only fail again: the way out is in the settings. */
+  function needsSettings(anchor: Element, text: string) {
     show(
       {
         icon: 'info',
-        text: message('input.polishNeedsAi'),
+        text,
         button: {
           label: message('input.openSettings'),
           run: (event) => {
@@ -360,9 +371,9 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     // From here on, one synchronous block: the text, its edit count and the listeners are
     // taken together (section 5).
     const found = findTarget(doc, frameId);
-    // Google cannot polish: said before anything is sent. Only Google is machine translation
-    // today; the background refuses any other (`config/polish-needs-ai`).
-    if (mode === 'polish' && found.ok && config?.translation.engine === 'google') {
+    // Machine translation cannot polish: said before anything is sent (the background would
+    // refuse it anyway, `config/polish-needs-ai`).
+    if (mode === 'polish' && found.ok && config && !takesApiKey(config.translation.engine)) {
       close();
       needsAi(found.element);
       return;
@@ -460,9 +471,13 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
 
   function failed(current: Session, error: AppError) {
     settleRequest(current);
-    // Retrying would only fail again: the way out is another engine.
     if (error.code === 'config/polish-needs-ai') {
       needsAi(current.element);
+      return;
+    }
+    // The on-device engine: a missing language pack, or a language or browser without one.
+    if (LOCAL_GAPS.includes(error.code)) {
+      needsSettings(current.element, errorText(error));
       return;
     }
     show(

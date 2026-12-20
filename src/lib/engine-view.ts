@@ -11,7 +11,10 @@ import {
   isBuiltinEngine,
 } from '@/lib/config/types';
 import { normalizeBaseURL, requiredHostPermission } from '@/lib/endpoint';
+import type { LanguageCode } from '@/lib/languages';
+import { type LocalPacks, localReadiness } from '@/lib/local-translator';
 import type { SecretStatusInfo } from '@/lib/messaging/protocol';
+import { localizedLanguageName } from '@/lib/ui-locale';
 
 // Engine view logic shared by the settings page, the toolbar panel and the background: no
 // React. UI copy comes from src/locales and is looked up per call, never at module top level.
@@ -35,6 +38,8 @@ export function builtinName(engine: BuiltinEngine): string {
   switch (engine) {
     case 'google':
       return i18n.t('engine.googleName');
+    case 'chrome-local':
+      return i18n.t('engine.chromeLocalName');
     case 'openai':
       return 'OpenAI';
     case 'deepseek':
@@ -71,17 +76,31 @@ export function permissionPattern(baseURL: string): string | undefined {
 }
 
 /** Why an engine cannot translate (or be tested) yet, in the order the user should fix it. */
-export type NotReady = 'bad-url' | 'checking-grant' | 'needs-grant' | 'needs-key' | 'needs-model';
+export type NotReady =
+  | 'bad-url'
+  | 'checking-grant'
+  | 'needs-grant'
+  | 'needs-key'
+  | 'needs-model'
+  | LocalNotReady;
+
+/** Chrome's on-device engine only: still asking Chrome, no language pack yet, or no API at all. */
+export type LocalNotReady = 'checking-packs' | 'needs-pack' | 'unsupported';
+
+/** Still being looked up: never shown as a problem. */
+type Transient = 'checking-grant' | 'checking-packs';
 
 const NOT_READY_KEYS = {
   'bad-url': 'engine.notReady.badUrl',
   'needs-grant': 'engine.notReady.needsGrant',
   'needs-key': 'engine.notReady.needsKey',
   'needs-model': 'engine.notReady.needsModel',
-} as const satisfies Record<Exclude<NotReady, 'checking-grant'>, string>;
+  'needs-pack': 'engine.notReady.needsPack',
+  unsupported: 'engine.notReady.unsupported',
+} as const satisfies Record<Exclude<NotReady, Transient>, string>;
 
-/** Row and panel wording; `checking-grant` is transient and never shown as a problem. */
-export function notReadyText(reason: Exclude<NotReady, 'checking-grant'>): string {
+/** Row and panel wording. */
+export function notReadyText(reason: Exclude<NotReady, Transient>): string {
   return i18n.t(NOT_READY_KEYS[reason]);
 }
 
@@ -106,11 +125,57 @@ export interface ReadinessInput {
   granted: boolean | undefined;
   /** A key typed but not saved yet (settings page). */
   keyDraft?: boolean;
+  /** `chrome-local` only: its packs for the target language; undefined while unknown. */
+  packs?: LocalPacks;
+  /** `chrome-local` only: the page's language when known, so its pack is the one that counts. */
+  pageLanguage?: LanguageCode;
+}
+
+function localEngineReadiness({ packs, pageLanguage }: ReadinessInput): EngineReadiness {
+  const state = localReadiness(packs, pageLanguage);
+  switch (state) {
+    case 'ready':
+      return { status: i18n.t('engine.status.ready'), mono: false, attention: false };
+    case 'checking':
+      return { status: '', mono: false, attention: false, reason: 'checking-packs' };
+    case 'unsupported':
+      return {
+        status: i18n.t('engine.status.unavailable'),
+        mono: false,
+        attention: true,
+        reason: 'unsupported',
+        problem: notReadyText('unsupported'),
+      };
+    case 'needs-pack':
+      return {
+        status: i18n.t('engine.status.needsPack'),
+        mono: false,
+        attention: false,
+        reason: 'needs-pack',
+        problem:
+          pageLanguage && (packs?.packs[pageLanguage] ?? 'unavailable') !== 'unavailable'
+            ? i18n.t('engine.notReady.needsPackFor', [localizedLanguageName(pageLanguage)])
+            : notReadyText('needs-pack'),
+      };
+  }
+}
+
+/**
+ * Whether lists outside the settings page (the panel, the isle, the card, the palette) show
+ * this engine: Chrome's own stays out until it can translate, unless it is the default.
+ */
+export function engineListed(
+  engine: Engine,
+  readiness: Pick<EngineReadiness, 'reason'>,
+  configured: Engine,
+): boolean {
+  return engine !== 'chrome-local' || engine === configured || readiness.reason === undefined;
 }
 
 /** The single readiness rule for rows, the panel and the connection test. */
 export function engineReadiness(input: ReadinessInput): EngineReadiness {
   const { engine, baseURL, model, secret, granted } = input;
+  if (engine === 'chrome-local') return localEngineReadiness(input);
   if (!takesApiKey(engine))
     return { status: i18n.t('engine.status.free'), mono: false, attention: false };
   const keyed = secret?.configured === true;
@@ -120,7 +185,11 @@ export function engineReadiness(input: ReadinessInput): EngineReadiness {
       : i18n.t('engine.status.keyConfigured')
     : '';
   const mono = keyed && secret.last4 !== '';
-  const notReady = (reason: NotReady, status: string, attention: boolean): EngineReadiness => ({
+  const notReady = (
+    reason: Exclude<NotReady, LocalNotReady>,
+    status: string,
+    attention: boolean,
+  ): EngineReadiness => ({
     status,
     mono: status === keyStatus && mono,
     attention,

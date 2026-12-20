@@ -26,7 +26,8 @@ const ROWS: Record<
     editable: boolean;
     model: string;
     baseURL: string;
-    origin: string;
+    /** Absent: nothing leaves this device. */
+    origin: string | undefined;
   }
 > = {
   google: {
@@ -36,6 +37,14 @@ const ROWS: Record<
     model: '',
     baseURL: '',
     origin: 'https://translate.googleapis.com',
+  },
+  'chrome-local': {
+    kind: 'mt',
+    key: false,
+    editable: false,
+    model: '',
+    baseURL: '',
+    origin: undefined,
   },
   openai: {
     kind: 'llm',
@@ -91,15 +100,18 @@ describe('what each engine is', () => {
 
     const contains = vi.fn(async () => true);
     const endpoint = await checkEngineEndpoint(engine, settings.baseURL, { contains });
-    expect(endpoint).toMatchObject({ ok: true, data: { origin: row.origin } });
+    const reached = (origin: string | undefined) => ({
+      ok: true,
+      data: origin ? { origin } : null,
+    });
+    expect(endpoint).toMatchObject(reached(row.origin));
     expect(contains).toHaveBeenCalledTimes(engine === CUSTOM ? 1 : 0);
 
     // A fixed endpoint wins over whatever address is passed in.
     const elsewhere = await checkEngineEndpoint(engine, 'https://elsewhere.example', { contains });
-    expect(elsewhere).toMatchObject({
-      ok: true,
-      data: { origin: row.editable ? 'https://elsewhere.example' : row.origin },
-    });
+    expect(elsewhere).toMatchObject(
+      reached(row.editable ? 'https://elsewhere.example' : row.origin),
+    );
 
     // Only a built-in engine with a key is held back for want of one.
     const readiness = engineReadiness({
@@ -108,6 +120,7 @@ describe('what each engine is', () => {
       model: 'm',
       secret: undefined,
       granted: true,
+      packs: { supported: true, target: 'en', packs: { ja: 'available' } },
     });
     expect(readiness.reason).toBe(row.key && engine !== CUSTOM ? 'needs-key' : undefined);
   });

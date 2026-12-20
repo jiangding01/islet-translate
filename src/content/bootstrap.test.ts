@@ -87,6 +87,7 @@ const selectionDeps: SelectionRuntimeDeps = {
   watchConfig: vi.fn(),
   listEngines: vi.fn(),
   detectLanguage: vi.fn(),
+  openSettings: vi.fn(),
 };
 
 const snapshot: SelectionSnapshot = {

@@ -69,6 +69,11 @@ errors:
     outputTruncated: The translation exceeded the model's output limit and was cut off. Translate a smaller part, or switch to another model.
     contentBlocked: The translation service's safety filter blocked this content, so it can't be translated.
     badRequest: The translation service rejected the request. Check settings such as the model name, then try again.
+    # $1: the language's name, in the UI language.
+    localNotReady: The $1 language pack needs to be set up first.
+    localNotReadyPair: The language packs for these two languages aren't set up yet.
+    localUnsupportedSource: On-device translation doesn't support this language yet.
+    localUnavailable: This browser doesn't support on-device translation. Switch to another engine.
   rateLimit:
     tooManyRequests: The service is rate limiting requests. Wait a moment and try again.
     portBusy: Too many translations are running on this page. Wait a moment and try again.
@@ -83,6 +88,7 @@ errors:
 # Engine names and readiness (src/lib/engine-view.ts, src/lib/translate/engine-options.ts).
 engine:
   googleName: Google Translate
+  chromeLocalName: Chrome on-device
   # A nameless custom service in Settings and the panel (its host is shown when it has one).
   unnamed: Unnamed service
   # A nameless custom service in the page isle (never falls back to the host).
@@ -95,6 +101,10 @@ engine:
     needsGrant: No access to this API URL yet
     needsKey: No API key yet
     needsModel: No model yet
+    # $1: the language's name, in the UI language.
+    needsPackFor: Set up the $1 language pack first
+    needsPack: No language pack set up yet
+    unsupported: Not supported by this browser. Choose another engine
   status:
     free: Free
     # $1: the key's last 4 characters.
@@ -106,6 +116,10 @@ engine:
     notConfigured: Not set up
     noModel: No model
     unsaved: Not saved
+    ready: Ready
+    preparing: Setting up
+    needsPack: Needs a language pack
+    unavailable: Unavailable
 
 # Words shared by the panel, the settings page and the content modules, with the same meaning.
 common:
@@ -155,6 +169,8 @@ popup:
     quotaExceeded: quota used up
     localRejected: the local service refused the request
     permissionMissing: access to the API URL not granted
+    localUnsupportedSource: this language is not supported
+    localUnavailable: not supported by this browser
     incomplete: setup incomplete
   showOriginal: Show original
   stopShowOriginal: Stop and show original
@@ -283,8 +299,31 @@ options:
     keyCleared: Key cleared
     granted: Access granted
     subFree: Free · no setup needed
+    subLocal: Free · works offline
     subNoModel: No model set
     subNeedsModelId: Enter a model ID
+  # The language packs of Chrome's on-device translation (LocalPackList.tsx).
+  local:
+    note: "Translates on this device: page text is never uploaded, and it works offline. Quality is below Google and AI services, so it's best as a backup."
+    # $1: the target language's name.
+    title: Language packs · to $1
+    size: About 80 MB
+    prepare: Set up
+    retry: Try again
+    # $1: the language's name.
+    prepareAria: Set up the $1 language pack
+    # $1: the language's name.
+    retryAria: "Try again: $1 language pack"
+    waiting: Waiting for Chrome to download…
+    waitingSlow: Waiting for Chrome to download… On a slow network this can take a few minutes. You can leave this page.
+    # $1: the percentage, digits only.
+    downloading: Downloading $1%
+    failed: Download failed. Check your network and try again
+    # $1: the source language's name; $2: the target language's name.
+    pair: $1 ↔ $2
+    # $1: the language's name.
+    ready: $1 is ready
+    footnote: Chrome downloads the packs from Google and manages them; the first one needs about 20 MB more. Chrome may remove packs you haven't used for a long time. Just set them up again.
   add:
     title: Add service
     sub: Any service compatible with the OpenAI API works, including models running on this computer.
@@ -562,6 +601,8 @@ card:
   unpin: Unpin card
   translating: Translating
   translated: Translated
+  # Opens the translation services page (when a language pack is missing).
+  openSettings: Open Settings
 
 # The placeholder where a paragraph failed to translate (src/content/render.ts).
 render:

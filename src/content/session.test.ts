@@ -621,6 +621,159 @@ describe('page session: errors', () => {
     expect(port.calls).toHaveLength(3);
   });
 
+  describe('a language the on-device engine cannot read', () => {
+    const PAGE = '<p>English paragraph here.</p><p>Foreign paragraph here.</p>';
+    const gap = () => engineError('provider/local-not-ready');
+
+    async function started(markup = PAGE) {
+      const t = setup(markup);
+      await t.session.start();
+      t.show();
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+      return { ...t, call: t.port.calls[0] as Call };
+    }
+    const failItem = (call: Call, index: number) =>
+      call.onChunk?.({ id: call.payload.items[index]?.id ?? '', error: gap() });
+    const done = (call: Call) => call.finish({ status: 'done', data: { total: 2, failed: 1 } });
+
+    it('leaves such a paragraph alone on a page that translates otherwise', async () => {
+      const { session, port, call } = await started();
+      // The gap comes first: it must not pause a page whose other paragraphs are on their way.
+      failItem(call, 1);
+      expect(session.state().engineError).toBeUndefined();
+      const [first] = call.payload.items;
+      call.onChunk?.({
+        id: first?.id ?? '',
+        text: '译文',
+        disposition: 'translated',
+        cached: false,
+      });
+      done(call);
+      await vi.waitFor(() => expect(translations()).toEqual(['译文']));
+      expect(session.state()).toMatchObject({ phase: 'done', failed: 0 });
+      expect(session.state().engineError).toBeUndefined();
+      expect(document.querySelectorAll('et-tr')).toHaveLength(1);
+      expect(port.calls).toHaveLength(1);
+
+      // Another engine may well read it.
+      await session.start({ engine: 'deepseek' });
+      await vi.waitFor(() => expect(port.calls).toHaveLength(2));
+      expect(port.calls[1]?.payload.items.map((item) => item.text)).toEqual([
+        'Foreign paragraph here.',
+      ]);
+    });
+
+    it('says so once nothing on the page could be translated, and goes on with another engine', async () => {
+      const { session, port, call } = await started();
+      failItem(call, 0);
+      failItem(call, 1);
+      done(call);
+      await vi.waitFor(() =>
+        expect(session.state().engineError?.code).toBe('provider/local-not-ready'),
+      );
+      expect(session.state().failed).toBe(0);
+      await wait(100);
+      expect(port.calls).toHaveLength(1);
+
+      await session.start({ engine: 'google' });
+      await vi.waitFor(() => expect(port.calls).toHaveLength(2));
+      expect(port.calls[1]?.payload.items).toHaveLength(2);
+      expect(session.state().engineError).toBeUndefined();
+    });
+
+    const answer = (
+      call: Call,
+      index: number,
+      disposition: 'translated' | 'same-language' | 'unchanged' = 'translated',
+    ) =>
+      call.onChunk?.({
+        id: call.payload.items[index]?.id ?? '',
+        text: '译文',
+        disposition,
+        cached: false,
+      });
+    const page = (count: number) =>
+      Array.from({ length: count }, (_, i) => `<p>Paragraph number ${i}.</p>`).join('');
+
+    it('is not fooled by one readable word, nor by text that needs no translation', async () => {
+      const { session, call } = await started(page(4));
+      // Two foreign paragraphs, a brand name that came back as it was, one translated.
+      failItem(call, 0);
+      failItem(call, 1);
+      answer(call, 2, 'unchanged');
+      answer(call, 3);
+      done(call);
+      await vi.waitFor(() =>
+        expect(session.state().engineError?.code).toBe('provider/local-not-ready'),
+      );
+    });
+
+    it('leaves a page in the target language alone for one foreign quote', async () => {
+      const { session, call } = await started(page(3));
+      answer(call, 0, 'same-language');
+      answer(call, 1, 'same-language');
+      failItem(call, 2);
+      done(call);
+      await vi.waitFor(() => expect(session.state().phase).toBe('done'));
+      expect(session.state().engineError).toBeUndefined();
+    });
+
+    it('weighs text, not paragraphs: a footer of other languages is not the page', async () => {
+      const { session, call } = await started(
+        `<p>${'A long English paragraph. '.repeat(8)}</p>${['Русский', 'العربية', 'ไทยไทย']
+          .map((name) => `<p>${name}</p>`)
+          .join('')}`,
+      );
+      answer(call, 0);
+      for (const index of [1, 2, 3]) failItem(call, index);
+      done(call);
+      await vi.waitFor(() => expect(session.state().phase).toBe('done'));
+      expect(session.state().engineError).toBeUndefined();
+    });
+
+    it('takes it back when the paragraphs that follow can be read', async () => {
+      const t = setup(page(3));
+      await t.session.start();
+      const [first, ...others] = document.querySelectorAll('p');
+      t.show([first as Element]);
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+      failItem(t.port.calls[0] as Call, 0);
+      done(t.port.calls[0] as Call);
+      await vi.waitFor(() => expect(t.session.state().engineError).toBeDefined());
+      t.show(others);
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
+      const next = t.port.calls[1] as Call;
+      answer(next, 0);
+      answer(next, 1);
+      done(next);
+      await vi.waitFor(() => expect(t.session.state().engineError).toBeUndefined());
+    });
+
+    it('does not ask again for one in a region left alone meanwhile', async () => {
+      const { session, port, call } = await started();
+      answer(call, 0);
+      failItem(call, 1);
+      done(call);
+      await vi.waitFor(() => expect(session.state().phase).toBe('done'));
+      expect(await session.region('exclude', document.querySelectorAll('p')[1] as Element)).toBe(
+        true,
+      );
+      await session.start({ engine: 'deepseek' });
+      await wait(100);
+      expect(port.calls).toHaveLength(1);
+      expect(document.querySelector('[data-et-state="loading"]')).toBeNull();
+    });
+
+    it('asks again with the same engine once its pack is there', async () => {
+      const { session, port, call } = await started();
+      call.finish({ status: 'error', error: gap() });
+      await vi.waitFor(() => expect(session.state().engineError).toBeDefined());
+      session.retryFailed();
+      await vi.waitFor(() => expect(port.calls).toHaveLength(2));
+      expect(port.calls[1]?.payload.items).toHaveLength(2);
+    });
+  });
+
   it('marks a single paragraph failed and retries it on request', async () => {
     const { session, port, show } = setup('<p>Fails once paragraph.</p>');
     await session.start();
@@ -766,6 +919,9 @@ describe('page session: errors', () => {
     expect(isEngineLevel(engineError('config/missing-key'))).toBe(true);
     expect(isEngineLevel(engineError('provider/quota-exceeded'))).toBe(true);
     expect(isEngineLevel(engineError('provider/local-origin-rejected'))).toBe(true);
+    expect(isEngineLevel(engineError('provider/local-not-ready'))).toBe(true);
+    expect(isEngineLevel(engineError('provider/local-unsupported-source'))).toBe(true);
+    expect(isEngineLevel(engineError('provider/local-unavailable'))).toBe(true);
     expect(isEngineLevel(engineError('provider/rate-limited'))).toBe(false);
     expect(isEngineLevel(appError('network', 'network/timeout', 't'))).toBe(false);
   });

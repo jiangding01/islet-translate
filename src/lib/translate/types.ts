@@ -1,11 +1,17 @@
+import type { AppError } from '@/lib/errors';
 import type { LanguageCode } from '@/lib/languages';
 
 // Background-only. Nothing under src/lib/translate may be imported by clients
 // (popup, options UI, content scripts).
 
 export type ProviderEvent =
-  /** Complete translation of one item. */
-  | { type: 'item'; index: number; text: string }
+  /**
+   * Complete translation of one item. `uncached`: shown, never stored (the local engine guessed
+   * the source language, or there was nothing to translate).
+   */
+  | { type: 'item'; index: number; text: string; uncached?: true }
+  /** This item alone cannot be translated; the rest of the batch goes on. Never retried. */
+  | { type: 'refused'; index: number; error: AppError }
   /** Streaming increment of one item: only `text` prompts produce it (selection cards). */
   | { type: 'delta'; index: number; delta: string };
 

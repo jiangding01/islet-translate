@@ -16,6 +16,7 @@ import {
   classifyTranslation,
   cooldownKeyFor,
   createTranslateService,
+  nameMissingPack,
   parseTranslateRequest,
   preprocessText,
   type TranslateServiceDeps,
@@ -881,9 +882,30 @@ describe('translate service: translation styles (M4-B)', () => {
   });
 });
 
+describe('nameMissingPack', () => {
+  const missing = (language: string) => ({
+    ...appError('provider', 'provider/local-not-ready', 'x'),
+    language,
+  });
+  const config = createDefaultConfig('zh-CN');
+
+  it('names the row the settings page has for the pair', () => {
+    expect(nameMissingPack(missing('ja'), config, 'zh-CN').language).toBe('ja');
+    // A text box, Chinese into English: the English pack covers both directions.
+    expect(nameMissingPack(missing('zh-CN'), config, 'en').language).toBe('en');
+    expect(nameMissingPack(missing('ja'), config, 'en').language).toBeUndefined();
+  });
+
+  it('leaves other errors alone', () => {
+    const other = appError('provider', 'provider/server-error', 'x');
+    expect(nameMissingPack(other, config, 'en')).toBe(other);
+  });
+});
+
 describe('cooldownKeyFor', () => {
   it('scopes by engine family and origin, so custom providers on one server share it', () => {
     expect(cooldownKeyFor('google', '')).toBe('google');
+    expect(cooldownKeyFor('chrome-local', '')).toBe('chrome-local');
     expect(cooldownKeyFor('openai', 'https://api.openai.com/v1')).toBe(
       'openai|https://api.openai.com',
     );

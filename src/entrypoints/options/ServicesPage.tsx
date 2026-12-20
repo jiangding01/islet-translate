@@ -14,6 +14,7 @@ import { CacheSection } from './CacheSection';
 import { EngineItem } from './EngineItem';
 import { useSecretStatuses } from './hooks';
 import { PlusIcon } from './icons';
+import { useLocalPacks } from './local-packs';
 import { useNotice } from './notice';
 import styles from './options.module.css';
 
@@ -26,7 +27,13 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
 
-  const entries = engineEntries(config);
+  const local = useLocalPacks(config.language.target);
+  // Shown until the browser is known not to have it: then only when it is the default, so the
+  // row can say why nothing is translated.
+  const entries = engineEntries(config).filter(
+    ({ id }) =>
+      id !== 'chrome-local' || local.packs?.supported !== false || id === config.translation.engine,
+  );
   const customIds = Object.keys(config.customProviders);
   const full = customIds.length >= MAX_CUSTOM_PROVIDERS;
   const firstCustom = entries.find((entry) => entry.custom)?.id;
@@ -100,6 +107,7 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
                 expanded={expanded === entry.id}
                 fresh={fresh === entry.id}
                 secret={takesApiKey(entry.id) ? statuses?.[entry.id] : undefined}
+                local={entry.id === 'chrome-local' ? local : undefined}
                 onToggle={() => {
                   setExpanded(expanded === entry.id ? undefined : entry.id);
                   // The highlight and the automatic test happen once, right after adding.

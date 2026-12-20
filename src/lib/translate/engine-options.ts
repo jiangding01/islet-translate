@@ -5,9 +5,11 @@ import {
   builtinName,
   customShort,
   engineEntries,
+  engineListed,
   engineReadiness,
   permissionPattern,
 } from '@/lib/engine-view';
+import type { LocalPacks } from '@/lib/local-translator';
 import type {
   EngineOption,
   EngineOptions,
@@ -21,6 +23,7 @@ import { providerIconFor } from '@/lib/provider-icons';
 
 const BUILTIN_SHORT: Record<BuiltinEngine, string> = {
   google: 'G',
+  'chrome-local': 'C',
   openai: 'AI',
   deepseek: 'DS',
   gemini: 'Ge',
@@ -31,12 +34,16 @@ export interface EngineOptionsInput {
   secrets: Partial<Record<SecretProviderId, SecretStatusInfo>>;
   /** Whether an optional host permission pattern is granted. */
   hasPermission(pattern: string): Promise<boolean>;
+  /** The on-device engine's packs for the configured target language. */
+  localPacks(): Promise<LocalPacks>;
 }
 
 export async function buildEngineOptions(input: EngineOptionsInput): Promise<EngineOptions> {
   const { config, secrets, hasPermission } = input;
+  const configured = config.translation.engine;
+  const packs = await input.localPacks();
   const options = await Promise.all(
-    engineEntries(config).map(async (entry): Promise<EngineOption> => {
+    engineEntries(config).map(async (entry): Promise<EngineOption | undefined> => {
       const fields = engineFields(config, entry.id) ?? { baseURL: '', model: '' };
       const pattern = hasEditableBaseURL(entry.id) ? permissionPattern(fields.baseURL) : undefined;
       const granted = pattern ? await hasPermission(pattern).catch(() => false) : undefined;
@@ -45,7 +52,9 @@ export async function buildEngineOptions(input: EngineOptionsInput): Promise<Eng
         ...fields,
         secret: takesApiKey(entry.id) ? secrets[entry.id] : undefined,
         granted,
+        packs,
       });
+      if (!engineListed(entry.id, readiness, configured)) return undefined;
       const custom = entry.custom;
       const customName = custom?.name.trim() ?? '';
       const name = custom
@@ -66,5 +75,5 @@ export async function buildEngineOptions(input: EngineOptionsInput): Promise<Eng
       };
     }),
   );
-  return { configured: config.translation.engine, options };
+  return { configured, options: options.filter((option) => option !== undefined) };
 }

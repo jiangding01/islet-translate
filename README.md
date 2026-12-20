@@ -112,6 +112,7 @@ Change them at `chrome://extensions/shortcuts`.
 | Engine | Setup |
 | --- | --- |
 | Google Translate | Free, no setup. The default. |
+| Chrome on-device | Free. Translates on your computer: page text is never uploaded, and it works offline. Set up a language pack once per language in Settings (about 80 MB, downloaded by Chrome). Quality is below the other engines, so it is best as a backup; needs desktop Chrome 138 or later |
 | OpenAI | Your own API key. Models with documented thinking levels use the lowest one by default (faster, cheaper); the Settings page also takes extra request parameters (JSON) |
 | DeepSeek | Your own API key. Thinking mode is off by default for translation (faster, cheaper); turn it on in Settings |
 | Gemini | Your own API key and a model ID. Models with documented thinking levels use the lowest one by default |
@@ -303,6 +304,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── errors.ts            # AppError and Result
 │   │   ├── host-permission.ts   # Optional host permission hook for pages
 │   │   ├── languages.ts         # Supported languages and tag normalizing
+│   │   ├── local-translator.ts  # Chrome's on-device translation API and language pack states
 │   │   ├── provider-icons.ts    # Path data for provider icons (lobe-icons, MIT)
 │   │   ├── site-memory.ts       # Storage format for "Always translate this site"
 │   │   ├── ui-locale.ts         # The interface's actual language and html lang
@@ -367,7 +369,7 @@ Unit tests sit next to the source they cover and are named `*.test.ts`.
 | ✅ Done | M4-E2 polishing |
 | ✅ Done | M4-F first-run welcome |
 | ✅ Done | v0.7.0 as a GitHub Release |
-| Next | Evaluate M3e Chrome's built-in local engine, or built-in support for more common LLM providers |
+| In progress | M3e Chrome on-device translation (the engine and its language packs are done; next: switching to it in one click when another engine fails) |
 | Later | M5 YouTube subtitles, article refinement, vocabulary list, bilingual export |
 | Later | M6 TikTok and subtitle files |
 | Later | M7 optional polish |

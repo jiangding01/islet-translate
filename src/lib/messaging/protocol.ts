@@ -10,6 +10,7 @@ import type {
 import type { AppError, Result } from '@/lib/errors';
 import type { GlossaryChange, GlossaryEntry } from '@/lib/glossary/types';
 import type { LanguageCode } from '@/lib/languages';
+import type { LocalPacks } from '@/lib/local-translator';
 import type { ProviderIcon } from '@/lib/provider-icons';
 import type { SiteMemory } from '@/lib/site-memory';
 
@@ -127,6 +128,8 @@ export interface ProtocolMap {
   'secrets.set'(args: { provider: SecretProviderId; key: string | null }): Result<SecretStatusInfo>;
   /** Every built-in provider, plus each custom provider that has a key. */
   'secrets.status'(): Result<Partial<Record<SecretProviderId, SecretStatusInfo>>>;
+  /** extension pages → background: the on-device engine's packs, as the background sees them. */
+  'local.packs'(args: { target: LanguageCode }): Result<LocalPacks>;
   'provider.test'(draft: ProviderTestDraft): Result<ProviderTestResult>;
   'cache.stats'(): Result<CacheStatsInfo>;
   'cache.clear'(): Result<null>;
