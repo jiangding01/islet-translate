@@ -78,7 +78,7 @@
     - M2：视口优先由内容脚本控制提交顺序，调度器不加优先级。
     - M3：给 `scheduler.submit` 增加可选参数 `onDelta`，并在 `TranslateChunk` 中增加 delta 分支，用于划词流式。新增第三个调用方时，把 `service` 和 `admin` 里重复的「解析配置 → 适配器 → 提示词」抽成 `resolveJobContext()`。
     - M4：引入 `TranslateOptions`（temperature、style、glossary），统一计算 `paramsDigest`；`buildPrompt` 和 `ProviderContext` 都要接收这些参数。
-    - ~~下次新增 provider 时：把 `resolveProviderSettings` 移出 registry，改为表驱动，并让 `SecretProviderId` 由 `Engine` 派生。~~ 已在 M3e PR0 完成（#PR）：特征表在 `src/lib/config/engine-fields.ts`，新增内置引擎的步骤见 HANDOFF 第 5 节。
+    - ~~下次新增 provider 时：把 `resolveProviderSettings` 移出 registry，改为表驱动，并让 `SecretProviderId` 由 `Engine` 派生。~~ 已在 M3e PR0 完成（#112）：特征表在 `src/lib/config/engine-fields.ts`，新增内置引擎的步骤见 HANDOFF 第 5 节。
 
 ## 6. 仍待验证的假设
 

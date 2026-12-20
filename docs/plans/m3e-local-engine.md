@@ -1,6 +1,6 @@
 # M3e：Chrome 本地翻译（最小版本）
 
-> 状态：用户 2026-12-20 批准（同日经独立审查修订，采纳情况见文末）。PR0 完成（#PR）。实测依据 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`。
+> 状态：用户 2026-12-20 批准（同日经独立审查修订，采纳情况见文末）。PR0 完成（#112）。实测依据 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`。
 > 既有决定仍有效：可选引擎、不做默认、Google 失败时**不自动**降级，只给一键切换（HANDOFF 第 3 节）。
 
 ## 问题与目标
@@ -110,7 +110,7 @@ background 预计 +1.5–2.5 KB（余 9.78 KB），options 约 +2 KB，selection
 - 部分段落失败时，审查建议新增「逐段失败事件」；改为原样返回并标记不写缓存，更简单，页面上也不出现失败标记。
 - 反方向语言对是否可用：审查担心被隐私规则屏蔽；实测准备 `en → zh` 后，后台、offscreen、内容脚本里的 `zh → en` 直接为 `available`，不需要额外处理。
 
-## PR0 实施记录（2026-12-20，`refactor/engine-table`，#PR）
+## PR0 实施记录（2026-12-20，`refactor/engine-table`，#112）
 - `src/lib/config/engine-fields.ts` 加特征表（是否需要密钥、端点是固定地址还是可编辑）；`takesApiKey`、`hasEditableBaseURL`、`settingsFor`、`checkEngineEndpoint`、密钥类型与 `BUILTIN_SECRET_PROVIDERS` 都由它派生。`resolveProviderSettings` / `settingsFor` 移到 `src/lib/translate/provider-settings.ts`，注册表只留适配器并改为穷举。
 - 新增 `src/lib/translate/engines.test.ts`：每个引擎一行，锁定适配器类型、密钥、端点与就绪判断；先在旧代码上通过，再改实现。
 - 验证漏填会报错：临时往 `BUILTIN_ENGINES` 加一个假引擎，`engine-fields`、`registry`、`engine-view`、`provider-icons`、`engine-options`、`EngineItem` 都编译失败。仍会静默走默认分支的地方列在 HANDOFF 第 5 节，PR1 时逐个核对。
