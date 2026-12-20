@@ -774,8 +774,9 @@ export function createPageSession(deps: SessionDeps): PageSession {
 
   /**
    * Once nothing is on its way: when more text was passed over than can be read (in characters:
-   * a footer's links to other languages are many, and short), it is the page's own language, said once like any engine problem. Nothing is paused for it: the
-   * first screen may be one foreign quote, and the paragraphs scrolled to next take it back.
+   * a footer's links to other languages are many, and short), it is the page's own language,
+   * said once like any engine problem. Nothing is paused for it: the first screen may be one
+   * foreign quote, and the paragraphs scrolled to next take it back.
    */
   function judgeGap() {
     if (passed.size === 0) gap = undefined;
