@@ -111,7 +111,7 @@ export interface ReadinessInput {
 /** The single readiness rule for rows, the panel and the connection test. */
 export function engineReadiness(input: ReadinessInput): EngineReadiness {
   const { engine, baseURL, model, secret, granted } = input;
-  if (engine === 'google')
+  if (!takesApiKey(engine))
     return { status: i18n.t('engine.status.free'), mono: false, attention: false };
   const keyed = secret?.configured === true;
   const keyStatus = keyed
@@ -139,7 +139,7 @@ export function engineReadiness(input: ReadinessInput): EngineReadiness {
       }
     }
   }
-  if (isBuiltinEngine(engine) && takesApiKey(engine) && !keyed && !input.keyDraft) {
+  if (isBuiltinEngine(engine) && !keyed && !input.keyDraft) {
     return notReady('needs-key', i18n.t('engine.status.notConfigured'), false);
   }
   if (model.trim() === '') {

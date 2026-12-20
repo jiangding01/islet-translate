@@ -1,9 +1,9 @@
 import { defineExtensionMessaging } from '@webext-core/messaging';
+import type { KeyedEngine } from '@/lib/config/engine-fields';
 import type {
   ConfigChange,
   ConfigPath,
   ConfigSnapshot,
-  CustomProviderId,
   Engine,
   PageMode,
 } from '@/lib/config/types';
@@ -19,8 +19,8 @@ export interface PageInfo {
   language: string;
 }
 
-/** Built-in engines that take a key, or a custom provider id. */
-export type SecretProviderId = 'openai' | 'deepseek' | 'gemini' | CustomProviderId;
+/** Whose API key it is: a built-in engine that takes one, or a custom provider. */
+export type SecretProviderId = KeyedEngine;
 
 /** Never carries the key itself: `last4` is empty for short keys. */
 export interface SecretStatusInfo {

@@ -78,7 +78,7 @@
     - M2：视口优先由内容脚本控制提交顺序，调度器不加优先级。
     - M3：给 `scheduler.submit` 增加可选参数 `onDelta`，并在 `TranslateChunk` 中增加 delta 分支，用于划词流式。新增第三个调用方时，把 `service` 和 `admin` 里重复的「解析配置 → 适配器 → 提示词」抽成 `resolveJobContext()`。
     - M4：引入 `TranslateOptions`（temperature、style、glossary），统一计算 `paramsDigest`；`buildPrompt` 和 `ProviderContext` 都要接收这些参数。
-    - 下次新增 provider 时：把 `resolveProviderSettings` 移出 registry，改为表驱动，并让 `SecretProviderId` 由 `Engine` 派生。
+    - ~~下次新增 provider 时：把 `resolveProviderSettings` 移出 registry，改为表驱动，并让 `SecretProviderId` 由 `Engine` 派生。~~ 已在 M3e PR0 完成（#PR）：特征表在 `src/lib/config/engine-fields.ts`，新增内置引擎的步骤见 HANDOFF 第 5 节。
 
 ## 6. 仍待验证的假设
 
@@ -87,9 +87,9 @@
 | Translator / LanguageDetector API 在 Service Worker 中**不可用** | M3 前 | 本地引擎放到内容脚本或 offscreen document 执行，后台语言检测只用 `chrome.i18n.detectLanguage` |
 | YouTube 的 `captionTracks` 能直接取到字幕 | M5 | 回退到 hook 网络请求，并给出失效诊断提示 |
 
-（Translator / LanguageDetector 在 Service Worker 中的可用性：M3e 前验证；YouTube captionTracks：M5 验证。）
+（Translator / LanguageDetector：2026-12-20 已实测，**在 Service Worker 中可用**，上表第二行的假设不成立，见 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`；YouTube captionTracks：M5 验证。）
 
-**M3e 本地引擎（2026-11-25 延后到 M4 之后）开工前的半天实测，要回答三个问题**，结论写进 `docs/reviews/`，再决定做不做、做多大：
+**M3e 本地引擎（2026-11-25 延后到 M4 之后）开工前的实测已于 2026-12-20 完成**，结论与建议见 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`；用户当天批准做最小版本，方案 `docs/plans/m3e-local-engine.md`。当时要回答的三个问题：
 1. Translator / LanguageDetector 在扩展的哪里能用：后台 Service Worker、offscreen document，还是只能在页面里。
 2. 中英等常用语言对的模型能否在用户的网络环境下顺利下载（下载可能依赖 Google 服务器），下载进度与失败如何感知。
 3. `create()` 的用户手势限制实际有多严：offscreen 中能否创建，还是必须由设置页点击触发（FluentRead 的做法是设置页「准备」按钮）。

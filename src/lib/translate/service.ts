@@ -1,3 +1,4 @@
+import { takesApiKey } from '@/lib/config/engine-fields';
 import { type ConfigV1, type Engine, engineFamily, isEngineId } from '@/lib/config/types';
 import { type AppError, appError, type Result } from '@/lib/errors';
 import { findTerms, type TermHit } from '@/lib/glossary/match';
@@ -19,8 +20,9 @@ import type { ItemOutcome } from './codec';
 import { createSameLanguageCheck, type DetectLanguage, detectWithBrowser } from './language';
 import { checkEngineEndpoint } from './permissions';
 import { buildPrompt, promptDigest } from './prompt';
+import { resolveProviderSettings } from './provider-settings';
 import { abortedError, emptyTranslationError } from './providers/errors';
-import { getAdapter as registryAdapter, resolveProviderSettings } from './providers/registry';
+import { getAdapter as registryAdapter } from './providers/registry';
 import { createScheduler, type Scheduler } from './scheduler';
 import type { SecretStore } from './secrets';
 import { resolveStyle } from './styles';
@@ -465,7 +467,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         }
         return done();
       }
-      const apiKey = engine === 'google' ? undefined : await deps.secrets.get(engine);
+      const apiKey = takesApiKey(engine) ? await deps.secrets.get(engine) : undefined;
       throwIfAborted(signal);
 
       // 6. Schedule; chunks are emitted as segments finish. Stream requests also get

@@ -179,7 +179,7 @@ export function EngineItem(props: Props) {
 
   async function saveKey() {
     const value = keyDraft.trim();
-    if (!value || engine === 'google') return;
+    if (!value || !takesApiKey(engine)) return;
     const result = await admin.setSecret(engine, value);
     if (result.ok) {
       setKeyDraft('');
@@ -192,7 +192,7 @@ export function EngineItem(props: Props) {
   }
 
   async function clearKey() {
-    if (engine === 'google') return;
+    if (!takesApiKey(engine)) return;
     const result = await admin.setSecret(engine, null);
     if (result.ok) {
       props.onSecretsChanged();
@@ -651,6 +651,9 @@ function keyPlaceholder(builtin: boolean, secret: SecretStatusInfo | undefined):
 }
 
 function rowSubtitle(engine: EngineEntry['id'], saved: Record<TextField, string>): string {
+  if (!isBuiltinEngine(engine)) {
+    return `${hostOf(saved.baseURL)} · ${saved.model || i18n.t('options.engine.subNoModel')}`;
+  }
   switch (engine) {
     case 'google':
       return i18n.t('options.engine.subFree');
@@ -663,7 +666,5 @@ function rowSubtitle(engine: EngineEntry['id'], saved: Record<TextField, string>
       return saved.model || i18n.t('options.engine.subNoModel');
     case 'gemini':
       return saved.model || i18n.t('options.engine.subNeedsModelId');
-    default:
-      return `${hostOf(saved.baseURL)} · ${saved.model || i18n.t('options.engine.subNoModel')}`;
   }
 }

@@ -1,13 +1,44 @@
 import {
+  type BuiltinEngine,
   type ConfigChange,
   type ConfigV1,
+  type CustomProviderId,
   type Engine,
   isBuiltinEngine,
   isCustomProviderId,
 } from './types';
 
-// The one map from an engine to where its settings live. Pure and zod-free:
-// used by the background registry, the settings page and the toolbar panel.
+// What each engine is and where its settings live. Pure and zod-free: used by the background,
+// the settings page and the toolbar panel. A new built-in engine fails to compile until it has
+// a row here, an adapter (translate/providers/registry.ts), a name and an icon.
+
+interface EngineTraits {
+  /** Takes an API key, and needs a model name. */
+  keyed: boolean;
+  /** The fixed endpoint, or `editable` when the user sets it. */
+  endpoint: 'editable' | `https://${string}`;
+}
+
+const TRAITS = {
+  google: { keyed: false, endpoint: 'https://translate.googleapis.com' },
+  openai: { keyed: true, endpoint: 'editable' },
+  deepseek: { keyed: true, endpoint: 'https://api.deepseek.com' },
+  gemini: { keyed: true, endpoint: 'https://generativelanguage.googleapis.com/v1beta' },
+} as const satisfies Record<BuiltinEngine, EngineTraits>;
+
+const CUSTOM_TRAITS: EngineTraits = { keyed: true, endpoint: 'editable' };
+
+export function engineTraits(engine: Engine): EngineTraits {
+  return isBuiltinEngine(engine) ? TRAITS[engine] : CUSTOM_TRAITS;
+}
+
+/** Built-in engines that take an API key. */
+type KeyedBuiltinEngine = {
+  [E in BuiltinEngine]: (typeof TRAITS)[E]['keyed'] extends true ? E : never;
+}[BuiltinEngine];
+
+/** Engines that take an API key (optional for custom providers). */
+export type KeyedEngine = KeyedBuiltinEngine | CustomProviderId;
 
 export interface EngineFields {
   /** Raw, unnormalized; '' for engines with a fixed endpoint. */
@@ -19,56 +50,58 @@ export interface EngineFields {
   extraBody?: string;
 }
 
-/** Configured fields of an engine; undefined for a custom provider that does not exist. */
-export function engineFields(
-  config: Pick<ConfigV1, 'providers' | 'customProviders'>,
-  engine: Engine,
-): EngineFields | undefined {
+function builtinFields(providers: ConfigV1['providers'], engine: BuiltinEngine): EngineFields {
   switch (engine) {
     case 'google':
       return { baseURL: '', model: '' };
     case 'openai':
       return {
-        baseURL: config.providers.openai.baseURL,
-        model: config.providers.openai.model,
-        thinking: config.providers.openai.thinking === true,
-        extraBody: config.providers.openai.extraBody ?? '',
+        baseURL: providers.openai.baseURL,
+        model: providers.openai.model,
+        thinking: providers.openai.thinking === true,
+        extraBody: providers.openai.extraBody ?? '',
       };
     case 'deepseek':
       return {
         baseURL: '',
-        model: config.providers.deepseek.model,
-        thinking: config.providers.deepseek.thinking === true,
+        model: providers.deepseek.model,
+        thinking: providers.deepseek.thinking === true,
       };
     case 'gemini':
       return {
         baseURL: '',
-        model: config.providers.gemini.model,
-        thinking: config.providers.gemini.thinking === true,
+        model: providers.gemini.model,
+        thinking: providers.gemini.thinking === true,
       };
-    default: {
-      const custom = Object.hasOwn(config.customProviders, engine)
-        ? config.customProviders[engine]
-        : undefined;
-      return (
-        custom && {
-          baseURL: custom.baseURL,
-          model: custom.model,
-          extraBody: custom.extraBody ?? '',
-        }
-      );
-    }
   }
+}
+
+/** Configured fields of an engine; undefined for a custom provider that does not exist. */
+export function engineFields(
+  config: Pick<ConfigV1, 'providers' | 'customProviders'>,
+  engine: Engine,
+): EngineFields | undefined {
+  if (isBuiltinEngine(engine)) return builtinFields(config.providers, engine);
+  const custom = Object.hasOwn(config.customProviders, engine)
+    ? config.customProviders[engine]
+    : undefined;
+  return (
+    custom && {
+      baseURL: custom.baseURL,
+      model: custom.model,
+      extraBody: custom.extraBody ?? '',
+    }
+  );
 }
 
 /** OpenAI and custom providers let the user set the endpoint. */
 export function hasEditableBaseURL(engine: Engine): boolean {
-  return engine === 'openai' || !isBuiltinEngine(engine);
+  return engineTraits(engine).endpoint === 'editable';
 }
 
 /** Every engine but Google takes an API key (optional for custom providers). */
-export function takesApiKey(engine: Engine): engine is Exclude<Engine, 'google'> {
-  return engine !== 'google';
+export function takesApiKey(engine: Engine): engine is KeyedEngine {
+  return engineTraits(engine).keyed;
 }
 
 /** The change that stores one field of an engine; undefined when the engine has no such field. */
@@ -93,7 +126,10 @@ export function fieldChange(
       return { path: 'providers.deepseek.model', value };
     case 'gemini':
       return { path: 'providers.gemini.model', value };
-    default:
+    case 'google':
       return undefined;
+    default:
+      // A new built-in engine: without this its model name would silently never be saved.
+      return engine satisfies never;
   }
 }

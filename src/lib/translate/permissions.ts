@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { engineTraits } from '@/lib/config/engine-fields';
 import type { Engine } from '@/lib/config/types';
 import {
   BUILTIN_ORIGINS,
@@ -39,20 +40,19 @@ export async function checkEndpointPermission(
   return parsed;
 }
 
-const GOOGLE_ENDPOINT = 'https://translate.googleapis.com';
-
 /**
  * The single endpoint gate for every engine, run before any request. It makes
  * the same decision as the pages' `requiredHostPermission`: a built-in origin
  * passes as is; anything else must be https (or http on localhost) and hold the
- * optional host permission. Google ignores `baseURL`: its endpoint is fixed.
+ * optional host permission. Engines with a fixed endpoint ignore `baseURL`.
  */
 export async function checkEngineEndpoint(
   engine: Engine,
   baseURL: string,
   deps: PermissionDeps = defaultDeps,
 ): Promise<Result<EndpointOrigin>> {
-  const url = engine === 'google' ? GOOGLE_ENDPOINT : baseURL;
+  const { endpoint } = engineTraits(engine);
+  const url = endpoint === 'editable' ? baseURL : endpoint;
   const required = requiredHostPermission(url);
   if (!required.ok) return required;
   if (required.data === null) {
