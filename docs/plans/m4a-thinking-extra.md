@@ -187,7 +187,7 @@ content 的默认配置要多带 3 个字段（约 +12 B），为不让 content 
 4. **[建议] 主机名大写或带 `:443` 时不算官方端点**。`thinking-rules.ts` 改为 `new URL(normalizeBaseURL(baseURL)).href === 'https://api.openai.com/v1'`：主机名转小写、默认端口去掉，仍要求 https、无用户信息、无查询串；解析失败不算官方。用例：`https://API.openai.com/v1`、`https://api.openai.com:443/v1` 命中；`http://api.openai.com/v1`、`:8443`、带用户信息、带查询串、非 URL 不命中。变异：改回字符串比较，1 条失败。
 - 模型名保持区分大小写（OpenAI 的模型 id 本身区分大小写），不做转换。
 
-## 默认模型更换（2026-12-20，`fix/default-models`，#PR）
+## 默认模型更换（2026-12-20，`fix/default-models`，#109）
 - 原因：`gpt-5-mini` 于 2026-12-11 关停（[OpenAI 弃用页](https://developers.openai.com/api/docs/deprecations)，官方推荐 `gpt-6.1-terra`）；`deepseek-chat` 按 2026-04-24 公告自 2026-07-24 停用（[DeepSeek 更新日志](https://api-docs.deepseek.com/updates)），现用名是 `deepseek-flash`。
 - 选择：OpenAI 用 `gpt-6-luna`，标准价每百万 token 输入 $0.10、输出 $0.50，是 `gpt-6.1-terra`（$1 / $5）的十分之一；支持 Chat Completions、流式与 `reasoning_effort: "none"`（不传时默认 `medium`）。它是更低一档的模型，译文质量尚未用真实密钥验证；不满意就换 `gpt-6.1-terra`，它同在规则表的 `none` 组，不用改规则。
 - `deepseek-flash` 默认开启思考，现有的 `thinking: {"type": "disabled"}` 规则必须保留。
