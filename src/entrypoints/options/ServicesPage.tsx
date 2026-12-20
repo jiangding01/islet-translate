@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { i18n } from '#i18n';
+import { takesApiKey } from '@/lib/config/engine-fields';
 import {
   type ConfigV1,
   type CustomProviderId,
@@ -98,7 +99,7 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
                 isDefault={config.translation.engine === entry.id}
                 expanded={expanded === entry.id}
                 fresh={fresh === entry.id}
-                secret={entry.id === 'google' ? undefined : statuses?.[entry.id]}
+                secret={takesApiKey(entry.id) ? statuses?.[entry.id] : undefined}
                 onToggle={() => {
                   setExpanded(expanded === entry.id ? undefined : entry.id);
                   // The highlight and the automatic test happen once, right after adding.

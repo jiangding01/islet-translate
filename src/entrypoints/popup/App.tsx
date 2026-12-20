@@ -3,7 +3,7 @@ import { browser } from 'wxt/browser';
 import { i18n } from '#i18n';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { Select, type SelectOption } from '@/components/Select';
-import { engineFields, hasEditableBaseURL } from '@/lib/config/engine-fields';
+import { engineFields, hasEditableBaseURL, takesApiKey } from '@/lib/config/engine-fields';
 import type { ConfigV1, Engine, PageMode } from '@/lib/config/types';
 import { useConfig } from '@/lib/config/use-config';
 import {
@@ -293,7 +293,7 @@ function useReadiness(config: ConfigV1, statuses: Statuses | undefined) {
   return engineReadiness({
     engine,
     ...fields,
-    secret: engine === 'google' ? undefined : statuses?.[engine],
+    secret: takesApiKey(engine) ? statuses?.[engine] : undefined,
     granted,
   });
 }
@@ -529,7 +529,7 @@ function EngineSelect({
     const state = engineReadiness({
       engine: entry.id,
       ...fields,
-      secret: entry.id === 'google' ? undefined : statuses?.[entry.id],
+      secret: takesApiKey(entry.id) ? statuses?.[entry.id] : undefined,
       granted: pattern ? grants?.[pattern] : undefined,
     });
     return {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '@/lib/config/defaults';
 import type { EngineFields } from '@/lib/config/engine-fields';
-import { resolveProviderSettings, settingsFor } from './registry';
+import { resolveProviderSettings, settingsFor } from './provider-settings';
 
 const NO_THINKING = { thinking: { type: 'disabled' } };
 const OPENAI = 'https://api.openai.com/v1';

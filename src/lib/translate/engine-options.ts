@@ -1,5 +1,5 @@
 import { i18n } from '#i18n';
-import { engineFields, hasEditableBaseURL } from '@/lib/config/engine-fields';
+import { engineFields, hasEditableBaseURL, takesApiKey } from '@/lib/config/engine-fields';
 import type { BuiltinEngine, ConfigV1 } from '@/lib/config/types';
 import {
   builtinName,
@@ -43,7 +43,7 @@ export async function buildEngineOptions(input: EngineOptionsInput): Promise<Eng
       const readiness = engineReadiness({
         engine: entry.id,
         ...fields,
-        secret: entry.id === 'google' ? undefined : secrets[entry.id as SecretProviderId],
+        secret: takesApiKey(entry.id) ? secrets[entry.id] : undefined,
         granted,
       });
       const custom = entry.custom;

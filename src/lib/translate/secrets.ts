@@ -1,18 +1,17 @@
+import { type KeyedEngine, takesApiKey } from '@/lib/config/engine-fields';
 import { isPlainObject } from '@/lib/config/merge';
 import type { KeyValueStore } from '@/lib/config/repository';
-import { type CustomProviderId, isCustomProviderId } from '@/lib/config/types';
+import { BUILTIN_ENGINES, isCustomProviderId, isEngineId } from '@/lib/config/types';
 import { type AppError, appError } from '@/lib/errors';
 
 export const SECRETS_STORAGE_KEY = 'secrets';
 
 /** Built-in engines that take a key; custom providers are keyed by their id. */
-export const BUILTIN_SECRET_PROVIDERS = ['openai', 'deepseek', 'gemini'] as const;
-export type SecretProvider = (typeof BUILTIN_SECRET_PROVIDERS)[number] | CustomProviderId;
+export const BUILTIN_SECRET_PROVIDERS = BUILTIN_ENGINES.filter((engine) => takesApiKey(engine));
+export type SecretProvider = KeyedEngine;
 
 export function isSecretProvider(value: unknown): value is SecretProvider {
-  return (
-    (BUILTIN_SECRET_PROVIDERS as readonly unknown[]).includes(value) || isCustomProviderId(value)
-  );
+  return isEngineId(value) && takesApiKey(value);
 }
 
 export interface SecretStatus {

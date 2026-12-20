@@ -1,3 +1,4 @@
+import { takesApiKey } from '@/lib/config/engine-fields';
 import { isExtraBodyValid } from '@/lib/config/extra-body';
 import { type ConfigV1, CUSTOM_PROVIDER_LIMITS, type Engine, isEngineId } from '@/lib/config/types';
 import { type AppError, appError, type Result } from '@/lib/errors';
@@ -13,7 +14,8 @@ import { forbiddenSenderError } from '@/lib/messaging/sender';
 import type { TranslationCache } from './cache';
 import { checkEngineEndpoint } from './permissions';
 import { buildPrompt } from './prompt';
-import { getAdapter as registryAdapter, settingsFor } from './providers/registry';
+import { settingsFor } from './provider-settings';
+import { getAdapter as registryAdapter } from './providers/registry';
 import type { Scheduler } from './scheduler';
 import { cleanApiKey, isSecretProvider, type SecretStore } from './secrets';
 import type { ProviderAdapter } from './types';
@@ -103,7 +105,7 @@ export function createAdminHandlers(deps: AdminDeps) {
     const draft = parseDraft(rawDraft);
     const { engine } = draft;
     const model = draft.model.trim();
-    if (engine !== 'google' && model === '') {
+    if (takesApiKey(engine) && model === '') {
       throw appError('config', 'config/model-required', 'Model is required');
     }
     if (draft.extraBody !== undefined && !isExtraBodyValid(draft.extraBody)) {
@@ -121,10 +123,7 @@ export function createAdminHandlers(deps: AdminDeps) {
 
     // The draft key lives in this stack frame only.
     const draftKey = draft.apiKey === undefined ? '' : cleanApiKey(draft.apiKey);
-    const apiKey =
-      engine === 'google'
-        ? undefined
-        : draftKey || (await deps.secrets.get(engine as SecretProviderId));
+    const apiKey = takesApiKey(engine) ? draftKey || (await deps.secrets.get(engine)) : undefined;
     const redact = (text: string) => (draftKey ? text.split(draftKey).join('***') : text);
 
     const config = await deps.getConfig();
