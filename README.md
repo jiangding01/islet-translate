@@ -161,7 +161,7 @@ Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, an
 | `npm run test:watch` | Vitest in watch mode |
 | `npm run test:e2e` | Smoke end-to-end tests in a real Chrome for Testing. Run `npm run build` first. Chrome is found via the `CHROME` environment variable, then the newest build in the Playwright cache (see `scripts/lib/find-chrome.mjs`). Not part of `npm run check` |
 | `npm run check:build` | Checks the manifest, the entry files it references, and `_locales` against the `__MSG_*__` strings in the manifest |
-| `npm run check:size` | Gzip size budget per entry (table below) |
+| `npm run check:size` | Gzip size budget per entry (see below) |
 | `npm run check:contrast` | Contrast of the color tokens: text at least 4.5:1, controls and focus rings at least 3:1, in light and dark |
 | `npm run check:i18n` | Locale files have the same keys and placeholders. Source code may not contain hard-coded Chinese, so interface copy lives only in `src/locales/*.yml`. Opt out with an `i18n-ignore` comment. The baseline is at zero. |
 | `npm run build:icons` | Regenerates the extension icons in `public/icon` and `docs/assets/icon` |
@@ -169,17 +169,7 @@ Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, an
 
 ### Size budget
 
-`npm run check:size` enforces these gzip limits. The phonetic word lists have their own: 40 KB per shard and 2 MB per accent.
-
-| Entry | Limit |
-| --- | --- |
-| content | 7.75 KB |
-| page-runtime | 28 KB |
-| selection-runtime | 19 KB |
-| palette-runtime | 18 KB |
-| background | 60 KB |
-| popup | 90 KB |
-| options | 150 KB |
+`npm run check:size` prints the gzip size, limit and headroom of every entry, and fails when one is over. The limits and the rules for raising them are in [`scripts/check-size.mjs`](scripts/check-size.mjs): strict for the content script, which runs on every page, and with room to grow for the modules loaded on demand and the background.
 
 ### Continuous integration
 
@@ -274,7 +264,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 ├── src/
 │   ├── entrypoints/
 │   │   ├── background.ts        # Service worker: the only config writer, translation service, handlers
-│   │   ├── content.ts           # Content script (first-load bootstrap, about 7 KB)
+│   │   ├── content.ts           # Content script (first-load bootstrap, kept small)
 │   │   ├── page-runtime.ts      # On-demand module: wires up a page translation session
 │   │   ├── selection-runtime.ts # On-demand module: loaded on the first selection, wires up the card
 │   │   ├── palette-runtime.ts   # On-demand module: loaded by the palette shortcut or the control bar's ⌘, wires up the palette

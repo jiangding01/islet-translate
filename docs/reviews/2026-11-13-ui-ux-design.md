@@ -488,6 +488,8 @@ manifest `commands` 最多只能声明 4 个建议快捷键，正好对应前 4 
 
 ### 6.3 性能预算（CI 中用 size-limit 卡住）
 
+> 2026-12-20 更新：gzip 体积上限与上调规则以 `scripts/check-size.mjs` 为准，下表的体积数字已被取代（也未采用 size-limit）；耗时、内存、LCP 等指标仍有效。
+
 | 项 | 预算（gzip） | 说明 |
 |---|---|---|
 | Content script 核心（DOM 遍历、插入、快捷键，**不含 React**） | ≤ 20KB JS | `document_idle` 注入，主线程执行 ≤ 10ms |

@@ -1,4 +1,14 @@
 // Gzip size budget for the production build. Zero dependencies on purpose.
+//
+// The budgets stop a bundle from growing unnoticed (a library pulled in by accident); they are
+// not there to count bytes. The numbers live here only: other documents point to this file.
+// Rules (user approved 2026-12-20):
+// - content is strict: it runs on every page. Over budget, slim it down or load the code on
+//   demand or per site first; otherwise ask the user, and raise it to a whole KB at once.
+// - The on-demand modules and the background have room on purpose: below the budget, no
+//   approval and no bookkeeping. Over it, ask the user once and set the new budget to about
+//   15% above the measured size, in whole KB, so that the next change does not hit it again.
+// - popup: see its entry. A new entry gets its first budget in the plan that adds it.
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -34,70 +44,48 @@ const runtimeFiles = (name) => resourceFiles.filter((file) => file === `${name}.
 const entries = [
   {
     name: 'content',
-    // First-screen bootstrap and selection watcher; the session and the card live in the
-    // on-demand modules below. Raised from 6KB in M3a (selection watch, approved).
-    // Raised to 7.5KB (2026-11-20, user approved, M3b plan): the hold-to-toggle watch.
-    // Raised to 7.75KB (2026-11-23, user approved, M3c plan): the palette loader, the page
-    // action table, the card/palette exclusion and the hold watch's own-host check.
-    // Raised to 8KB (user 2026-11-26 批准，M4 总方案, docs/plans/m4.md): the input runtime's
-    // loader and its message route (M4-E1).
+    // On every page, for as long as the tab is open: the bootstrap, the selection and hold
+    // watchers, and the loaders of the on-demand modules. Only for what runs on every site: a
+    // content script for some sites (e.g. subtitles on YouTube) needs an entry of its own, as
+    // this one adds up every content script in the manifest.
     budget: 8 * KB,
     files: manifest.content_scripts?.flatMap((script) => script.js ?? []) ?? [],
   },
   {
     name: 'page-runtime',
-    // Session, scanner, renderer and the page isle (M2b PR2). Tightened from 26KB in M3a:
-    // the full error copy table left the content bundles (the background now attaches
-    // `userMessage`), so the old headroom would hide it creeping back. Raise explicitly,
-    // never quietly. Raised to 25KB (2026-11-19, user approved, pre-release polish) when the
-    // status-note layout rule (one line, not squeezed in a flex box) took it to 24.03KB.
-    // Raised to 27KB (2026-11-20, user approved, M3b plan): the auto-start language check
-    // moved here from the content script, then the in-page shortcuts follow.
-    // Raised to 28KB (2026-11-23, user approved, M3c plan): the isle's Escape yields to the
-    // palette (PR1), then region translate/exclude and the isle's palette entry (PR4–PR6).
-    budget: 28 * KB,
+    // Session, scanner, renderer and the page isle. Also loaded without a click on the sites
+    // the user always translates.
+    budget: 32 * KB,
     files: runtimeFiles('page-runtime'),
   },
   {
     name: 'selection-runtime',
-    // The selection dot and card (M3a). Planned at 16KB; raised to 18KB after the M3a build
-    // measured 16.87KB, with the user's approval; raised to 19KB (2026-11-17, user approved)
-    // when UK/US phonetics took it to 18.02KB. Raise explicitly, never quietly.
-    budget: 19 * KB,
+    // The selection dot and card: loaded on the first selection, even one made only to copy.
+    budget: 22 * KB,
     files: runtimeFiles('selection-runtime'),
   },
   {
     name: 'palette-runtime',
-    // The command palette (M3c). Budget 15KB (2026-11-23, user approved, M3c plan): about
-    // 8KB in PR1, then quick translate (PR3) and the region picker (PR4). Raised to 18KB
-    // (2026-11-24, user approved) after PR3 measured 14.26KB; in effect from PR4 (the region
-    // picker). Raise explicitly, never quietly.
-    budget: 18 * KB,
+    // The command palette, quick translate and the region picker.
+    budget: 21 * KB,
     files: runtimeFiles('palette-runtime'),
   },
   {
     name: 'input-runtime',
-    // Text box translation (M4-E1): target rules, write-back, the bubble and its own Port.
-    // Budget 10KB (用户 2026-11-26 批准，M4 总方案, docs/plans/m4.md). Raise explicitly, never
-    // quietly.
-    budget: 10 * KB,
+    // Text box translation and polishing: target rules, write-back, the bubble, its own Port.
+    budget: 12 * KB,
     files: runtimeFiles('input-runtime'),
   },
   {
     name: 'background',
-    // Raised to 66KB (2026-11-26, user approved, M4 plan docs/plans/m4.md), in effect from
-    // M4-A (thinking rules and extra request body).
-    // Raised to 67KB (2026-11-30, user approved, M4-E2 plan section 9): the polish prompt, task
-    // parsing and branches, its error code, the second editable menu item and the settings
-    // page parameter took it to 66.17KB.
-    budget: 67 * KB,
+    // Compiled each time the service worker wakes up, but off the pages' main thread.
+    budget: 76 * KB,
     files: manifest.background?.service_worker ? [manifest.background.service_worker] : [],
   },
   {
     name: 'popup',
-    // Raised from 80KB in M1 3b: React DOM (~60KB) is a fixed cost and the panel now
-    // shares the settings page's select and engine view. Past 90KB, evaluate a lighter
-    // runtime before raising again.
+    // React DOM (about 60KB) is a fixed cost. Past 90KB, evaluate a lighter runtime (Preact)
+    // before raising this.
     budget: 90 * KB,
     files: manifest.action?.default_popup ? await pageScripts(manifest.action.default_popup) : [],
   },
@@ -123,7 +111,7 @@ for (const entry of entries) {
   rows.push({ entry: entry.name, gzip: total, budget: entry.budget, status: ok ? 'ok' : 'OVER' });
   entry.files.forEach((file, index) => {
     console.log(
-      `  ${entry.name.padEnd(12)} ${(sizes[index] / KB).toFixed(2).padStart(8)} KB  ${file}`,
+      `  ${entry.name.padEnd(18)} ${(sizes[index] / KB).toFixed(2).padStart(8)} KB  ${file}`,
     );
   });
 }
@@ -152,9 +140,9 @@ for (const [name, dir] of [
   const total = sizes.reduce((sum, size) => sum + size, 0);
   const largest = Math.max(...sizes);
   const over = shards.filter((_file, index) => (sizes[index] ?? 0) > SHARD_BUDGET);
-  for (const file of over) console.log(`  ${name.padEnd(12)} shard over budget: ${dir}/${file}`);
+  for (const file of over) console.log(`  ${name.padEnd(18)} shard over budget: ${dir}/${file}`);
   console.log(
-    `  ${name.padEnd(12)} ${shards.length} shards, largest ${(largest / KB).toFixed(2)} KB`,
+    `  ${name.padEnd(18)} ${shards.length} shards, largest ${(largest / KB).toFixed(2)} KB`,
   );
   const ok = total <= TABLE_BUDGET && over.length === 0;
   if (!ok) failed = true;
@@ -168,10 +156,12 @@ for (const [name, dir] of [
 }
 
 const format = (value) => (typeof value === 'number' ? `${(value / KB).toFixed(2)} KB` : value);
-console.log('\nentry        gzip         budget       status');
+const left = ({ gzip, budget }) => (typeof gzip === 'number' ? budget - gzip : '-');
+const line = (...cells) => cells.map((cell, i) => cell.padEnd(i === 0 ? 18 : 12)).join(' ');
+console.log(`\n${line('entry', 'gzip', 'budget', 'left')} status`);
 for (const row of rows) {
   console.log(
-    `${row.entry.padEnd(13)} ${format(row.gzip).padEnd(12)} ${format(row.budget).padEnd(12)} ${row.status}`,
+    `${line(row.entry, format(row.gzip), format(row.budget), format(left(row)))} ${row.status}`,
   );
 }
 
