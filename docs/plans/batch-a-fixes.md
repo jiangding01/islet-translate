@@ -92,7 +92,7 @@
 - A5 的 `OTHER`、`LANGUAGE` 等结束原因也按可重试的中断处理，最多多发一次请求。
 - A5 不改整页批量模式：`decodeLlmOutput` 已校验 JSON 是否闭合、条数和序号是否一致。
 
-### 实施记录（2026-12-22）
+### 实施记录（2026-12-22，#118）
 
 按方案实现。三处的单测和 `tests/e2e/ui.e2e.test.ts` 的「saves an API key once the focus is past "Show"」都先在旧代码上确认失败；A2 在真实 Chrome 里用键盘和鼠标各走一遍。`check` 审查（安全、对抗两位独立审查者）没有发现严重问题，按意见又改了两处：
 
