@@ -14,6 +14,7 @@ import { errorText } from '../error-text';
 import { message, type NoArgKey, uiLocale } from '../i18n';
 import type { InputRuntime, InputRuntimeDeps } from '../runtime-contract';
 import { deepActiveElement } from '../selection/watch';
+import { swallowKey } from '../swallow-key';
 import { type Bubble, type BubbleView, createBubble } from './bubble';
 import { changedScript } from './script';
 import {
@@ -277,10 +278,17 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     }, 0);
   }
 
+  /** Ends the watch for the Escape key being let go, if any. */
+  let unguard = () => {};
+
   function onKey(event: KeyboardEvent) {
-    // Escape cancels a request in flight (or its write-back); otherwise it is the page's.
+    // Escape cancels a request in flight (or its write-back); otherwise it is the page's. One
+    // press, one layer: the page must not close its dialog, and the box in it, as well.
     if (event.key !== 'Escape' || event.isComposing || !inFlight()) return;
     event.preventDefault();
+    event.stopImmediatePropagation();
+    unguard();
+    unguard = swallowKey(win, event.code || event.key);
     close();
   }
 
@@ -301,8 +309,9 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
   function listen() {
     if (listening) return;
     listening = true;
+    // The window's capture phase comes first: a dialog may have taken the document's already.
     for (const [type, handler] of LISTENERS) {
-      doc.addEventListener(type, handler as EventListener, true);
+      win.addEventListener(type, handler as EventListener, true);
     }
     unwatch = deps.watchConfig(() => close());
   }
@@ -311,7 +320,7 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     if (!listening) return;
     listening = false;
     for (const [type, handler] of LISTENERS) {
-      doc.removeEventListener(type, handler as EventListener, true);
+      win.removeEventListener(type, handler as EventListener, true);
     }
     unwatch?.();
     unwatch = undefined;
@@ -762,6 +771,7 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
       if (disposed) return;
       close();
       disposed = true;
+      unguard();
       bubble.dispose();
       port.dispose();
     },

@@ -160,6 +160,8 @@ interface Task {
   adapter: ProviderAdapter;
   context: TaskContext;
   persist: ScheduleRequest['persist'];
+  /** When it was submitted. */
+  since: number;
   deadline: number;
   /** Set for interactive (stream) submissions. */
   stream: StreamSink | undefined;
@@ -197,6 +199,8 @@ interface CooldownState {
   /** Set by a 429; cleared only by a successful probe started after the latest 429. */
   recovering: boolean;
   probeInFlight: boolean;
+  /** The latest 429. */
+  error?: AppError;
   /** Bumped on every 429, so an older request's late success cannot end recovery. */
   epoch: number;
 }
@@ -510,7 +514,10 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
   function expire(job: Job) {
     if (job.state === 'done') return;
     if (job.state === 'running') job.controller?.abort();
-    const error = timeoutError();
+    // Kept waiting by a pause for a rate limit: that is what the reader should hear about.
+    const { recovering, cooldownUntil, error: limit } = cooldownState(job.task.cooldownKey);
+    const held = job.state === 'queued' && recovering && cooldownUntil > job.task.since;
+    const error = (held && limit) || timeoutError();
     settle(job, () => failure(error));
     pump();
   }
@@ -692,6 +699,7 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
     if (!result.ok && result.error.kind === 'rate-limit') {
       cooldown.epoch += 1;
       cooldown.recovering = true;
+      cooldown.error = result.error;
       const pause = Math.min(result.error.retryAfterMs ?? DEFAULT_COOLDOWN_MS, MAX_COOLDOWN_MS);
       cooldown.cooldownUntil = Math.max(cooldown.cooldownUntil, now() + pause);
     }
@@ -713,9 +721,8 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
       const delay =
         error.retryAfterMs ?? RETRY_BASE_MS * 2 ** job.retries * (1 + random() * RETRY_JITTER);
       if (now() + delay >= job.task.deadline) {
-        // Not enough time left for another attempt.
-        const timeout = timeoutError();
-        settle(job, () => failure(timeout));
+        // Not enough time left for another attempt: this one's error is the reason.
+        settle(job, () => failure(error));
         return;
       }
       job.retries += 1;
@@ -807,6 +814,7 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
       adapter,
       context: request.context,
       persist: request.persist,
+      since: now(),
       deadline:
         now() +
         Math.min(

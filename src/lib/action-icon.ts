@@ -39,7 +39,8 @@ export function createActionIcon(deps: ActionIconDeps): ActionIcon {
   };
 
   const show = async (tabId: number, status: PageStatus) => {
-    if ((shown.get(tabId) ?? 'idle') === status) return;
+    // An unknown tab may still have a dot: the service worker restarts, its icons stay.
+    if (shown.get(tabId) === status) return;
     shown.set(tabId, status);
     try {
       await deps.setIcon({ tabId, imageData: await imagesFor(status) });

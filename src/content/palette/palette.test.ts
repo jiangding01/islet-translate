@@ -262,6 +262,20 @@ describe('opening', () => {
     }
   });
 
+  it('opens, and stays open, when the whole page is what is in full screen', async () => {
+    const p = await setup();
+    const { documentElement: value } = document;
+    Object.defineProperty(document, 'fullscreenElement', { value, configurable: true });
+    try {
+      await p.open();
+      expect(p.host()?.hasAttribute('data-open')).toBe(true);
+      document.dispatchEvent(new Event('fullscreenchange'));
+      expect(p.host()?.hasAttribute('data-open')).toBe(true);
+    } finally {
+      Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+    }
+  });
+
   it('joins an open modal dialog (outside it everything is inert)', async () => {
     const dialog = document.createElement('dialog');
     document.body.append(dialog);

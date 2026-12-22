@@ -32,6 +32,83 @@ describe('parseCaptions', () => {
     ]);
   });
 
+  it('shows once what a file says twice at the same time', () => {
+    const twice = [event(0, 2000, 'Hello\nthere.'), event(0, 3000, 'Hello there.')];
+    expect(parse(...twice, event(3000, 1000, 'Next.'))).toEqual([
+      { start: 0, end: 3000, text: 'Hello there.' },
+      { start: 3000, end: 4000, text: 'Next.' },
+    ]);
+  });
+
+  it('shows each line of rolling captions once', () => {
+    const rolling = [
+      event(0, 2000, 'one'),
+      event(2000, 2000, 'one\ntwo'),
+      event(4000, 2000, 'one\ntwo\nthree'),
+      event(6000, 2000, 'two\nthree\nfour'),
+      event(8000, 2000, 'four\nfour'),
+      event(10_000, 2000, 'new\nlines'),
+    ];
+    expect(parse(...rolling).map(({ start, text }) => [start, text])).toEqual([
+      [0, 'one'],
+      [2000, 'two'],
+      [4000, 'three'],
+      [6000, 'four'],
+      [8000, 'four'],
+      [10_000, 'new lines'],
+    ]);
+  });
+
+  it('shows a line once that rolls up and then stands alone, or comes twice', () => {
+    const texts = ['one', 'one\ntwo', 'two', 'two\nthree', 'three', 'three\nfour'];
+    const rolling = texts.map((text, i) => event(i * 1000, 1000, text));
+    expect(parse(...rolling, event(5000, 1500, 'three\nfour'))).toEqual([
+      { start: 0, end: 1000, text: 'one' },
+      { start: 1000, end: 3000, text: 'two' },
+      { start: 3000, end: 5000, text: 'three' },
+      { start: 5000, end: 6500, text: 'four' },
+    ]);
+  });
+
+  it('takes a line said again after a silence for a new one', () => {
+    const rolling = ['a', 'a\nb', 'b\nc', 'c\nd', 'd\nThank you.'].map((text, i) =>
+      event(i * 2000, 2000, text),
+    );
+    const again = [event(70_000, 2000, 'Thank you.'), event(80_000, 2000, 'Thank you.\nBye.')];
+    expect(parse(...rolling, ...again).slice(-3)).toEqual([
+      { start: 8000, end: 10_000, text: 'Thank you.' },
+      { start: 70_000, end: 72_000, text: 'Thank you.' },
+      { start: 80_000, end: 82_000, text: 'Thank you. Bye.' },
+    ]);
+  });
+
+  it('keeps a refrain, however often it comes', () => {
+    const verse = ['Let it go', "Let it go\nCan't hold it back", 'Let it go', 'Let it go'];
+    const others = Array.from({ length: 9 }, (_, i) => `line ${i}`);
+    const song = [1, 2, 3].flatMap((n) => [...others.map((text) => `${text} of ${n}`), ...verse]);
+    expect(parse(...song.map((text, i) => event(i * 1000, 1000, text)))).toMatchObject(
+      song.map((text) => ({ text: text.replace('\n', ' ') })),
+    );
+  });
+
+  it('keeps a line that is sung twice', () => {
+    const song = [
+      event(0, 2000, 'Let it go,\nlet it go'),
+      event(2000, 2000, "let it go\nCan't hold it back"),
+      event(4000, 2000, 'I am one\nwith the wind'),
+      event(6000, 2000, 'Here I stand\nand here I stay'),
+    ];
+    expect(parse(...song)[1]?.text).toBe("let it go Can't hold it back");
+    // One caption of two lines, among captions of one.
+    const lines = ['Let it go', "Let it go\nCan't hold it back", 'Let it go', 'Turn away'];
+    expect(parse(...lines.map((text, i) => event(i * 1000, 1000, text)))).toMatchObject([
+      { text: 'Let it go' },
+      { text: "Let it go Can't hold it back" },
+      { text: 'Let it go' },
+      { text: 'Turn away' },
+    ]);
+  });
+
   it('ends a caption without a duration at the next one, and the last after 5 s', () => {
     expect(parse(event(0, undefined, 'a'), event(900, 0, 'b'))).toEqual([
       { start: 0, end: 900, text: 'a' },
@@ -44,9 +121,11 @@ describe('parseCaptions', () => {
     const started = performance.now();
     const [one] = parse(event(0, 1000, 'é—\n'.repeat(200_000)));
     expect(one?.text).toHaveLength(599_999);
-    const text = '字'.repeat(40);
-    const together = parse(...Array.from({ length: MAX_SEGMENTS }, () => event(0, 1000, text)));
-    expect(together[0]?.text).toHaveLength(40 * MAX_SEGMENTS);
+    const text = (index: number) => String(index).padStart(40, '字');
+    const together = parse(
+      ...Array.from({ length: MAX_SEGMENTS }, (_, index) => event(0, 1000, text(index))),
+    );
+    expect(together[0]?.text).toHaveLength(41 * MAX_SEGMENTS - 1);
     expect(performance.now() - started).toBeLessThan(5000);
   });
 
@@ -182,6 +261,21 @@ describe('toSentences', () => {
     ]);
   });
 
+  it('knows the ends of sentences in other scripts, and behind other quotes', () => {
+    for (const [first, second] of [
+      ['كيف حالك؟', 'أنا بخير'],
+      ['یہ ایک جملہ ہے۔', 'یہ دوسرا ہے'],
+      ['यह एक वाक्य है।', 'यह दूसरा है'],
+      ['Он сказал: «Привет.»', 'Потом ушёл'],
+      ['Il a dit : « Bonjour. »', 'Puis rien'],
+      ['Er sagte: »Hallo.«', 'Dann ging er'],
+      ['What⁉', 'Really'],
+      ['Really‼', 'Yes'],
+    ] as const) {
+      expect(texts(...lines(first, second))).toEqual([first, second]);
+    }
+  });
+
   it('breaks at a pause of more than half a second', () => {
     const at = (gap: number) =>
       texts({ start: 0, end: 1000, text: 'a' }, { start: 1000 + gap, end: 3000, text: 'b' });
@@ -315,6 +409,41 @@ describe('toSentences, automatic captions', () => {
       'one two three four five six seven eight nine ten eleven',
       'twelve thirteen fourteen fifteen sixteen',
     ]);
+  });
+
+  it('never after a word that leads on to the next, however long the wait', () => {
+    expect(
+      split(
+        'we found a way to make the results of this work open to the 200 people 100 who need them for their own work',
+        50,
+      ),
+    ).toEqual([
+      'we found a way to make the results of this work open to the people',
+      'who need them for their own work',
+    ]);
+    // Nor before a joining word, where that would leave such a word behind.
+    expect(
+      split(
+        'this is the only house on the whole street in which nobody 200 ever wanted to live for more than a year',
+        50,
+      ),
+    ).toEqual([
+      'this is the only house on the whole street in which nobody',
+      'ever wanted to live for more than a year',
+    ]);
+    // Nor after a joining word, too early in the line to break before it.
+    expect(
+      split(
+        'someone had to tell them about all because 200 nobody 100 else around here ever wanted to say one word',
+        50,
+      )[0],
+    ).toBe('someone had to tell them about all because nobody');
+  });
+
+  it('after such a word all the same when there is no other', () => {
+    const lines = split('the '.repeat(60).trim(), 50);
+    expect(lines.join(' ')).toBe('the '.repeat(60).trim());
+    expect(Math.max(...lines.map(textWidth))).toBeLessThanOrEqual(84);
   });
 
   it('with nothing to go by, as late as it can', () => {

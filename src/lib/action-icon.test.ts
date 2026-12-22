@@ -18,9 +18,15 @@ describe('action icon', () => {
     expect(setIcon).toHaveBeenCalledTimes(3);
   });
 
-  it('does nothing for an idle tab and clears a dot on navigation', async () => {
+  it('clears a dot it does not know of: the service worker may have restarted since', async () => {
     const { icon, setIcon } = setup();
     await icon.show(1, 'idle');
+    await icon.show(1, 'idle');
+    expect(setIcon.mock.calls).toMatchObject([[{ tabId: 1, imageData: { status: 'idle' } }]]);
+  });
+
+  it('does nothing for a tab without a dot, and clears one on navigation', async () => {
+    const { icon, setIcon } = setup();
     await icon.reset(1);
     expect(setIcon).not.toHaveBeenCalled();
     await icon.show(1, 'done');

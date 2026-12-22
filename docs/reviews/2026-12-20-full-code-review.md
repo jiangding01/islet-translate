@@ -67,9 +67,9 @@
 
 | 编号 | 级别 | 问题 | 位置 | 触发与后果 | 修法方向 | 核实 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| C1 | P2 | 限流被报成超时 | [`scheduler.ts:702-706`](../../src/lib/translate/scheduler.ts)、`:370` | 429 带 `Retry-After: 60` 而机器翻译时限只有 30 秒，用 `timeoutError()` 结算；同一冷却键下排队的其他任务也被报成超时。页面显示「请求超时」，用户看不出是限流。 | 时限不够重试时，用原来的限流错误结算 | 已核 | |
+| C1 | P2 | 限流被报成超时 | [`scheduler.ts:702-706`](../../src/lib/translate/scheduler.ts)、`:370` | 429 带 `Retry-After: 60` 而机器翻译时限只有 30 秒，用 `timeoutError()` 结算；同一冷却键下排队的其他任务也被报成超时。页面显示「请求超时」，用户看不出是限流。 | 时限不够重试时，用原来的限流错误结算 | 已核 | 已修（#123）：重试等不及截止时间，或排队等限流恢复而超时的，都报限流 |
 | C2 | P2 | 段落时限从提交起算，包含排队时间 | `scheduler.ts:797-802`、`:465`、`:506-512` | LLM 并发 3、时限 180 秒。慢的思考模型或两个标签页同时翻译时，排在后面的批次没发出就超时，正在流式的批次被中途中止，token 白花且不入缓存。 | 时限从开始执行起算，排队另设上限 | 读码 | |
-| C3 | P2 | 工具栏状态点在后台回收后清不掉 | [`action-icon.ts:42`](../../src/lib/action-icon.ts)、`background.ts:149-152` | 翻译完成后后台被回收，`shown` 丢失；用户点「显示原文」，新后台收到 `idle` 后因 `(shown.get(tabId) ?? 'idle') === 'idle'` 早退。点一直留到下次整页导航。开着后台的开发者工具时不回收，所以开发时不易发现；现有单测把早退当成预期。 | 未知标签页收到 `idle` 也照常 `setIcon` | 已核 | |
+| C3 | P2 | 工具栏状态点在后台回收后清不掉 | [`action-icon.ts:42`](../../src/lib/action-icon.ts)、`background.ts:149-152` | 翻译完成后后台被回收，`shown` 丢失；用户点「显示原文」，新后台收到 `idle` 后因 `(shown.get(tabId) ?? 'idle') === 'idle'` 早退。点一直留到下次整页导航。开着后台的开发者工具时不回收，所以开发时不易发现；现有单测把早退当成预期。 | 未知标签页收到 `idle` 也照常 `setIcon` | 已核 | 已修（#123） |
 | C4 | P2 | 无表头 CSV 里「逗号 + 空格 + 引号」的单元格被静默读错 | [`transfer.ts:253`](../../src/lib/glossary/transfer.ts)、`:207-216` | `foo, "bar, baz"`：空格先进了单元格，引号被当成字面量，逗号再把它切开，译文变成 `"bar`。无表头时该行仍以新词条导入。 | 判断开引号前先忽略前导空白 | 读码 | |
 | C5 | P3 | Gemini 配额耗尽被当成普通限流 | `providers/errors.ts:80-106` | `hasQuotaCode` 只认 OpenAI 的 `insufficient_quota`。日配额用完时按 2 秒默认冷却重试，整页每个批次都白发两次请求，会话也不暂停。 | 识别 `RESOURCE_EXHAUSTED` 与响应体里的重试时间 | 待验（Gemini 响应格式凭记忆，先抓一次真实响应） | |
 | C6 | P3 | 缓存层失败时关掉的不是出错的那个连接 | `cache.ts:133-146` | 任务 A 用旧连接失败较晚，此时 `dbPromise` 已指向新连接，A 的 catch 把健康连接关掉，后续事务抛 `InvalidStateError`。一次故障放大成一串缓存未命中，会自愈。 | catch 里只关自己拿到的那个连接 | 读码 | |
@@ -87,11 +87,11 @@
 | 编号 | 级别 | 问题 | 位置 | 触发与后果 | 修法方向 | 核实 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | D1 ★ | P2 | 划词小点与卡片在模态对话框和全屏下不可见 | [`card.ts:543`](../../src/content/selection/card.ts)、`:616-618` | 宿主固定挂在 `<html>` 下，被顶层元素盖住，对话框外整体 inert。从右键菜单或快捷键打开时请求照发，卡片不可见。 | 照搬 `bubble.ts:170-177` 的 `dialogOf`；全屏元素四处都没处理，一并补 | 已核 | |
-| D2 | P2 | 输入翻译按 Esc 取消时网页也会收到 | [`input/session.ts:272-277`](../../src/content/input/session.ts) | 只有 `preventDefault`。在按 Esc 关闭编辑器的站点（聊天应用的编辑消息、撰写弹窗），取消翻译的同时可能关掉编辑器或丢草稿。 | `inFlight()` 为真时补 `stopImmediatePropagation()` | 已核 | |
+| D2 | P2 | 输入翻译按 Esc 取消时网页也会收到 | [`input/session.ts:272-277`](../../src/content/input/session.ts) | 只有 `preventDefault`。在按 Esc 关闭编辑器的站点（聊天应用的编辑消息、撰写弹窗），取消翻译的同时可能关掉编辑器或丢草稿。 | `inFlight()` 为真时补 `stopImmediatePropagation()` | 已核 | 已修（#123）：连同长按重复与松开一起拦下（`src/content/swallow-key.ts`，与指令台共用） |
 | D3 ★ | P2 | 灵岛展开后指针移进 iframe 不再收起 | `isle/isle.ts:1342-1373` | `pointerout` 的 `relatedTarget` 是 iframe 元素而非 null，`onPointerOut` 直接返回，之后顶层收不到任何事件。 | `relatedTarget` 是 IFRAME 或 FRAME 时按离开处理 | 待验 | |
 | D4 ★ | P2 | 区域选择期间点进 iframe，键盘失效 | `palette/pick.ts:416-426` | 焦点进了 frame，提示条仍写着「Esc 取消」，但 Esc、Enter、方向键都没反应；回到顶层左键点一下又会直接确认一个块。 | 加 `blur` 或 `focusin` 监听，对照 `palette.ts:1136-1141` | 读码 | |
 | D5 | P2 | 区域选择框不跟随布局变化 | `palette/pick.ts:318-349` | 「选择不翻译的区域」只在整页翻译进行中可用，此时译文正不断插入视口。框停在旧位置，与实际会被确认的块对不上。 | 对当前块挂 ResizeObserver，或选择期间每帧重算 | 读码 | |
-| D6 ★ | P2 | `<html>` 自身全屏时指令台打不开 | `palette/palette.ts:1359`、`:1155` | 阅读模式、幻灯片常用 `documentElement.requestFullscreen()`。此时宿主本来能显示，但 `openPalette` 见到 `fullscreenElement` 就静默返回。 | 只在全屏元素不是 `documentElement` 时拒绝 | 读码 | |
+| D6 ★ | P2 | `<html>` 自身全屏时指令台打不开 | `palette/palette.ts:1359`、`:1155` | 阅读模式、幻灯片常用 `documentElement.requestFullscreen()`。此时宿主本来能显示，但 `openPalette` 见到 `fullscreenElement` 就静默返回。 | 只在全屏元素不是 `documentElement` 时拒绝 | 读码 | 已修（#123）：真实 Chrome 里待手验（无头模式不允许网页全屏） |
 | D7 | P2 | 翻译失败只靠小点变色表达 | `isle/isle.ts:928-945`、`isle/styles.ts:21,26` | 播报区只播「开始」和「完成」，读屏用户不知道失败；10px 小点从琥珀变珊瑚，红绿色弱者难分辨。 | 失败时播报，并加形状或图标区分。新文案需用户确认 | 读码 | |
 | D8 ★ | P2 | 在指令台或灵岛里点击，网页的「点外面关闭」会触发 | `palette/palette.ts:146-158`、`isle/isle.ts:1438-1442` | 隔离列表只有按键和输入类事件，`pointerdown`、`click`、`wheel` 会以宿主为目标冒泡到网页。网页自绘的弹层被关掉；劫持滚轮的站点在列表上滚轮会翻页。 | 隔离列表补上指针与滚轮事件 | 读码 | |
 | D9 ★ | P2 | 灵岛宿主被网页移除后不会自愈 | `isle/isle.ts:830-842`、`:909-923` | 网页整体替换 `<html>` 的子节点后，灵岛在本次会话内消失。指令台与选择框都查了 `isConnected`，只有灵岛没查。触发频率未知。 | 状态更新时检查 `isConnected` 并重挂 | 读码 | |
@@ -107,9 +107,9 @@
 
 | 编号 | 级别 | 问题 | 位置 | 触发与后果 | 修法方向 | 核实 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| E1 | P2 | 弹窗显示模式切换失败后不回滚 | [`popup/App.tsx:406-407`](../../src/entrypoints/popup/App.tsx)、`:486-489` | 点「仅译文」后 `page.setMode` 失败，`state.mode` 没变，effect 不重跑，滑块停在错误一侧。 | 失败时回滚，参照 `page-session.ts:135` | 读码 | |
+| E1 | P2 | 弹窗显示模式切换失败后不回滚 | [`popup/App.tsx:406-407`](../../src/entrypoints/popup/App.tsx)、`:486-489` | 点「仅译文」后 `page.setMode` 失败，`state.mode` 没变，effect 不重跑，滑块停在错误一侧。 | 失败时回滚，参照 `page-session.ts:135` | 读码 | 已修（#123） |
 | E2 | P2 | 对话框在矮窗口或内容长时底部按钮被裁掉 | `options.module.css:863-865` | `.dialog` 顶部外边距 96px，没有自设 `max-height`。导入一个有几十行无效行的 CSV 时，「导入」「重新选择」落到视口外。 | `max-height: calc(100dvh - 112px)`，中段滚动、页脚固定 | 待验（从 CSS 推断） | |
-| E3 | P2 | Chrome 应用商店页面提示「需要刷新这个网页」 | `popup/inspect-page.ts:29`、`panel-state.ts:18-20` | 商店页是 https，通过了协议判断，但内容脚本永远注入不了。刷新永远无效。 | 对已知受限主机直接归为 blocked | 读码 | |
+| E3 | P2 | Chrome 应用商店页面提示「需要刷新这个网页」 | `popup/inspect-page.ts:29`、`panel-state.ts:18-20` | 商店页是 https，通过了协议判断，但内容脚本永远注入不了。刷新永远无效。 | 对已知受限主机直接归为 blocked | 读码 | 已修（#123） |
 | E4 | P2 | 密钥状态不跟随存储变化 | `options/hooks.ts:29-45`、`popup/App.tsx:70-72` | 标签页 A 换了密钥，标签页 B 或已打开的弹窗仍显示旧后缀。两次读取都失败时，内置引擎一直显示「未配置」，要重载页面。 | 监听密钥存储的变化后重新拉取。若先做 A3，改为后台广播 | 读码 | |
 | E5 | P3 | 文本字段保存失败后草稿与已存值分叉 | `EngineItem.tsx:118-178` | 模型或名称失焦提交失败时只有 6 秒顶部提示；输入框保留新值，连通测试用草稿并可能通过。 | 字段级错误提示，或失败时回填已存值 | 读码 | |
 | E6 | P3 | 术语库只读时「添加、编辑、删除」仍可点 | `GlossaryPage.tsx:181`、`:259-278` | 导入导出已按 `readOnly` 禁用，这三个没有，用户填完表单才被后台拒绝。 | 一并禁用 | 读码 | |

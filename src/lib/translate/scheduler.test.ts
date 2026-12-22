@@ -354,13 +354,13 @@ describe('scheduler: retries', () => {
     expect(net.calls).toHaveLength(1);
   });
 
-  it('gives up with a timeout when the retry wait would pass the deadline', async () => {
+  it('gives up when the retry wait would pass the deadline, and says why', async () => {
     const { net, scheduler, submit } = setup();
     const { results } = submit(['a']);
     await at(0);
     net.calls[0]?.reply({ status: 429, retryAfterMs: 40_000 }); // MT deadline is 30s
     await at(1);
-    expect(results).toEqual([err('network/timeout')]);
+    expect(results).toEqual([err('rate-limit/too-many-requests')]);
     expect(scheduler.inspect()).toMatchObject({ waiting: 0, queued: 0, segments: 0 });
     await at(60_000);
     expect(net.calls).toHaveLength(1);
@@ -541,6 +541,42 @@ describe('scheduler: cooldown hardening', () => {
     expect(net.calls).toHaveLength(1);
     await at(60_000);
     expect(net.bodies()).toEqual([['a'], ['b']]);
+  });
+
+  it('blames the rate limit for what its pause kept waiting past the deadline', async () => {
+    const { net, submit } = setup();
+    const { results } = submit(['a', 'b']);
+    await at(0);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 60_000 }); // MT deadline is 30s
+    await at(30_000);
+    expect(results).toEqual([
+      err('rate-limit/too-many-requests'),
+      err('rate-limit/too-many-requests'),
+    ]);
+    // Once it has recovered, a timeout is a timeout again.
+    await at(60_000);
+    const probe = submit(['e']);
+    await at(60_100);
+    net.calls.at(-1)?.echo();
+    await at(60_200);
+    expect(probe.results).toEqual([ok('T:e')]);
+    const slow = submit(['f'], { deadlineMs: 5000 });
+    await at(65_300);
+    expect(slow.results).toEqual([err('network/timeout')]);
+  });
+
+  it('does not blame a rate limit that was over before the wait began', async () => {
+    const { net, submit } = setup();
+    submit(['a']);
+    await at(0);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 1000 });
+    await at(1000);
+    net.calls[1]?.reply({ status: 429, retryAfterMs: 1000 }); // the last attempt of a
+    // From now on nothing answers: one probe hangs, the others wait for it.
+    await at(5000);
+    const { results } = submit(['b', 'c', 'd']);
+    await at(35_000);
+    expect(results).toEqual(Array(3).fill(err('network/timeout')));
   });
 
   it('keeps cooldowns of different cooldown keys apart', async () => {

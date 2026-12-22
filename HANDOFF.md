@@ -1,4 +1,4 @@
-<!-- handoff: head=b71b77b branch=feat/m5-auto-captions updated=2026-12-22T17:32:12+08:00 by=claude-opus-5-6 -->
+<!-- handoff: head=cd399e2 branch=fix/auto-captions-weak-cut updated=2026-12-22T18:45:23+08:00 by=claude-opus-5-6 -->
 # HANDOFF：译屿 / Islet Translate
 
 > 本文给接手的 Agent 或开发者用，按顺序读完即可开工。与其他文档冲突时，以本文和第 2 节「文档地位」表中的权威文档为准。本文只写现状，不写流水账：进度写进 `CHANGELOG.md` 和 [`docs/history.md`](docs/history.md)。
@@ -16,11 +16,11 @@
 - 明确不做：账户、登录、订阅/会员、短码、Coco 等依赖账户的服务端接口（只保留 `AuthState` 恒匿名、`getTier()` 全放行、provider 注册表 3 个扩展点）；网页正文的文章模式；不常驻悬浮球；不兼容其他翻译扩展的私有类名。
 
 ## 2. 当前状态
-- 当前分支：`feat/m5-auto-captions`，已并入 `main`（482fde9），内容是字幕 PR 3（#122）。
+- 当前分支：`fix/auto-captions-weak-cut`，基于 `main`（cd399e2，字幕 PR 3 #122 已合并），内容是一批小修（#123）：自动字幕断句（d39a4d2）、字幕重复的行与其他文字的句末标点，以及全量审查的 C1、C3、D2、D6、E1、E3。
 - `main` 已合入的内容（M3c 全部 PR #70–#79、验收补丁 #80、设置页入口 #81、发版 #82、小批 PR① #83、PR② #87、依赖升级 #84–#86、DeepSeek 思考开关 #88、发版 v0.6.0 #89、路线图 #90、M4 总方案 #91、M4-A #92、M4-B #93、M4-C #95、文案修正 #96、设置页重做 #97、对话框统一 #98、M4-D #99、M4-E1 #100、M4-E2 #101、M4-F #102、发版 v0.7.0 #103、依赖升级 #104、输入撤销提示修正 #105、验收结论同步 #106、依赖升级 #107–#108、默认模型更换 #109、palette e2e 用例修正 #110、体积预算分级 #111、M3e PR0 引擎特征表 #112、全量审查文档 #113、M3e PR1 本地引擎 #114、YouTube 字幕实测文档 #115、M3e PR2 一键切换 #116、批次 A 的 PR 1 #117、PR 2 #118、字幕 PR 1 #119、PR 2 #120、浮层宿主修复 #121；v0.7.0 已发布）。
 - 未提交改动：无。`npx biome ci .` 有 1 条原有 CSS 警告。
 - 无关的未跟踪文件，不要一起提交：`.playwright-mcp/`、`docs/reviews/2026-11-30-m4-acceptance-for-codex.md`。
-- 验证状态：截至字幕 PR 3，`npm run check` 通过，单测 3252 个（121 个文件）；本机 e2e 145 通过 2 跳过（含 `tests/e2e/hosts.e2e.test.ts` 的 4 个浮层宿主用例；含 `tests/e2e/captions.e2e.test.ts` 的 13 个字幕用例，用仿照 YouTube 的页面，**真实 YouTube 的基本显示已由用户手验，广告、换视频、断网恢复待反馈**；含 `tests/e2e/local.e2e.test.ts` 的 5 个本地引擎用例，用假的 `Translator`；**真实语言包下载与整页翻译已由用户在日常 Chrome 手验通过**，含 `tests/e2e/welcome.e2e.test.ts` 的 7 个欢迎页用例，含 `tests/e2e/polish.e2e.test.ts` 的 4 个润色用例与 `tests/e2e/input.e2e.test.ts` 的 10 个输入翻译用例；含 OpenAI 模拟服务下的 M4-A/B 用例与 `tests/e2e/glossary.e2e.test.ts` 的 5 个术语库用例，含 M4-D 导入导出；e2e 浏览器全局拒绝下载）；CI 必过：**check、dependency-review、analyze、e2e**（`main protection` 规则集：禁强推、禁删除、必须走 PR；需要强推时先临时停用规则集）。
+- 验证状态：截至这批小修，`npm run check` 通过，单测 3272 个（122 个文件）；本机 e2e 145 通过 2 跳过（含 `tests/e2e/hosts.e2e.test.ts` 的 4 个浮层宿主用例；含 `tests/e2e/captions.e2e.test.ts` 的 13 个字幕用例，用仿照 YouTube 的页面，**真实 YouTube 的基本显示已由用户手验，广告、换视频、断网恢复待反馈**；含 `tests/e2e/local.e2e.test.ts` 的 5 个本地引擎用例，用假的 `Translator`；**真实语言包下载与整页翻译已由用户在日常 Chrome 手验通过**，含 `tests/e2e/welcome.e2e.test.ts` 的 7 个欢迎页用例，含 `tests/e2e/polish.e2e.test.ts` 的 4 个润色用例与 `tests/e2e/input.e2e.test.ts` 的 10 个输入翻译用例；含 OpenAI 模拟服务下的 M4-A/B 用例与 `tests/e2e/glossary.e2e.test.ts` 的 5 个术语库用例，含 M4-D 导入导出；e2e 浏览器全局拒绝下载）；CI 必过：**check、dependency-review、analyze、e2e**（`main protection` 规则集：禁强推、禁删除、必须走 PR；需要强推时先临时停用规则集）。
 - 体积预算：上限、余量与规则以 `scripts/check-size.mjs` 为准（`npm run check:size` 输出余量），本文不再记数字。2026-12-20 用户批准分级：content（注入每个网页）维持 8 KB、从严；四个按需模块与 background 各留约 15%–20% 余量，上限以内不报批、不记账，取代此前「逐项报批」的做法，M3e 新增 provider 也不再单独报批。
 - 已发布版本：v0.2.0（#53）、v0.3.0（#60）、v0.4.0（#68）、v0.5.0（#82）、v0.6.0（#89）、v0.7.0（#103），仅 GitHub Release，暂不上架应用商店；打 `v*` 标签由 `.github/workflows/release.yml` 发布，**打 tag 前先问用户**。
 - 路线图：**M3c 已完成并随 v0.5.0 发布（方案 `docs/plans/m3c.md`）→ 体验债小批必做项已随 v0.6.0 发布（可选项待定）→ M4（术语库、`TranslateOptions`、专有名词保护；已完成并随 v0.7.0 发布）→ M3e Chrome 内置本地引擎（最小版本，已完成，方案 `docs/plans/m3e-local-engine.md`）→ M5（字幕、生词本与词典态）→ M6 → M7 → M8**。小批（用户 2026-11-24 同意，见核实文档第 6、7 节）：必做「LLM 批量逐段提交 + 增量解析」（新增 provider 的前置，已完成，先用 think 写方案过审，两条硬约束：顺序前缀规则、缓存延后写）；可选 Shadow DOM 测量 spike、浮层协调器重构（PR5 合并后）、边扫边注册。批次细节与验收见 `docs/reviews/2026-11-13-final-plan.md`。M3d 已完成（用户决定的拆分见 `docs/plans/m3d.md`），M3b 已完成并含从 M3d 移入的装饰符号剥离、版面安全，手动「不翻译此区域」已移到 M3c。
@@ -41,7 +41,7 @@
 - 「仅看译文」、翻译占位符、标签保护等实现细节以各 `docs/plans/*.md` 为准，这里不重复。
 
 ## 4. 待办
-1. **YouTube 字幕**（方案 [`docs/plans/m5-youtube-captions.md`](docs/plans/m5-youtube-captions.md)，用户 2026-12-22 批准）：PR 1 上传字幕的双语显示与设置开关（#119）、PR 2 播放器里的开关按钮（#120）、PR 3 自动字幕（#122）已完成。下一步：用户手验（重点是真实自动字幕的断句、日语等没有空格的语言、YouTube 自动翻译的字幕，以及广告、换视频、断网恢复），通过后评估发版。
+1. **YouTube 字幕**（方案 [`docs/plans/m5-youtube-captions.md`](docs/plans/m5-youtube-captions.md)，用户 2026-12-22 批准）：PR 1 上传字幕的双语显示与设置开关（#119）、PR 2 播放器里的开关按钮（#120）、PR 3 自动字幕（#122）已完成；之后又补了几处断句与去重的小修（#123，见方案最后两节）。用户决定手验通过后再发 v0.8.0。下一步：用户手验（重点是真实自动字幕的断句、日语等没有空格的语言、YouTube 自动翻译的字幕，以及广告、换视频、断网恢复），通过后评估发版。
    - 实测依据：`docs/reviews/2026-12-22-m5-youtube-captions-spike.md`（重点是「真实扩展验证」）。
    - YouTube 不给自动化浏览器返回字幕正文，正文只能由用户在日常 Chrome 里手验，步骤见方案「验证」。
 2. 体验债小批（核实文档第 6 节执行清单 #5–#8）：必做项 PR①「AI 批量逐段提交」已完成（#83；规则：顺序前缀才提前提交，只缓存经过整批校验的结果）；PR②「长度对照拦截 + 撤回重译」已完成（#87；整批校验失败时发撤回帧，页面撤下并重排，被撤回的段单段成批且永不撤回；不改提示词）；可选 `chore/shadow-dom-survey`（两个常用站待用户指定）、`refactor/overlay-coordinator`、`perf/scan-streaming-register`（带大页面 e2e 与「每段只发一次」断言）。
@@ -78,7 +78,7 @@
 | `docs/design/00–15`、`reference/*.json` | 旧方案，降级为功能参考；架构、协议、配置写法冲突时不采用 | 实现某功能时查行为细节 |
 | `docs/reviews/*.md` | 评审与核实记录（Codex、FluentRead 调研、UX 分诊等） | 需要取舍理由时读 |
 | `docs/reviews/2026-11-24-gemini-review-verification.md` | Gemini 架构审查的核实、裁决、执行清单与用户决定（小批、Preact、Shadow DOM 门槛） | 排 v0.5.0 后的工作、动 LLM 批量或扫描渲染前读 |
-| `docs/reviews/2026-12-20-full-code-review.md` | 全量代码审查（2026-12-20）：51 条问题按 A–E 五个修复批次加 F 结构性优化排好，**均未修**，修复由用户另行安排 | 排修复批次、动到表中所列文件前读；修掉一条就在「状态」列写 PR 号 |
+| `docs/reviews/2026-12-20-full-code-review.md` | 全量代码审查（2026-12-20）：51 条问题按 A–E 五个修复批次加 F 结构性优化排好，修到哪一条看「状态」列，其余由用户另行安排 | 排修复批次、动到表中所列文件前读；修掉一条就在「状态」列写 PR 号 |
 | `docs/reviews/2026-12-20-greenfield-design-and-roadmap.md` | 从头设计的取舍与迭代路线，**参考意见、未拍板**；第 5 节列出建议并入现行路线的项 | 排 M5 及之后的路线、评估重构时读 |
 | `docs/reviews/2026-12-22-m5-youtube-captions-spike.md` | YouTube 字幕获取实测：直接请求为空，要借播放器的令牌；CC 开着时换视频会自动请求；附沉浸式翻译的做法对照；真实扩展已验证可行，请求不一定带令牌；末节「建议」**未拍板** | 做 M5 字幕前读 |
 | `docs/history.md` / `docs/known-issues.md` | 历史归档（进度日志、各批次记录）/ 仍有效的已知限制与后续项 | 查历史、查遗留 |
