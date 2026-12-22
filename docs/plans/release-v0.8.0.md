@@ -1,6 +1,6 @@
 # 发版 v0.8.0 方案
 
-> 状态：用户 2026-12-23 批准，发版 PR 准备中；`v0.8.0` 标签在 PR 合并、main CI 全绿后经用户再次确认才推送（第 2 步）。做法沿用 [`release-v0.7.0.md`](release-v0.7.0.md)，发版工作流 `.github/workflows/release.yml` 本次不改。
+> 状态：用户 2026-12-23 批准，发版 PR #130；`v0.8.0` 标签在 PR 合并、main CI 全绿后经用户再次确认才推送（第 2 步）。做法沿用 [`release-v0.7.0.md`](release-v0.7.0.md)，发版工作流 `.github/workflows/release.yml` 本次不改。
 
 ## 现状（2026-12-23，main `58d2af2`）
 - `package.json` 版本 `0.7.0`，已有 `v0.7.0` 标签与 GitHub Release。main 的 CI 与 CodeQL 全绿。
