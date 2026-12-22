@@ -11,6 +11,8 @@ import type {
 } from '@/lib/messaging/protocol';
 import { createPacer, discoverUnits, type Unit } from './discover';
 import {
+  figureAround,
+  formulaAround,
   HOLD_BLOCK_CHARS,
   HOST_TAGS,
   isInlineElement,
@@ -24,7 +26,7 @@ import {
 import { errorText } from './error-text';
 import { routeKeyOf, watchMutations } from './mutations';
 import { pageIsInLanguage, sampleText } from './page-language';
-import { createRenderer, inViewport, type Renderer } from './render';
+import { createRenderer, inViewport, type Reading, type Renderer } from './render';
 import type { RegionKind } from './runtime-contract';
 import { injectStyles, removeStyles } from './styles';
 
@@ -324,17 +326,17 @@ export function createPageSession(deps: SessionDeps): PageSession {
     return id;
   }
 
-  /** Repeated re-insertion of the same text means a framework fight: give up on it. */
-  function allowReinsert(text: string): boolean {
+  /** Repeated re-insertion of the same source means a framework fight: give up on it. */
+  function allowReinsert({ digest }: Unit['seg']): boolean {
     const at = now();
-    const recent = (reinserts.get(text) ?? []).filter((time) => at - time < LOOP_WINDOW_MS);
+    const recent = (reinserts.get(digest) ?? []).filter((time) => at - time < LOOP_WINDOW_MS);
     if (recent.length >= LOOP_LIMIT) {
-      abandoned.add(text);
+      abandoned.add(digest);
       console.warn('[islet-translate] a page keeps removing a translation; leaving it alone');
       return false;
     }
     recent.push(at);
-    reinserts.set(text, recent);
+    reinserts.set(digest, recent);
     return true;
   }
 
@@ -438,7 +440,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
     let added = false;
     for (const unit of units) {
       // Held paragraphs alone: a too-long one is not marked (the page scan does that).
-      if (abandoned.has(unit.seg.text) || (unit.skipped && scope === 'units')) continue;
+      if (abandoned.has(unit.seg.digest) || (unit.skipped && scope === 'units')) continue;
       const list = unitsByRoot.get(unit.root);
       if (list) list.push(unit);
       else {
@@ -851,17 +853,19 @@ export function createPageSession(deps: SessionDeps): PageSession {
     return el;
   }
 
+  /** A unit's nodes without our own: a run found again ends with its translation. */
+  const source = (nodes: Node[]) => nodes.filter((node) => node.nodeName !== OWN_TAG);
+
   /**
    * The registered unit a freshly discovered one stands for (same root, shape and text,
    * still in the page), so its translation and state carry over; `kept` ones are taken.
    * The fresh unit was just segmented from the page, so the old one needs no segmenting
-   * again (a whole-page rescan would do it for every unit in one task): the same text is
-   * the same digest, a block's text is its children's, and a run must still be the same
+   * again (a whole-page rescan would do it for every unit in one task): a block's text is
+   * its children's, and a run must still be the same
    * nodes. Our own `et-tr` is in a run's nodes or not, and never in its text.
    */
   function known(unit: Unit, kept?: Set<Unit>): Unit | undefined {
     if (!unit.root.isConnected) return;
-    const source = (nodes: Node[]) => nodes.filter((node) => node.nodeName !== OWN_TAG);
     const nodes = source(unit.nodes);
     return (unitsByRoot.get(unit.root) ?? []).find((other) => {
       if (kept?.has(other) || other.kind !== unit.kind || other.seg.text !== unit.seg.text)
@@ -870,6 +874,22 @@ export function createPageSession(deps: SessionDeps): PageSession {
       const was = source(other.nodes);
       return was.length === nodes.length && was.every((node, index) => node === nodes[index]);
     });
+  }
+
+  /**
+   * The same text around another formula or code: the unit takes the page's own, and a
+   * translation already in is put in again with it, from memory. False when memory has none
+   * (the engine changed since): the unit has to be asked for again.
+   */
+  function redraw(unit: Unit, { nodes, seg }: Reading): boolean {
+    if (unit.seg.digest === seg.digest) return true;
+    const cached = translations.get(seg.text);
+    const placed = renderer?.has(unit);
+    if (placed && cached === undefined) return false;
+    // A run's translation goes in after its last node, which must not be the one coming out.
+    Object.assign(unit, { nodes: source(nodes), seg });
+    if (placed && cached !== undefined) queueRender(unit, cached);
+    return true;
   }
 
   /**
@@ -883,8 +903,9 @@ export function createPageSession(deps: SessionDeps): PageSession {
     const kept = new Set<Unit>();
     const fresh = found.filter((unit) => {
       const existing = known(unit, kept);
-      if (existing) kept.add(existing);
-      return !existing;
+      if (!existing || !redraw(existing, unit)) return true;
+      kept.add(existing);
+      return false;
     });
     const foundRoots = new Set(found.map((unit) => unit.root));
     for (const [unitRoot, units] of [...unitsByRoot]) {
@@ -892,7 +913,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
       const mayBeHidden = unitRoot.isConnected && !foundRoots.has(unitRoot);
       for (const unit of [...units]) {
         if (kept.has(unit)) continue;
-        if (mayBeHidden && renderer?.isCurrent(unit)) continue;
+        if (mayBeHidden && renderer?.reread(unit)) continue;
         forget(unit);
       }
     }
@@ -907,8 +928,10 @@ export function createPageSession(deps: SessionDeps): PageSession {
     for (const element of elements) {
       // Drafts only enter units through discovery, so blocking here is enough; existing
       // units are left alone so the editor's DOM is not touched while the user types.
-      if (protectedAncestor(element, doc.body)) continue;
-      const el = blockOf(element);
+      // A formula redrawn in place changes the sentence it is in.
+      const at = formulaAround(element)?.parentElement ?? element;
+      if (protectedAncestor(at, doc.body)) continue;
+      const el = blockOf(at);
       if (el?.isConnected) roots.add(el);
     }
     for (const root of roots) {
@@ -924,7 +947,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
     // Translations a framework threw away come back from memory, a few times at most.
     for (const unit of renderer.detached()) {
       forget(unit);
-      if (allowReinsert(unit.seg.text) && unit.root.isConnected) await rescan([unit.root]);
+      if (allowReinsert(unit.seg) && unit.root.isConnected) await rescan([unit.root]);
       if (current !== epoch) return;
     }
     report();
@@ -1188,7 +1211,10 @@ export function createPageSession(deps: SessionDeps): PageSession {
   function prune() {
     if (!renderer || halted) return;
     for (const units of [...unitsByRoot.values()]) {
-      for (const unit of [...units]) if (!renderer.isCurrent(unit)) forget(unit);
+      for (const unit of [...units]) {
+        const reading = renderer.reread(unit);
+        if (!reading || !redraw(unit, reading)) forget(unit);
+      }
     }
     for (const unit of renderer.detached()) forget(unit);
     report();
@@ -1248,7 +1274,13 @@ export function createPageSession(deps: SessionDeps): PageSession {
     if (range && hit?.nodeType === 1) {
       hit = hit.childNodes[range.startOffset] ?? hit.lastChild ?? hit;
     }
-    const el = hit?.nodeType === 1 ? (hit as Element) : hit?.parentElement;
+    let el = hit?.nodeType === 1 ? (hit as Element) : hit?.parentElement;
+    // A formula or an icon is part of its sentence.
+    const figure = el && figureAround(el);
+    if (figure) {
+      hit = figure;
+      el = figure.parentElement;
+    }
     if (!hit || !el || !doc.body.contains(el)) return;
     // On a translation (or failure note): the unit it belongs to.
     const own = el.closest(OWN_TAG);
@@ -1296,7 +1328,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
       for (let node: Element | null = el; node; node = node.parentElement) {
         const found = unitsByRoot
           .get(node)
-          ?.find((it) => contains(it) && (!unchanged || renderer?.isCurrent(it)));
+          ?.find((it) => contains(it) && (!unchanged || renderer?.reread(it)));
         if (found) return found;
       }
     };

@@ -10,6 +10,7 @@ import {
   type StyleReader,
   sourceLength,
 } from './dom-rules';
+import { asMathML, FORMULAS } from './test-utils';
 
 /** happy-dom's own handle on the window; the page's hostname follows its URL. */
 const setURL = (url: string) =>
@@ -218,5 +219,25 @@ describe('sourceLength (the hold and region limit)', () => {
 
   it('is the one limit shared by holding and picking: 20 000', () => {
     expect(HOLD_BLOCK_CHARS).toBe(20_000);
+  });
+});
+
+describe('drawings and formulas (SVG and MathML tag names are lower case)', () => {
+  it('protects svg and math elements', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const math = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'math');
+    expect([svg.tagName, math.tagName]).toEqual(['svg', 'math']);
+    expect([isProtected(svg), isProtected(math)]).toEqual([true, true]);
+  });
+
+  it.each(Object.keys(FORMULAS))('protects the whole formula: %s', (name) => {
+    document.body.innerHTML = `<p>${FORMULAS[name]}</p>`;
+    expect(isProtected(asMathML(document.body).querySelector('p > *') as Element)).toBe(true);
+  });
+
+  it('leaves ordinary text alone', () => {
+    expect(isProtected(find('<p><span id="x" class="math-lesson">Text</span></p>', '#x'))).toBe(
+      false,
+    );
   });
 });

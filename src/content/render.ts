@@ -2,7 +2,14 @@ import type { PageMode, PageStyle } from '@/lib/config/types';
 import type { LanguageCode } from '@/lib/languages';
 import { captureAnchor, restoreAnchor } from './anchor';
 import type { Unit } from './discover';
-import { isFlexOrGrid, isSkipped, OWN_TAG, type StyleReader, VERBATIM_TAGS } from './dom-rules';
+import {
+  isFlexOrGrid,
+  isFormula,
+  isSkipped,
+  OWN_TAG,
+  type StyleReader,
+  VERBATIM_TAGS,
+} from './dom-rules';
 import { message, uiLocale } from './i18n';
 import { plainTranslation, restoreTranslation, segment } from './segment';
 
@@ -21,11 +28,16 @@ export interface RenderOptions {
   readStyle: StyleReader;
 }
 
+/** What of a unit follows the page. */
+export type Reading = Pick<Unit, 'nodes' | 'seg'>;
+
 interface Rendered {
   unit: Unit;
   el: HTMLElement;
   inline: boolean;
   failed: boolean;
+  /** Code or a formula did not survive the engine: the source has to stay in view. */
+  lossy?: boolean;
   /** A "too long" note: not a translation, not a failure (nothing to retry). */
   skipped?: boolean;
   /** Translation-only patch: the root's style attribute before, and right after, the pins. */
@@ -64,8 +76,11 @@ export interface Renderer {
   restoreAll(): Promise<void>;
   has(unit: Unit): boolean;
   isFailed(unit: Unit): boolean;
-  /** The unit's source is still in the page with the same text (it may be hidden for now). */
-  isCurrent(unit: Unit): boolean;
+  /**
+   * The unit's content as it is in the page now (it may be hidden for now); undefined when it
+   * left or its text changed. A formula or code in it may be another one.
+   */
+  reread(unit: Unit): Reading | undefined;
   /** The unit whose translation or note `el` is. */
   unitOf(el: Element): Unit | undefined;
   /** Units whose translation is no longer in the page (framework re-render). */
@@ -134,8 +149,9 @@ function inlineSpot(root: Element): { parent: Node; before: Node | null } {
     }
     if (child.nodeType === Node.ELEMENT_NODE) {
       const el = child as Element;
-      if (isSkipped(el) || !(el.textContent ?? '').trim()) continue;
-      if (VERBATIM_TAGS.has(el.tagName)) return { parent: root, before: el.nextSibling };
+      const formula = isFormula(el);
+      if (!formula && (isSkipped(el) || !(el.textContent ?? '').trim())) continue;
+      if (formula || VERBATIM_TAGS.has(el.tagName)) return { parent: root, before: el.nextSibling };
       return { parent: el, before: null };
     }
   }
@@ -254,7 +270,13 @@ export function createRenderer(options: RenderOptions): Renderer {
   // A paragraph whose link tags did not survive is hidden too: in translation-only
   // its links are unreachable until the reader switches back to bilingual.
   function canBeOnly(record: Rendered): boolean {
-    return record.unit.kind === 'block' && !record.inline && !record.failed && !record.skipped;
+    return (
+      record.unit.kind === 'block' &&
+      !record.inline &&
+      !record.failed &&
+      !record.skipped &&
+      !record.lossy
+    );
   }
 
   type OnlyReading = {
@@ -392,15 +414,15 @@ export function createRenderer(options: RenderOptions): Renderer {
     record.unclamped?.removeAttribute('data-et-unclamp');
   }
 
-  function stillSame(unit: Unit): boolean {
-    if (!unit.root.isConnected) return false;
-    if (unit.kind === 'run' && unit.nodes.some((node) => node.parentNode !== unit.root))
-      return false;
+  function reread(unit: Unit): Reading | undefined {
+    if (!unit.root.isConnected) return;
+    if (unit.kind === 'run' && unit.nodes.some((node) => node.parentNode !== unit.root)) return;
     const nodes =
       unit.kind === 'block'
         ? [...unit.root.childNodes].filter((n) => n.nodeName !== OWN_TAG)
         : unit.nodes;
-    return segment(nodes).digest === unit.seg.digest;
+    const seg = segment(nodes);
+    if (seg.text === unit.seg.text) return { nodes, seg };
   }
 
   const has = (unit: Unit) => {
@@ -507,7 +529,7 @@ export function createRenderer(options: RenderOptions): Renderer {
 
     has,
     isFailed: (unit) => rendered.get(unit)?.failed === true,
-    isCurrent: (unit) => stillSame(unit),
+    reread,
     unitOf: (el) => [...rendered.values()].find((record) => record.el === el)?.unit,
 
     removedByUs: (node) => removedOurselves.has(node),
@@ -528,10 +550,13 @@ export function createRenderer(options: RenderOptions): Renderer {
       }[] = [];
       for (const result of results) {
         const { unit } = result;
-        if (!stillSame(unit)) {
+        const reading = reread(unit);
+        if (!reading) {
           stale.push(unit);
           continue;
         }
+        // A formula or code may have changed since it was sent: the page's own goes in.
+        Object.assign(unit, reading);
         cancelLoading(unit);
         const flexRoot = unit.kind === 'block' && isFlexOrGrid(unit.root, readStyle);
         plans.push({
@@ -556,6 +581,8 @@ export function createRenderer(options: RenderOptions): Renderer {
         // Forgotten while waiting for the frame: its successor gets its own translation.
         if (dropsOf(unit) !== dropped) continue;
         const previous = rendered.get(unit);
+        // The same translation around another formula takes its place without a fade.
+        const swapped = has(unit);
         if (previous) detach(previous);
         clearLoading(unit);
         const inline = unit.kind === 'run' || flexRoot;
@@ -566,6 +593,13 @@ export function createRenderer(options: RenderOptions): Renderer {
           el: makeElement(dark, inline),
           inline,
           failed: false,
+          lossy:
+            !rebuilt &&
+            unit.seg.marks.some(
+              ({ kind, source }) =>
+                kind === 'void' &&
+                (isFormula(source) || (source.tagName !== 'svg' && !!source.textContent?.trim())),
+            ),
         };
         record.el.append(content);
         place(record, flexRoot);
@@ -575,7 +609,7 @@ export function createRenderer(options: RenderOptions): Renderer {
         }
         rendered.set(unit, record);
         fresh.push(record);
-        if (visible) {
+        if (visible && !swapped) {
           appear(record, Math.min(staggered, MAX_STAGGERED) * STAGGER_MS);
           staggered += 1;
         }

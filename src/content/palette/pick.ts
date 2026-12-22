@@ -1,6 +1,7 @@
 import isleTokens from '@/styles/tokens-isle.css?inline';
 import {
   createStyleReader,
+  figureAround,
   HOLD_BLOCK_CHARS,
   isInlineElement,
   isSkipped,
@@ -225,7 +226,8 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
     }
     const hit = hits.find((element) => !isOwnNode(element));
     if (!hit) return undefined;
-    const el = hit.closest(OWN_TAG)?.parentElement ?? hit;
+    const at = hit.closest(OWN_TAG)?.parentElement ?? hit;
+    const el = figureAround(at)?.parentElement ?? at;
     for (let node: Element | null = el; node && node !== doc.body; node = node.parentElement) {
       if (isSkipped(node)) return undefined;
     }

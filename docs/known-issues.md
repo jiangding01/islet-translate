@@ -44,6 +44,10 @@
 
 - 「仅看译文」遗留（#35 之后）：视口单位与媒体查询不跟随，接受为已知限制；em 边框/圆角归零等真实反馈再修（详见 `docs/reviews/2026-11-17-translation-only-followups.md`）。
 - ~~产品名被直译（「Sonnet」译成「十四行诗」），属专有名词保护，留给 M4 术语库。~~ 已由 M4-C 术语库解决（#99）：在设置 → 术语库里加一条译文留空的词条即可保持原样，方案与实施记录见 `docs/plans/m4c-glossary.md`。
+- 图表与公式（`docs/plans/batch-a-fixes.md` PR 1）：
+    - SVG 里的文字一律不翻译，Mermaid 等图表库放在 `foreignObject` 里的 HTML 也一样。
+    - 公式按容器的标签名和类名识别：`math`、`mjx-container`、`.katex`、`.MathJax`、`.MathJax_CHTML`、`.MathJax_SVG`、`.mwe-math-element`。遇到别的公式库时，若里面有 `<math>`，译文可能只带上看不见的那一层；没有 `<math>` 的按普通文字翻译。反过来，网页若把这些类名用在装正文的容器上，整块都不会翻译；没有找到这样的真实站点。
+    - 公式能否留在译文里，取决于翻译服务是否保留占位标记。Google 实测 20 次全部保留，AI 引擎没测；丢了的段落在「仅看译文」下保留原文。
 - 按住手势找不到「内部元素被换成相同克隆」的块（既有问题，2026-11-24 审查 #76 时发现，未修）：重扫时块单元按「同类型、同文本」保留旧单元（修复前的 `isCurrent` 同样如此），但旧单元的 `unit.nodes` 仍指向已脱离页面的旧元素；`toggleAt`（`session.ts`）用 `unit.nodes.some((node) => node.contains(hit))` 找单元，按住新元素里的文字时找不到对应段落，追补重扫后仍保留旧单元，这次按住没有反应。以后可让块单元改用 `unit.root.contains(hit)` 判断（run 仍比节点）。
 
 ## 4. 观察项

@@ -2595,6 +2595,209 @@ describe('page session: autoStart', () => {
   });
 });
 
+describe('page session: a formula that changes in an unchanged sentence', () => {
+  const katex = (value: string) =>
+    `<span class="katex"><span class="katex-html" aria-hidden="true"><i>${value}</i></span></span>`;
+  const shown = () =>
+    [...document.querySelectorAll('et-tr .katex, et-tr code')].map((el) => el.textContent);
+  /** Answers with the sentence as sent, so its marks come back. */
+  const answer = (call: Call | undefined) => {
+    for (const { id, text } of call?.payload.items ?? []) {
+      call?.onChunk?.({ id, text: `译:${text}`, disposition: 'translated', cached: false });
+    }
+    call?.finish({ status: 'done', data: { total: 1, failed: 0 } });
+  };
+  async function translated(markup: string) {
+    const t = setup(markup);
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    answer(t.port.calls[0]);
+    await vi.waitFor(() => expect(shown().length).toBeGreaterThan(0));
+    return t;
+  }
+
+  it.each([
+    [
+      'replaced',
+      katex('m=1'),
+      (at: Element) => {
+        at.innerHTML = katex('m=2');
+      },
+    ],
+    [
+      'edited inside',
+      katex('m=1'),
+      (at: Element) => {
+        (at.querySelector('i') as Element).textContent = 'm=2';
+      },
+    ],
+    [
+      'inline code',
+      '<code>m=1</code>',
+      (at: Element) => {
+        at.innerHTML = '<code>m=2</code>';
+      },
+    ],
+  ])('shows the new one, without asking again: %s', async (_name, first, change) => {
+    const t = await translated(
+      `<p id="a">The slope is <span id="w">${first}</span> at this point.</p>`,
+    );
+    change(document.getElementById('w') as Element);
+    await vi.waitFor(() => expect(shown()).toEqual(['m=2']));
+    await wait();
+    expect(t.port.calls).toHaveLength(1);
+    expect(translations()).toHaveLength(1);
+  });
+
+  it('fills in a formula that was still empty when its sentence was translated', async () => {
+    const t = await translated(
+      '<p>The slope is <mjx-container id="w" class="katex"></mjx-container> at this point.</p>',
+    );
+    expect(shown()).toEqual(['']);
+    (document.getElementById('w') as Element).textContent = 'm=2';
+    await vi.waitFor(() => expect(shown()).toEqual(['m=2']));
+    expect(t.port.calls).toHaveLength(1);
+  });
+
+  it('uses the one on the page when the answer comes after the change', async () => {
+    const t = setup(
+      `<p id="a">The slope is <span id="w">${katex('m=1')}</span> at this point.</p>`,
+    );
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    (document.getElementById('w') as Element).innerHTML = katex('m=2');
+    answer(t.port.calls[0]);
+    await vi.waitFor(() => {
+      for (const call of t.port.calls) answer(call);
+      expect(shown()).toEqual(['m=2']);
+    });
+  });
+
+  it('fills in a formula drawn without any text', async () => {
+    const drawn = (glyph: string) => `<mjx-math><mjx-c class="${glyph}"></mjx-c></mjx-math>`;
+    await translated(
+      `<p>The slope is <mjx-container id="w" class="katex">${drawn('c1')}</mjx-container> here.</p>`,
+    );
+    (document.getElementById('w') as Element).innerHTML = drawn('c2');
+    await vi.waitFor(() => expect(document.querySelector('et-tr .c2')).not.toBeNull());
+  });
+
+  it.each([
+    ['a formula', katex],
+    ['inline code', (value: string) => `<code>${value}</code>`],
+  ])('follows %s in a run beside a block, time after time', async (_name, inline) => {
+    const t = await translated(
+      `<div>The slope is <span id="w">${inline('m=1')}</span> at this point.<div>Inner block text here.</div></div>`,
+    );
+    for (const value of ['m=2', 'm=3']) {
+      (document.getElementById('w') as Element).innerHTML = inline(value);
+      await vi.waitFor(() => expect(shown()).toEqual([value]));
+      await wait();
+      expect(translations()).toHaveLength(2);
+    }
+    expect(t.port.calls).toHaveLength(1);
+  });
+
+  it('does not fade the sentence in again when only its formula changed', async () => {
+    const animate = vi.fn(() => ({ finished: Promise.resolve(), cancel: () => {} }));
+    Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: animate });
+    // happy-dom has no layout: without a box nothing is in view, and nothing would fade.
+    const box = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 100, 20));
+    try {
+      await translated(`<p>The slope is <span id="w">${katex('m=1')}</span> at this point.</p>`);
+      expect(animate).toHaveBeenCalled();
+      animate.mockClear();
+      (document.getElementById('w') as Element).innerHTML = katex('m=2');
+      await vi.waitFor(() => expect(shown()).toEqual(['m=2']));
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      box.mockRestore();
+      Reflect.deleteProperty(Element.prototype, 'animate');
+    }
+  });
+
+  it('never puts in the old one, even before a rescan has seen the change', async () => {
+    const t = setup(`<p>The slope is ${katex('m=1')} at this point, as we saw.</p>`, undefined, {
+      createMutationWatch: () => () => {},
+    });
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    (document.querySelector('p') as Element).children[0]?.replaceWith(
+      document.createRange().createContextualFragment(katex('m=2')),
+    );
+    answer(t.port.calls[0]);
+    await vi.waitFor(() => expect(shown()).toEqual(['m=2']));
+  });
+
+  it('asks once for a sentence whose code keeps changing while the answer is out', async () => {
+    const t = setup('<p>The time is <code id="w">0</code> right now, more or less.</p>');
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    const code = document.getElementById('w') as Element;
+    for (let tick = 1; tick <= 8; tick += 1) {
+      code.textContent = String(tick);
+      await wait(30);
+    }
+    await wait(300);
+    expect(t.port.calls).toHaveLength(1);
+    answer(t.port.calls[0]);
+    await vi.waitFor(() => expect(shown()).toEqual(['8']));
+  });
+
+  it('puts the translation in beside an icon whose attributes never rest', async () => {
+    const t = setup(
+      '<p>Ship it <span role="img"><svg><path id="w" d="M0"></path></svg></span> every single day.</p>',
+    );
+    let tick = 0;
+    const spin = setInterval(() => {
+      tick += 1;
+      document.getElementById('w')?.setAttribute('d', `M${tick}`);
+    }, 5);
+    try {
+      await t.session.start();
+      t.show();
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+      answer(t.port.calls[0]);
+      await vi.waitFor(() => expect(translations()).toHaveLength(1));
+    } finally {
+      clearInterval(spin);
+    }
+  });
+
+  it('keeps the translation in place until the one with the new formula takes over', async () => {
+    await translated(
+      `<p>The slope is <span id="w">${katex('m=1')}</span> at this point, as we saw.</p>`,
+    );
+    let gone = false;
+    const observer = new MutationObserver(() => {
+      if (translations().length === 0) gone = true;
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    (document.getElementById('w') as Element).innerHTML = katex('m=2');
+    await vi.waitFor(() => expect(shown()).toEqual(['m=2']));
+    observer.disconnect();
+    expect(gone).toBe(false);
+  });
+
+  it('does not take sentences that differ only in their formula for one', async () => {
+    const count = 6;
+    const markup = Array.from(
+      { length: count },
+      (_, index) => `<p>Let the value ${katex(`x${index}`)} be positive.</p>`,
+    ).join('');
+    await translated(markup);
+    await vi.waitFor(() => expect(shown()).toHaveLength(count));
+    for (const el of document.querySelectorAll('et-tr')) el.remove();
+    await vi.waitFor(() => expect(shown()).toHaveLength(count));
+  });
+});
+
 describe('page session: toggleAt (hold Ctrl over a paragraph)', () => {
   const POINT = { x: 10, y: 10 };
   const doc = document as unknown as { caretRangeFromPoint?: (x: number, y: number) => unknown };
@@ -2662,6 +2865,53 @@ describe('page session: toggleAt (hold Ctrl over a paragraph)', () => {
     await wait();
     expect(translations()).toEqual(['译:Second paragraph text.', '译:Third paragraph text.']);
     expect(document.querySelector('#a et-tr')).toBeNull();
+  });
+
+  it('keeps a held paragraph, with its new formula, when the page redraws it', async () => {
+    const katex = (value: string) => `<span class="katex"><i>${value}</i></span>`;
+    const t = setup(`<p id="a">Suppose that ${katex('x')} is positive.</p>`);
+    pointAt(textOf('#a'));
+    const holding = t.session.toggleAt(POINT);
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    const [item] = t.port.calls[0]?.payload.items ?? [];
+    t.port.calls[0]?.onChunk?.({
+      id: item?.id ?? '',
+      text: '假设 <t0/> 为正。',
+      disposition: 'translated',
+      cached: false,
+    });
+    t.port.calls[0]?.finish({ status: 'done', data: { total: 1, failed: 0 } });
+    await holding;
+    await vi.waitFor(() => expect(translations()).toEqual(['假设 x 为正。']));
+    // The whole formula element is another one, as a framework swaps it.
+    document
+      .querySelector('#a > .katex')
+      ?.replaceWith(document.createRange().createContextualFragment(katex('y')));
+    await vi.waitFor(() => expect(translations()).toEqual(['假设 y 为正。']));
+    expect(t.port.calls).toHaveLength(1);
+    // And a hold on it still finds its sentence.
+    pointAt(textOf('#a > .katex > i'));
+    await t.session.toggleAt(POINT);
+    expect(translations()).toEqual([]);
+  });
+
+  it('takes a point on an icon for its sentence', async () => {
+    const icon = '<svg id="x"><title>External link</title><path></path></svg>';
+    const t = await translated(`<p id="a">Read the guide ${icon} before you start.</p>`);
+    pointAt(document.querySelector('#x path'));
+    await t.session.toggleAt(POINT);
+    expect(translations()).toEqual([]);
+    expect(t.session.state().translated).toBe(0);
+  });
+
+  it('takes a point on a formula for its sentence', async () => {
+    const katex =
+      '<span class="katex"><span class="katex-html" aria-hidden="true"><i id="x">x</i></span></span>';
+    const t = await translated(`<p id="a">Suppose that ${katex} is positive.</p>`);
+    pointAt(textOf('#x'));
+    await t.session.toggleAt(POINT);
+    expect(translations()).toEqual([]);
+    expect(t.session.state().translated).toBe(0);
   });
 
   it('brings a removed paragraph back on the next hold, from memory', async () => {

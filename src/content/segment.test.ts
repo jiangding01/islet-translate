@@ -7,6 +7,7 @@ import {
   segment,
   stripTags,
 } from './segment';
+import { asMathML, FORMULAS } from './test-utils';
 
 function nodesOf(html: string): Node[] {
   const host = document.createElement('div');
@@ -182,5 +183,28 @@ describe('prose', () => {
     expect(segment(nodesOf('Read <code>npm i</code> now')).prose).toBe('Read now');
     expect(segment(nodesOf('<code>npm i</code>')).prose).toBe('');
     expect(segment(nodesOf('<span role="img" aria-label="x">Go</span> A')).prose).toBe('A');
+  });
+});
+
+describe('formulas', () => {
+  it.each(Object.keys(FORMULAS))('clones the whole formula back: %s', (name) => {
+    const host = document.createElement('div');
+    host.innerHTML = `Let ${FORMULAS[name]} be positive.`;
+    const seg = segment([...asMathML(host).childNodes]);
+    expect(seg.text).toBe('Let <t0/> be positive.');
+    expect(seg.prose).toBe('Let be positive.');
+    const box = document.createElement('div');
+    box.append(restoreTranslation('设 <t0/> 为正。', seg, document) ?? 'lost');
+    expect(box.firstElementChild?.outerHTML).toBe(host.firstElementChild?.outerHTML);
+  });
+
+  it('checks the links inside a clone, whatever their namespace, and nothing else', () => {
+    const host = document.createElement('div');
+    host.innerHTML =
+      '<svg><a href="https://e.com/x"></a><a xlink:href="javascript:alert(1)"></a><a href="javascript:alert(1)"></a>' +
+      '<use href="#glyph"></use><image href="data:image/png;base64,AA"></image></svg>';
+    const clone = sanitizedClone(host.firstElementChild as Element, true);
+    const links = [...clone.children].map((el) => el.getAttributeNames().length);
+    expect(links).toEqual([1, 0, 0, 1, 1]);
   });
 });

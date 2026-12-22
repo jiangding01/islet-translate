@@ -41,12 +41,12 @@
 
 | 编号 | 级别 | 问题 | 位置 | 触发与后果 | 修法方向 | 核实 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| A1 | P1 | SVG 与 MathML 没有被跳过 | [`dom-rules.ts:25`](../../src/content/dom-rules.ts)、`:204`；`segment.ts:212` 同类 | `SKIP_TAGS` 存大写 `'SVG'`、`'MATH'`，而非 HTML 命名空间元素的 `tagName` 是小写。D3、Mermaid、ECharts 的每个 `<text>` 被当成独立段落送翻，译文插进 `<text>` 不渲染；切到「仅看译文」后图表标签消失。带行内公式的段落在公式处被拆成几段，`<annotation>` 里的 TeX 也会发出去。图标 SVG 的 `<title>` 并入句子。 | 比较前统一大写，或按 `namespaceURI` 判断；补真实浏览器下的回归用例（happy-dom 掩盖了这个问题） | 已核、实测 | |
+| A1 | P1 | SVG 与 MathML 没有被跳过 | [`dom-rules.ts:25`](../../src/content/dom-rules.ts)、`:204`；`segment.ts:212` 同类 | `SKIP_TAGS` 存大写 `'SVG'`、`'MATH'`，而非 HTML 命名空间元素的 `tagName` 是小写。D3、Mermaid、ECharts 的每个 `<text>` 被当成独立段落送翻，译文插进 `<text>` 不渲染；切到「仅看译文」后图表标签消失。带行内公式的段落在公式处被拆成几段，`<annotation>` 里的 TeX 也会发出去。图标 SVG 的 `<title>` 并入句子。 | 比较前统一大写，或按 `namespaceURI` 判断；补真实浏览器下的回归用例（happy-dom 掩盖了这个问题） | 已核、实测 | 已修（`docs/plans/batch-a-fixes.md` PR 1） |
 | A2 | P1 | 密钥输入框按 Tab 或点「显示」后不保存 | [`EngineItem.tsx:379-387`](../../src/entrypoints/options/EngineItem.tsx) | 草稿非空时「显示」按钮是下一个焦点，`onBlur` 见到 `data-keep-key` 直接返回，之后再没有触发 `saveKey()` 的时机。连通测试用的是草稿，照样通过；切页后草稿丢失，翻译时报 401 或未配置。占位文案写的是「离开输入框时自动保存」。 | 切换显示后把焦点还给输入框，或「显示」按钮失焦时也保存；补 `engine-item.test.ts` 用例 | 已核 | |
 | A3 | P2 | 密钥明文存在内容脚本可读的 `storage.local` | [`secrets.ts:72-95`](../../src/lib/translate/secrets.ts)；全仓库没有 `setAccessLevel` | 内容脚本注入所有 http/https 页面，本身就在读 `storage.local`。渲染进程被攻破或内容脚本出漏洞时，可直接读到全部密钥、配置里的地址与模型、整个术语库。消息通道上的防护（只回后四位、发送方校验）对这条路径不起作用。 | 密钥挪到扩展源的 IndexedDB（已有 `idb` 依赖），写一次性迁移；`config` 与 `siteMemory` 内容脚本要直读，不能整体收紧 | 已核 | |
 | A4 | P2 | 密码框切到「显示密码」后不再被排除 | [`target.ts:20`](../../src/content/input/target.ts)、`:116-125` | 只按 `type=password` 以及 `autocomplete` 的 `one-time-code`、`cc-*` 排除。站点把 `type` 改成 `text` 后，在该框里触发快捷键或右键菜单，明文密码会发给翻译服务，译文还会写回框里。 | 排除表加上 `current-password`、`new-password` | 已核 | |
 | A5 | P2 | Gemini 文本模式不检查正常结束，截断译文会入缓存 | [`gemini.ts:70-113`](../../src/lib/translate/providers/gemini.ts)，对照 `openai-compat.ts:96` | 划词或输入翻译时，流被中间代理提前关闭，或以未列入集合的 `finishReason` 结束，循环正常退出，半截文本当作完整译文返回并缓存 7 天。 | 记录是否见到正常的 `finishReason`，没见到就抛可重试的中断错误 | 已核 | |
-| A6 | P3 | 删除自定义服务后不回收主机权限 | [`host-permission.ts:51`](../../src/lib/host-permission.ts)；全仓库没有 `permissions.remove` | 加过 `https://a.example/*` 再删掉该服务，密钥会被清掉，主机权限永久保留。 | 删除或改地址后，没有其他服务用到该源时调 `permissions.remove` | 读码 | |
+| A6 | P3 | 删除自定义服务后不回收主机权限 | [`host-permission.ts:51`](../../src/lib/host-permission.ts)；全仓库没有 `permissions.remove` | 加过 `https://a.example/*` 再删掉该服务，密钥会被清掉，主机权限永久保留。 | 删除或改地址后，没有其他服务用到该源时调 `permissions.remove` | 读码 | 不做：Chrome 对注入所有网页的扩展拒绝收回主机权限（`docs/plans/batch-a-fixes.md`「A6 的处理」） |
 
 ## 4. 批次 B：整页翻译的正确性
 

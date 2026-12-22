@@ -206,6 +206,23 @@ describe('the candidate block', () => {
     isle.remove();
   });
 
+  it('takes a chart for part of the block around it', () => {
+    el('b').innerHTML = '<svg><g id="x"></g></svg>';
+    hits[CENTER()] = [el('x'), el('b')];
+    const p = setup();
+    p.start();
+    expect(picked()).toBe(el('b'));
+  });
+
+  it('takes a formula for part of its paragraph', () => {
+    el('b').innerHTML =
+      'Let <span class="katex"><span class="katex-html" aria-hidden="true"><i id="x">x</i></span></span> be.';
+    hits[CENTER()] = [el('x'), el('b')];
+    const p = setup();
+    p.start();
+    expect(picked()).toBe(el('b'));
+  });
+
   it.each([
     ['the body', () => [document.body]],
     ['the root element', () => [document.documentElement]],

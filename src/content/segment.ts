@@ -1,4 +1,4 @@
-import { isSkipped, VERBATIM_TAGS } from './dom-rules';
+import { isFormula, isSkipped, VERBATIM_TAGS } from './dom-rules';
 import { collapseWhitespace, digest } from './text';
 
 // A unit's content ⇄ the text sent to the engine. Inline markup becomes short
@@ -21,6 +21,7 @@ export interface Segment {
   plain: string;
   /** `plain` without verbatim and role=img content: what decides whether the unit is worth sending. */
   prose: string;
+  /** Of `text` and what its empty marks stand for: the same sentence can hold another formula. */
   digest: string;
   /** The single inline element wrapping all of the unit's text, if any (e.g. a title link). */
   soleWrapper?: Element;
@@ -28,8 +29,12 @@ export interface Segment {
 
 /** Cloned whole, never translated: verbatim tags, plus role=img (skipped, but an inline emoji must survive). */
 function isVerbatim(el: Element): boolean {
-  return VERBATIM_TAGS.has(el.tagName) || el.getAttribute('role') === 'img';
+  return VERBATIM_TAGS.has(el.tagName) || isFormula(el) || el.getAttribute('role') === 'img';
 }
+
+/** What an empty mark shows; a formula's markup when it has no text (glyphs drawn by CSS or as paths). */
+const markContent = ({ kind, source }: Marked): string[] =>
+  kind === 'void' ? [source.textContent || (isFormula(source) ? source.innerHTML : '')] : [];
 
 /** Pure separators (bullets, breadcrumb chevrons, pipes); symbols that may carry meaning (✓ ★ → -) stay. */
 const SEPARATORS = '•·‧∙◦‣›»▸▹|';
@@ -147,7 +152,7 @@ export function segment(nodes: readonly Node[]): Segment {
     marks: marks.length > 0 ? marks : [],
     plain,
     prose: collapseWhitespace(proseOut.join('')).trim(),
-    digest: digest(text),
+    digest: digest([text, ...marks.flatMap(markContent)].join('\0')),
     soleWrapper: findSoleWrapper(nodes, trims),
   };
 }
@@ -202,6 +207,15 @@ export function stripTags(text: string, prefix: string): string {
 const UNSAFE_ATTRIBUTE = /^on|^(srcdoc|formaction|id)$/i;
 const SAFE_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 
+/** Resolved against the page, so relative links stay. */
+function isSafeLink(value: string, base: string): boolean {
+  try {
+    return SAFE_PROTOCOLS.has(new URL(value, base).protocol);
+  } catch {
+    return false;
+  }
+}
+
 /** Shallow or deep clone without event handlers, ids or unsafe links. */
 export function sanitizedClone(source: Element, deep: boolean): Element {
   const clone = source.cloneNode(deep) as Element;
@@ -209,9 +223,10 @@ export function sanitizedClone(source: Element, deep: boolean): Element {
     for (const attribute of [...el.attributes]) {
       if (UNSAFE_ATTRIBUTE.test(attribute.name)) el.removeAttribute(attribute.name);
     }
-    if (el.tagName === 'A' && el.hasAttribute('href')) {
-      // `.protocol` is resolved against the page, so relative links stay.
-      if (!SAFE_PROTOCOLS.has((el as HTMLAnchorElement).protocol)) el.removeAttribute('href');
+    if (el.localName !== 'a') return;
+    for (const name of ['href', 'xlink:href']) {
+      const value = el.getAttribute(name);
+      if (value !== null && !isSafeLink(value, source.baseURI)) el.removeAttribute(name);
     }
   };
   scrub(clone);
