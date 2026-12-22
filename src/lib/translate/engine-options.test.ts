@@ -159,10 +159,15 @@ describe('buildEngineOptions', () => {
     expect(await build(packs('available'))).toMatchObject({
       name: 'Chrome 本地翻译',
       ready: true,
+      sources: ['en'],
       icon: PROVIDER_ICONS['chrome-local'],
     });
     config.translation.engine = 'chrome-local';
-    expect(await build(noPacks)).toMatchObject({ ready: false, note: notReadyText('needs-pack') });
+    expect(await build(noPacks)).toMatchObject({
+      ready: false,
+      sources: [],
+      note: notReadyText('needs-pack'),
+    });
   });
 
   it('keeps custom providers in stored order and reports the configured engine', async () => {

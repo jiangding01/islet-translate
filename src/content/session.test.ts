@@ -609,6 +609,22 @@ describe('page session: errors', () => {
     await vi.waitFor(() => expect(translations()).toEqual(['旧引擎译文']));
   });
 
+  it.each([
+    ['the whole request', false],
+    ['one paragraph', true],
+  ] as const)('an ordinary failure of the old engine after a switch: %s', async (_name, single) => {
+    const { session, port, old } = await switchWhileOldEngineInFlight('<p>Late timeout here.</p>');
+    const error = appError('provider', 'provider/server-error', 'x');
+    if (single) {
+      old.onChunk?.({ id: old.payload.items[0]?.id ?? '', error });
+      old.finish({ status: 'done', data: { total: 1, failed: 1 } });
+    } else old.finish({ status: 'error', error });
+    // At once, not after the old engine's retry delay, and never shown as failed.
+    await vi.waitFor(() => expect(port.calls).toHaveLength(3), { timeout: 400 });
+    expect(port.calls[2]?.payload.engine).toBe('deepseek');
+    expect(session.state().failed).toBe(0);
+  });
+
   it('still pauses on an engine error from the current engine after a switch', async () => {
     const { session, port, old } = await switchWhileOldEngineInFlight(
       '<p>Current engine one.</p><p>Current engine two.</p>',

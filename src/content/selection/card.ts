@@ -7,6 +7,7 @@ import {
   languageName,
   normalizeLanguage,
 } from '@/lib/languages';
+import { canStandIn } from '@/lib/local-translator';
 import type { EngineOptions, TranslateDisposition } from '@/lib/messaging/protocol';
 import isleTokens from '@/styles/tokens-isle.css?inline';
 import { ISLE_TAG, SELECTION_TAG } from '../dom-rules';
@@ -974,6 +975,40 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     shown = '';
   }
 
+  /**
+   * The engine to offer when the current one failed: Google, or for Google itself the
+   * on-device engine, once it can read this text.
+   */
+  function standIn(): Engine | undefined {
+    if (currentEngine() !== 'google') return 'google';
+    const fixed = config?.language.source;
+    const source = fixed && fixed !== 'auto' ? fixed : reliableLanguage(current?.detected);
+    const local = options?.options.find((item) => item.id === LOCAL);
+    return canStandIn(local?.sources ?? [], source) ? LOCAL : undefined;
+  }
+
+  /** Its button. The engine list and the detection may answer after the failure: only it changes. */
+  function renderStandIn(actions: Element) {
+    const id = standIn();
+    const shown = actions.querySelector('.ba');
+    if (shown?.getAttribute('data-id') === id) return;
+    shown?.remove();
+    if (!id) return;
+    const other = button('bt ba', 'pick', { 'data-id': id });
+    other.textContent = message(
+      'common.useEngineOnce',
+      message(id === LOCAL ? 'engine.chromeLocalName' : 'engine.googleName'),
+    );
+    actions.append(other);
+  }
+
+  function refreshStandIn() {
+    const actions = els?.content.querySelector('.ea');
+    if (!actions) return;
+    renderStandIn(actions);
+    measure();
+  }
+
   function renderBody() {
     if (!els || !current) return;
     const { sourceLine, sourceText, phoneticText, content } = els;
@@ -1013,11 +1048,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
         first.textContent = message(onDevice ? 'card.openSettings' : 'common.retry');
         actions.append(first);
       }
-      if (currentEngine() !== 'google') {
-        const google = button('bt ba', 'google');
-        google.textContent = message('common.useGoogleOnce', message('engine.googleName'));
-        actions.append(google);
-      }
+      renderStandIn(actions);
       content.replaceChildren(
         node(
           'div',
@@ -1146,6 +1177,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
         loadingEngines = undefined;
         renderHeader();
         renderList();
+        refreshStandIn();
       });
     return loadingEngines;
   }
@@ -1293,6 +1325,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       if (current !== target) return;
       target.detected = result;
       renderHeader();
+      refreshStandIn();
     });
   }
 
@@ -1724,11 +1757,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       renderBody();
       measure();
     } else if (action === 'retry') translate();
-    else if (action === 'google') {
-      engineOverride = 'google';
-      renderHeader();
-      translate();
-    } else if (action === 'settings') {
+    else if (action === 'settings') {
       close();
       deps.openSettings();
     } else if (action === 'copy') void copy();
