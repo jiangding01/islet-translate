@@ -1,12 +1,17 @@
-// Watches the page for new or changed content while a session runs. Only
-// childList and characterData: attributes are not observed (cheap on big pages).
+// Watches the page for new or changed content while a session runs: childList and
+// characterData, and of the attributes only the three that hide content for a while.
 // Our own additions are filtered out; bursts are coalesced and cooled down.
 
 export interface MutationWatchOptions {
+  /** The body. When the page puts another one in its place, that one is watched instead. */
   root: Element;
   isOwn: (node: Node) => boolean;
   /** Removed nodes that never count as a page change (our loading dots, translations we detached). */
   ignoreRemoved?: (node: Node) => boolean;
+  /** One of the hiding attributes changed on `el`: whether its content has to be looked for now. */
+  revealed?: (el: Element) => boolean;
+  /** The children of `<html>` changed (another head or body): called at once, before any paint. */
+  onOuterChange?: () => void;
   /** Called with the coalesced dirty elements (or [root] after a burst). */
   onDirty: (elements: Element[]) => void;
   debounceMs?: number;
@@ -31,7 +36,9 @@ const COOLDOWNS = [1000, 2000, 4000];
 const QUIET_RESET_MS = 10_000;
 
 export function watchMutations(options: MutationWatchOptions): () => void {
-  const { root, isOwn, onDirty } = options;
+  const { isOwn, onDirty } = options;
+  const doc = options.root.ownerDocument;
+  let root = options.root;
   const ignoreRemoved = options.ignoreRemoved ?? (() => false);
   const debounceMs = options.debounceMs ?? 300;
   const burstLimit = options.burstLimit ?? 32;
@@ -76,11 +83,29 @@ export function watchMutations(options: MutationWatchOptions): () => void {
 
   const create =
     options.createObserver ?? ((callback: MutationCallback) => new MutationObserver(callback));
+  const observe = () => {
+    // Direct children only: this is how another body is noticed.
+    observer.observe(doc.documentElement, { childList: true });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'inert', 'aria-hidden'],
+    });
+  };
   const observer = create((records) => {
+    let outer = false;
     for (const record of records) {
       const target = record.target;
+      if (target === doc.documentElement) {
+        outer = true;
+        continue;
+      }
       if (isOwn(target)) continue;
-      if (record.type === 'childList') {
+      if (record.type === 'attributes') {
+        if (options.revealed?.(target as Element)) dirty.add(target as Element);
+      } else if (record.type === 'childList') {
         // Any removal counts, ours included: a framework dropping only our <et-tr>
         // is how we notice a translation that needs to come back. Except what the caller
         // says is a removal of its own making (a loading dot swapped for the translation,
@@ -92,9 +117,21 @@ export function watchMutations(options: MutationWatchOptions): () => void {
         if (parent && !isOwn(parent)) dirty.add(parent);
       }
     }
+    if (outer) {
+      options.onOuterChange?.();
+      // None for a moment while the page swaps it: the next change brings it.
+      const body: Element | null = doc.body;
+      if (body && body !== root) {
+        root = body;
+        observer.disconnect();
+        observe();
+        dirty.clear();
+        dirty.add(root);
+      }
+    }
     if (dirty.size > 0 && timer === undefined) timer = setTimeout(fire, debounceMs);
   });
-  observer.observe(root, { childList: true, subtree: true, characterData: true });
+  observe();
   return () => {
     observer.disconnect();
     if (timer !== undefined) clearTimeout(timer);

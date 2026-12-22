@@ -85,6 +85,12 @@ export interface Renderer {
   unitOf(el: Element): Unit | undefined;
   /** Units whose translation is no longer in the page (framework re-render). */
   detached(): Unit[];
+  /**
+   * Takes out what is left in `root` (itself included) of translations that are not this
+   * renderer's: the page cloned them, or put back a snapshot. Call it before units are looked
+   * for there. Not in an editor: the reader may have pasted them.
+   */
+  sweep(root: Element): void;
   /** A translation this renderer took out of the page itself: not a change to react to. */
   removedByUs(node: Node): boolean;
   readonly mode: PageMode;
@@ -183,6 +189,11 @@ export function createRenderer(options: RenderOptions): Renderer {
   const hostDark = new WeakMap<Element, boolean>();
   /** The last answer per picture: a hidden original cannot be measured. */
   const smallPictures = new WeakMap<Element, boolean>();
+  /** The `et-tr` elements in use, dots included, and the roots marked translation-only. */
+  const claimed = new WeakSet<Element>();
+  const onlyRoots = new WeakSet<Element>();
+  /** Style attributes with the translation-only pins, and what each was before: for copies. */
+  const pinnedStyles = new Map<string, string | null>();
   /** Unclamped boxes, each with the number of translations that need it open. */
   const unclamped = new Map<Element, number>();
   let mode: PageMode = 'bilingual';
@@ -254,8 +265,14 @@ export function createRenderer(options: RenderOptions): Renderer {
     else loadings.delete(unit);
   }
 
+  function removeDot(el: HTMLElement | undefined) {
+    if (!el) return;
+    claimed.delete(el);
+    el.remove();
+  }
+
   function clearLoading(unit: Unit) {
-    loadings.get(unit)?.el?.remove();
+    removeDot(loadings.get(unit)?.el);
     loadings.delete(unit);
   }
 
@@ -282,6 +299,7 @@ export function createRenderer(options: RenderOptions): Renderer {
 
   function place(record: Rendered, flexRoot: boolean) {
     const { unit, el } = record;
+    claimed.add(el);
     if (unit.kind === 'run') {
       const last = unit.nodes[unit.nodes.length - 1];
       if (last?.parentNode) last.parentNode.insertBefore(el, last.nextSibling);
@@ -405,9 +423,12 @@ export function createRenderer(options: RenderOptions): Renderer {
     }
     // Reading the attribute also syncs it: Chrome syncs the style attribute lazily, and a
     // later removeAttribute would leave a pending sync that writes back an empty `style=""`.
-    record.only = { original, applied: root.getAttribute('style') };
+    const applied = root.getAttribute('style');
+    record.only = { original, applied };
+    if (applied !== null) pinnedStyles.set(applied, original);
     // Contract: on the original, hides its direct children other than <et-tr>.
     root.setAttribute('data-et-only', '');
+    onlyRoots.add(root);
     record.el.style.setProperty('--et-fs', fontSize);
     record.el.style.setProperty('--et-lh', lineHeight);
     if (letterSpacing) record.el.style.setProperty('--et-ls', letterSpacing);
@@ -454,6 +475,7 @@ export function createRenderer(options: RenderOptions): Renderer {
     if (!record.only) return;
     const root = record.unit.root;
     root.removeAttribute('data-et-only');
+    onlyRoots.delete(root);
     restoreStyle(root as HTMLElement, record.only);
     record.el.style.removeProperty('--et-fs');
     record.el.style.removeProperty('--et-lh');
@@ -467,6 +489,7 @@ export function createRenderer(options: RenderOptions): Renderer {
     record.animation?.cancel();
     removeOnly(record);
     if (record.el.isConnected) removedOurselves.add(record.el);
+    claimed.delete(record.el);
     record.el.remove();
     if (record.unclamped) reclamp(record.unclamped);
   }
@@ -485,6 +508,39 @@ export function createRenderer(options: RenderOptions): Renderer {
     }
     unclamped.delete(box);
     box.removeAttribute('data-et-unclamp');
+  }
+
+  function sweep(root: Element) {
+    const marked = root.querySelectorAll(`${OWN_TAG},[data-et-only],[data-et-unclamp]`);
+    for (const el of [root, ...marked]) sweepOne(el as HTMLElement);
+  }
+
+  function sweepOne(el: HTMLElement) {
+    const only = el.hasAttribute('data-et-only') && !onlyRoots.has(el);
+    const open = el.hasAttribute('data-et-unclamp') && !unclamped.has(el);
+    const stray = el.nodeName === OWN_TAG && !claimed.has(el);
+    if (!only && !open && !stray) return;
+    if (el.closest('[contenteditable]:not([contenteditable="false"])')) return;
+    if (only) {
+      el.removeAttribute('data-et-only');
+      const applied = el.getAttribute('style');
+      const original = applied === null ? undefined : pinnedStyles.get(applied);
+      const { style } = el;
+      if (original !== undefined) restoreStyle(el, { original, applied });
+      // Changed since, or from an earlier session: of the pins (see `readOnly`) only this one
+      // must go, it would lay the lines on top of each other.
+      else if (
+        style.getPropertyPriority('line-height') === 'important' &&
+        Number.parseFloat(style.lineHeight) === 0
+      ) {
+        style.removeProperty('line-height');
+      }
+    }
+    if (open) el.removeAttribute('data-et-unclamp');
+    if (stray) {
+      removedOurselves.add(el);
+      el.remove();
+    }
   }
 
   function reread(unit: Unit): Reading | undefined {
@@ -604,6 +660,8 @@ export function createRenderer(options: RenderOptions): Renderer {
     isFailed: (unit) => rendered.get(unit)?.failed === true,
     reread,
     unitOf: (el) => [...rendered.values()].find((record) => record.el === el)?.unit,
+
+    sweep,
 
     removedByUs: (node) => removedOurselves.has(node),
 
@@ -747,7 +805,7 @@ export function createRenderer(options: RenderOptions): Renderer {
         detach(previous);
         rendered.delete(unit);
       }
-      entry.el?.remove();
+      removeDot(entry.el);
       // Contract: a state, no data-et-s (no translation styles), no text: the page's reader
       // gets nothing to read. Plugin UI, so the interface language.
       const el = doc.createElement('et-tr');
@@ -765,7 +823,7 @@ export function createRenderer(options: RenderOptions): Renderer {
     },
 
     hideAllLoading() {
-      for (const entry of loadings.values()) entry.el?.remove();
+      for (const entry of loadings.values()) removeDot(entry.el);
       loadings.clear();
     },
 
@@ -800,7 +858,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       disposed = true;
       const records = [...rendered.values()];
       const anchor = captureAnchor(win);
-      for (const entry of loadings.values()) entry.el?.remove();
+      for (const entry of loadings.values()) removeDot(entry.el);
       loadings.clear();
       const animated = typeof doc.body.animate === 'function';
       if (animated) {
@@ -838,6 +896,8 @@ export function createRenderer(options: RenderOptions): Renderer {
       await frame();
       for (const record of records) detach(record);
       rendered.clear();
+      // Copies the page made since the last rescan.
+      if (doc.body) sweep(doc.body);
       mode = 'bilingual';
       restoreAnchor(anchor, win);
     },

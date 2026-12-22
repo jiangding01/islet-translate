@@ -28,7 +28,7 @@ import { routeKeyOf, watchMutations } from './mutations';
 import { pageIsInLanguage, sampleText } from './page-language';
 import { createRenderer, inViewport, type Reading, type Renderer } from './render';
 import type { RegionKind } from './runtime-contract';
-import { injectStyles, removeStyles } from './styles';
+import { attachStyles, injectStyles, removeStyles } from './styles';
 
 // One page-translation session: discovery → viewport queue → Port requests →
 // renderer, plus new content and self-healing. Every async step re-checks the
@@ -231,9 +231,12 @@ export function createPageSession(deps: SessionDeps): PageSession {
   /** Units of a failed request waiting for their delayed retry: neither pending nor sent. */
   const waiting = new Set<Unit>();
   const translations = new Map<string, string>();
-  const reinserts = new Map<string, number[]>();
-  /** Texts a page keeps throwing our translation away for: left alone for the session. */
-  const abandoned = new Set<string>();
+  /** When a translation the page threw away was last put back, by unit root and text. */
+  let reinserts = new WeakMap<Element, Map<string, number[]>>();
+  /** Those a page keeps throwing away, by unit root and text: left alone for the session. */
+  let abandoned = new WeakMap<Element, Set<string>>();
+  /** Elements a scan passed over; looked into once the page shows them (`revealed`). */
+  let passedOver = new WeakSet<Element>();
   /** Roots the viewport observer last reported inside the 1000px margin. */
   const visibleRoots = new Set<Element>();
   const queued = new Set<Unit>();
@@ -327,16 +330,17 @@ export function createPageSession(deps: SessionDeps): PageSession {
   }
 
   /** Repeated re-insertion of the same source means a framework fight: give up on it. */
-  function allowReinsert({ digest }: Unit['seg']): boolean {
+  function allowReinsert(root: Element, text: string): boolean {
     const at = now();
-    const recent = (reinserts.get(digest) ?? []).filter((time) => at - time < LOOP_WINDOW_MS);
+    const times = reinserts.get(root) ?? new Map<string, number[]>();
+    const recent = (times.get(text) ?? []).filter((time) => at - time < LOOP_WINDOW_MS);
     if (recent.length >= LOOP_LIMIT) {
-      abandoned.add(digest);
+      abandoned.set(root, (abandoned.get(root) ?? new Set()).add(text));
       console.warn('[islet-translate] a page keeps removing a translation; leaving it alone');
       return false;
     }
     recent.push(at);
-    reinserts.set(digest, recent);
+    reinserts.set(root, times.set(text, recent));
     return true;
   }
 
@@ -440,7 +444,8 @@ export function createPageSession(deps: SessionDeps): PageSession {
     let added = false;
     for (const unit of units) {
       // Held paragraphs alone: a too-long one is not marked (the page scan does that).
-      if (abandoned.has(unit.seg.digest) || (unit.skipped && scope === 'units')) continue;
+      if (abandoned.get(unit.root)?.has(unit.seg.text) || (unit.skipped && scope === 'units'))
+        continue;
       const list = unitsByRoot.get(unit.root);
       if (list) list.push(unit);
       else {
@@ -900,6 +905,9 @@ export function createPageSession(deps: SessionDeps): PageSession {
    * the page aria-hidden or inert for a while): its still-present, unchanged units are kept.
    */
   function settle(root: Element, found: Unit[]) {
+    // Copies made while the search let the page run: registered with the marks still on, they
+    // would be read as they look in translation only (no size at all), and kept that way.
+    renderer?.sweep(root);
     const kept = new Set<Unit>();
     const fresh = found.filter((unit) => {
       const existing = known(unit, kept);
@@ -920,12 +928,32 @@ export function createPageSession(deps: SessionDeps): PageSession {
     register(fresh);
   }
 
-  /** Re-discovers changed areas; keeps units whose text and nodes are unchanged. */
-  async function rescan(elements: Element[]) {
-    if (!renderer || phase === 'idle' || halted) return;
+  /** Finds the units in `root` as the page is now. */
+  const discover = (root: Element, current: number) =>
+    discoverUnits(root, {
+      readStyle,
+      pace: createPacer(),
+      cancelled: () => current !== epoch,
+      onSkipped: (el) => passedOver.add(el),
+    });
+
+  /**
+   * Whether the page shows again what a scan passed over: its content has to be found now. Not
+   * for words inside a sentence: a headline that takes turns with them would flicker for ever.
+   */
+  function revealed(el: Element): boolean {
+    if (!passedOver.has(el) || isSkipped(el)) return false;
+    // A fresh reader: the scan's still has it as not displayed.
+    return !isInlineElement(el, deps.createReadStyle()) && passedOver.delete(el);
+  }
+
+  /** Looks again at the areas `elements` are in; false when the session ended meanwhile. */
+  async function rediscover(elements: Iterable<Element>): Promise<boolean> {
     const current = epoch;
     const roots = new Set<Element>();
     for (const element of elements) {
+      // Before any search, and in protected places too: a menu may copy a translated heading.
+      if (element.isConnected) renderer?.sweep(element);
       // Drafts only enter units through discovery, so blocking here is enough; existing
       // units are left alone so the editor's DOM is not touched while the user types.
       // A formula redrawn in place changes the sentence it is in.
@@ -936,20 +964,30 @@ export function createPageSession(deps: SessionDeps): PageSession {
     }
     for (const root of roots) {
       if (!root.isConnected) continue;
-      const found = await discoverUnits(root, {
-        readStyle,
-        pace: createPacer(),
-        cancelled: () => current !== epoch,
-      });
-      if (current !== epoch) return;
+      const found = await discover(root, current);
+      if (current !== epoch) return false;
       settle(root, found);
     }
-    // Translations a framework threw away come back from memory, a few times at most.
+    return true;
+  }
+
+  /** Re-discovers changed areas; keeps units whose text and nodes are unchanged. */
+  async function rescan(elements: Element[]) {
+    if (!renderer || phase === 'idle' || halted) return;
+    if (!(await rediscover(elements))) return;
+    // Translations a framework threw away come back from memory, a few times at most. All of
+    // them together, so that one refresh of the page counts once for a paragraph.
+    const lost = new Map<Element, Set<string>>();
     for (const unit of renderer.detached()) {
       forget(unit);
-      if (allowReinsert(unit.seg) && unit.root.isConnected) await rescan([unit.root]);
-      if (current !== epoch) return;
+      const { root, seg } = unit;
+      if (root.isConnected) lost.set(root, (lost.get(root) ?? new Set()).add(seg.text));
     }
+    const back = new Set<Element>();
+    for (const [root, texts] of lost) {
+      for (const text of texts) if (allowReinsert(root, text)) back.add(root);
+    }
+    if (!(await rediscover(back))) return;
     report();
   }
 
@@ -1044,8 +1082,9 @@ export function createPageSession(deps: SessionDeps): PageSession {
     writing.clear();
     visibleRoots.clear();
     translations.clear();
-    reinserts.clear();
-    abandoned.clear();
+    reinserts = new WeakMap();
+    abandoned = new WeakMap();
+    passedOver = new WeakSet();
     toRender.length = 0;
     inFlight = 0;
     engineError = undefined;
@@ -1166,6 +1205,10 @@ export function createPageSession(deps: SessionDeps): PageSession {
         isOwn,
         ignoreRemoved: (node) => isLoadingDot(node) || !!renderer?.removedByUs(node),
         routeKey: () => routeKeyOf(win.location),
+        revealed,
+        onOuterChange: () => {
+          if (sheet) attachStyles(doc, sheet);
+        },
         onDirty: (elements) => {
           leaveRoute();
           if (held) {
@@ -1191,11 +1234,8 @@ export function createPageSession(deps: SessionDeps): PageSession {
     viewport = deps.createViewport(onViewportChunked);
     eager = true;
     for (const root of unitsByRoot.keys()) viewport.observe(root);
-    const found = await discoverUnits(doc.body, {
-      readStyle,
-      pace: createPacer(),
-      cancelled: () => current !== epoch,
-    });
+    renderer?.sweep(doc.body);
+    const found = await discover(doc.body, current);
     if (current !== epoch) return state();
     settle(doc.body, found);
     // The extension may have gone while the page was being scanned: halt now (notify

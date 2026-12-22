@@ -1413,3 +1413,111 @@ describe('renderer: a formula in a flex row', () => {
     expect(document.querySelector('h2')?.lastElementChild?.tagName).toBe('ET-TR');
   });
 });
+
+describe('sweep: what the page copied of translated paragraphs', () => {
+  async function translated(markup: string, mode: 'bilingual' | 'translation' = 'bilingual') {
+    const { units, renderer } = await setup(markup);
+    await renderer.setMode(mode);
+    await renderer.insert(units.map((unit) => ({ unit, translation: '译文' })));
+    return renderer;
+  }
+
+  it('takes out a copy, and leaves its own translations, notes and dots', async () => {
+    const { units, renderer } = await setup('<p>One here.</p><p>Two here.</p><p>Three here.</p>');
+    const [one, two, three] = units as [(typeof units)[0], (typeof units)[0], (typeof units)[0]];
+    await renderer.insert([{ unit: one, translation: '一' }]);
+    await renderer.fail(two, () => {});
+    await renderer.showLoading(three);
+    const before = document.body.innerHTML;
+    const copy = document.body.cloneNode(true) as HTMLElement;
+    const holder = document.createElement('div');
+    holder.append(...copy.childNodes);
+    document.body.append(holder);
+    renderer.sweep(document.body);
+    expect(holder.innerHTML).toBe('<p>One here.</p><p>Two here.</p><p>Three here.</p>');
+    holder.remove();
+    expect(document.body.innerHTML).toBe(before);
+  });
+
+  it('counts what it takes out as its own removal', async () => {
+    const renderer = await translated('<p>One here.</p>');
+    const stray = document.createElement('et-tr');
+    document.body.append(stray);
+    renderer.sweep(document.body);
+    expect(stray.isConnected).toBe(false);
+    expect(renderer.removedByUs(stray)).toBe(true);
+  });
+
+  it('takes the marks off a copy made in translation only, the root itself included', async () => {
+    const renderer = await translated('<p style="color: red">One here.</p>', 'translation');
+    const source = document.querySelector('p') as HTMLElement;
+    const copy = source.cloneNode(true) as HTMLElement;
+    copy.style.setProperty('line-height', '0', 'important');
+    copy.setAttribute('data-et-unclamp', '');
+    document.body.append(copy);
+    renderer.sweep(copy);
+    expect(copy.hasAttribute('data-et-only')).toBe(false);
+    expect(copy.hasAttribute('data-et-unclamp')).toBe(false);
+    expect(copy.style.lineHeight).toBe('');
+    expect(copy.style.color).toBe('red');
+    expect(copy.querySelector('et-tr')).toBeNull();
+    renderer.sweep(document.body);
+    expect(source.hasAttribute('data-et-only')).toBe(true);
+    expect(source.querySelector('et-tr')).not.toBeNull();
+  });
+
+  it('gives a copy back the style its paragraph had before translation only', async () => {
+    const renderer = await translated(
+      '<p style="line-height: 28px; max-width: 80ch">One here.</p>',
+      'translation',
+    );
+    const source = document.querySelector('p') as HTMLElement;
+    const copy = source.cloneNode(true) as HTMLElement;
+    document.body.append(copy);
+    renderer.sweep(copy);
+    expect(copy.getAttribute('style')).toBe('line-height: 28px; max-width: 80ch');
+  });
+
+  it('takes out a dot the page puts back after it was hidden', async () => {
+    const { units, renderer } = await setup('<div>One here.<p>Two here.</p></div>');
+    const box = document.querySelector('div') as HTMLElement;
+    const run = units.find((unit) => unit.kind === 'run') as (typeof units)[0];
+    await renderer.showLoading(run);
+    const saved = [...box.childNodes];
+    box.replaceChildren();
+    renderer.hideLoading(run);
+    box.replaceChildren(...saved);
+    expect(document.querySelector('et-tr')).not.toBeNull();
+    renderer.sweep(document.body);
+    expect(document.querySelector('et-tr')).toBeNull();
+  });
+
+  it('takes off a mark the page writes back after the mode was switched', async () => {
+    const renderer = await translated('<p>One here.</p>', 'translation');
+    await renderer.setMode('bilingual');
+    const source = document.querySelector('p') as HTMLElement;
+    source.setAttribute('data-et-only', '');
+    renderer.sweep(document.body);
+    expect(source.hasAttribute('data-et-only')).toBe(false);
+    expect(source.querySelector('et-tr')).not.toBeNull();
+  });
+
+  it('keeps a line height of the page’s own on a copy', async () => {
+    const renderer = await translated('<p>One here.</p>', 'translation');
+    const copy = (document.querySelector('p') as HTMLElement).cloneNode(true) as HTMLElement;
+    copy.style.lineHeight = '28px';
+    document.body.append(copy);
+    renderer.sweep(copy);
+    expect(copy.style.lineHeight).toBe('28px');
+  });
+
+  it('works on a form with a field named after a method', async () => {
+    const renderer = await translated('<p>One here.</p>');
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<form><input name="matches"><et-tr>旧</et-tr></form>',
+    );
+    renderer.sweep(document.querySelector('form') as Element);
+    expect(document.querySelector('form et-tr')).toBeNull();
+  });
+});
