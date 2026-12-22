@@ -77,12 +77,7 @@ export function permissionPattern(baseURL: string): string | undefined {
 
 /** Why an engine cannot translate (or be tested) yet, in the order the user should fix it. */
 export type NotReady =
-  | 'bad-url'
-  | 'checking-grant'
-  | 'needs-grant'
-  | 'needs-key'
-  | 'needs-model'
-  | LocalNotReady;
+  'bad-url' | 'checking-grant' | 'needs-grant' | 'needs-key' | 'needs-model' | LocalNotReady;
 
 /** Chrome's on-device engine only: still asking Chrome, no language pack yet, or no API at all. */
 export type LocalNotReady = 'checking-packs' | 'needs-pack' | 'unsupported';

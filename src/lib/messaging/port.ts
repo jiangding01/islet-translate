@@ -13,9 +13,7 @@ export interface PortLike {
 }
 
 export type UpFrame<P> =
-  | { t: 'req'; id: string; payload: P }
-  | { t: 'cancel'; id?: string }
-  | { t: 'ping' };
+  { t: 'req'; id: string; payload: P } | { t: 'cancel'; id?: string } | { t: 'ping' };
 
 export type DownFrame<C, D> =
   | { t: 'chunk'; id: string; data: C }
@@ -23,9 +21,7 @@ export type DownFrame<C, D> =
   | { t: 'error'; id: string; error: AppError };
 
 export type Outcome<D> =
-  | { status: 'done'; data: D }
-  | { status: 'error'; error: AppError }
-  | { status: 'cancelled' };
+  { status: 'done'; data: D } | { status: 'error'; error: AppError } | { status: 'cancelled' };
 
 export interface PortContext<C> {
   /** Aborted on cancel or disconnect; emits and results after that are dropped. */

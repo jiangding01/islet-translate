@@ -55,8 +55,7 @@ export type InvalidReason =
 
 /** Columns read past: unknown header names, or headerless columns (1-based) not understood. */
 export type ImportNote =
-  | { code: 'unknownColumns'; names: string[] }
-  | { code: 'ignoredColumn'; index: number };
+  { code: 'unknownColumns'; names: string[] } | { code: 'ignoredColumn'; index: number };
 
 export type RowStatus = 'new' | 'update' | 'same' | 'invalid';
 

@@ -1,10 +1,5 @@
 export type ErrorKind =
-  | 'config'
-  | 'network'
-  | 'rate-limit'
-  | 'provider'
-  | 'validation'
-  | 'internal';
+  'config' | 'network' | 'rate-limit' | 'provider' | 'validation' | 'internal';
 
 const ERROR_KINDS: readonly ErrorKind[] = [
   'config',
