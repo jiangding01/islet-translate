@@ -30,8 +30,13 @@ const linesOf = (text: string) =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-/** One line: line breaks become spaces, or nothing between Chinese or Japanese characters. */
-const oneLine = (text: string) => joinText(linesOf(text));
+/**
+ * One line: line breaks become spaces, or nothing between Chinese or Japanese characters. Only
+ * the first keeps the arrows that mark a speaker: a sentence begins there.
+ */
+const joinLines = (lines: readonly string[]) =>
+  joinText(lines.map((line, index) => (index > 0 ? line.replace(/^[>\s]*>>\s*/, '') : line)));
+const oneLine = (text: string) => joinLines(linesOf(text));
 
 /** Invisible format characters alone (YouTube uses them for positioning) are not a caption. */
 const isBlank = (text: string) => text.replace(/\p{Cf}/gu, '').trim() === '';
@@ -85,7 +90,7 @@ function textsOf(captions: readonly Caption[]): string[] {
     return count > 0 && count < lines.length;
   }).length;
   const rolls = rolled >= MIN_ROLLS && repeats * 2 > captions.length;
-  return captions.map(({ lines }, index) => joinText(rolls ? lines.slice(counts[index]) : lines));
+  return captions.map(({ lines }, index) => joinLines(rolls ? lines.slice(counts[index]) : lines));
 }
 
 function parseLines(events: readonly unknown[]): CaptionSegment[] {
@@ -120,7 +125,11 @@ function parseLines(events: readonly unknown[]): CaptionSegment[] {
       segments.push({ start, end: until, texts: new Set([text]) });
     }
   }
-  return segments.map(({ start, end, texts: said }) => ({ start, end, text: joinText([...said]) }));
+  return segments.map(({ start, end, texts: said }) => ({
+    start,
+    end,
+    text: joinLines([...said]),
+  }));
 }
 
 /** Without them, automatic captions come by the line: that is how YouTube translates them. */

@@ -297,8 +297,62 @@ describe('toSentences', () => {
     expect(texts(...lines('Hello', '- Hi', '>> Good', 'morning'))).toEqual([
       'Hello',
       '- Hi',
-      '>> Good morning',
+      'Good morning',
     ]);
+  });
+
+  it('hides the marks of who speaks, which YouTube writes as arrows', () => {
+    expect(texts(...lines('Really?', '>>', 'Yes. >> No way! >>> Why?', '>> [Music]'))).toEqual([
+      'Really?',
+      'Yes. No way! Why?',
+      '[Music]',
+    ]);
+    expect(toSentences(lines('>> [Music]'))[0]?.plain).toBe(true);
+    for (const code of ['type cat a >> b, then', 'a[0] >> 2'])
+      expect(texts(...lines(code))).toEqual([code]);
+    expect(
+      texts(
+        ...lines(
+          'はい。>> いいえ',
+          '«Oui.» >> Non',
+          'Yes.>>No.  >> Oh',
+          '>> >> Hi',
+          'He said "no." >>',
+        ),
+      ),
+    ).toEqual(['はい。いいえ «Oui.» Non Yes. No. Oh', 'Hi He said "no."']);
+  });
+
+  it('shows no arrows at the start of a line either, or of what is said at the same time', () => {
+    const event = (tStartMs: number, utf8: string) => ({
+      tStartMs,
+      dDurationMs: 900,
+      segs: [{ utf8 }],
+    });
+    const parse = (...events: unknown[]) =>
+      toSentences(parseCaptions(JSON.stringify({ events }))).map(({ text }) => text);
+    expect(parse(event(0, 'How are you\n>> Fine'), event(1000, '>> I think--\n>> No'))).toEqual([
+      'How are you Fine',
+      'I think-- No',
+    ]);
+    expect(parse(event(0, 'How are you'), event(0, '>> Fine'))).toEqual(['How are you Fine']);
+    // Still the same lines to a file that rolls.
+    expect(
+      parse(
+        ...['a', 'a\n>> b', '>> b\nc', 'c\n>> d', '>> d\ne'].map((text, i) =>
+          event(i * 1000, text),
+        ),
+      ),
+    ).toEqual(['a', 'b c', 'd e']);
+  });
+
+  it('starts a sentence where its words do, not its arrows', () => {
+    const at = (start: number, text: string) => ({ start, end: start + 1000, text });
+    expect(toSentences([at(0, 'Hi'), at(1000, '>>'), at(1400, 'Yes')])).toMatchObject([
+      { start: 0, end: 1000, text: 'Hi' },
+      { start: 1400, text: 'Yes' },
+    ]);
+    expect(toSentences([at(0, '>>'), at(1000, '>>')])).toEqual([]);
   });
 
   it('keeps sounds apart, untranslated', () => {
@@ -440,6 +494,112 @@ describe('toSentences, automatic captions', () => {
     ).toBe('someone had to tell them about all because nobody');
   });
 
+  it('leaves no short end behind: too little to translate alone', () => {
+    expect(
+      split(
+        'no most of the things most of starting a startup here 70 this is an actually 100 interesting point.',
+        50,
+      ),
+    ).toEqual([
+      'no most of the things most of starting a startup here',
+      'this is an actually interesting point.',
+    ]);
+    // Not even after a comma, or before a joining word.
+    expect(
+      split(
+        'all of the people in here knew from the start 100 that they would never find a way back home, right?',
+        50,
+      ),
+    ).toEqual([
+      'all of the people in here knew from the start',
+      'that they would never find a way back home, right?',
+    ]);
+    expect(
+      split(
+        'all of the people in here knew from the start 100 that they would never find a way back home and left.',
+        50,
+      ),
+    ).toEqual([
+      'all of the people in here knew from the start',
+      'that they would never find a way back home and left.',
+    ]);
+    // With no other place in the second half, after the comma all the same.
+    const line = `nobody there had ever seen ${'the '.repeat(11)}of it,`;
+    expect(split(`${line} the best.`, 50)).toEqual([line, 'the best.']);
+    // Three short words are not enough.
+    expect(
+      split(
+        'all of the people in here knew from the start 100 that they would never find their own 200 way back home.',
+        50,
+      )[0],
+    ).toBe('all of the people in here knew from the start');
+    // Someone else speaks: what follows is not its end.
+    expect(
+      split(
+        'all of the people in here knew from the start 100 that they would never find a way back 200 home then >> and so it went',
+        50,
+      ),
+    ).toEqual([
+      'all of the people in here knew from the start',
+      'that they would never find a way back home then',
+      'and so it went',
+    ]);
+  });
+
+  it('counts what is left up to the end of the sentence, not beyond', () => {
+    const start = 'all of the people in here knew from the start';
+    const next = 'that they would never find a way back 200';
+    const cut = (rest: string) => split(`${start} 100 ${next} ${rest}`, 50)[0];
+    // Too little is left: cut at the start.
+    expect(cut('home then. Nobody else had ever wanted to go')).toBe(start);
+    expect(cut('home then [Music] nobody else had ever wanted to go')).toBe(start);
+    expect(cut('home then 1600 nobody else had ever wanted to go')).toBe(start);
+    // Enough is left: at the longest wait. An abbreviation ends nothing.
+    const later = `${start} that they would never find a way back`;
+    expect(cut('home then nobody else had ever wanted to go')).toBe(later);
+    expect(cut('home Dr. Smith had ever wanted to go')).toBe(later);
+  });
+
+  it('not after an adverb, but after some words when a joining word follows', () => {
+    expect(
+      split(
+        'all of the people in here knew that nobody 100 had ever seen anything like 200 the house on that street',
+        50,
+      )[0],
+    ).toBe('all of the people in here knew that nobody');
+    expect(
+      split(
+        'all of the people in here once knew that this was really 100 something nobody else would ever want to see again',
+        200,
+      ),
+    ).toEqual([
+      'all of the people in here once knew that this was really something nobody else',
+      'would ever want to see again',
+    ]);
+    expect(
+      split(
+        'we have been told for years what the whole city really looked like because nobody ever went there on their own',
+        250,
+      ),
+    ).toEqual([
+      'we have been told for years what the whole city really looked like',
+      'because nobody ever went there on their own',
+    ]);
+  });
+
+  it('before a joining word, rather than after a comma close to the end', () => {
+    expect(
+      split(
+        'the students definitely wanted even more and she was the first, right? Then we left.',
+        700,
+      ),
+    ).toEqual([
+      'the students definitely wanted even more',
+      'and she was the first, right?',
+      'Then we left.',
+    ]);
+  });
+
   it('after such a word all the same when there is no other', () => {
     const lines = split('the '.repeat(60).trim(), 50);
     expect(lines.join(' ')).toBe('the '.repeat(60).trim());
@@ -527,7 +687,7 @@ describe('toSentences, automatic captions', () => {
       'hello there',
       '[Music]',
       'thank you',
-      '>> yes',
+      'yes',
     ]);
   });
 });
