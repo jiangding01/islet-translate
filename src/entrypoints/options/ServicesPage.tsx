@@ -52,8 +52,8 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
       notice.failed(result.error, i18n.t('errors.action.deleteFailed'));
       return;
     }
-    // The background deletes the provider's key; host grants are left alone, since
-    // another provider may share the origin.
+    // The background deletes the provider's key. The host grant stays: Chrome does not let an
+    // extension with content scripts on every site remove one (docs/known-issues.md, 4).
     setExpanded(undefined);
     notice.saved(
       wasDefault

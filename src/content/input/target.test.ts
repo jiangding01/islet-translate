@@ -87,6 +87,16 @@ describe('inspect', () => {
     }
   });
 
+  it('refuses a password box that shows its text', () => {
+    mount(`<input type="text" autocomplete="current-password" value="a">
+      <input type="text" autocomplete="new-password" value="b">
+      <input type="text" autocomplete="section-x New-Password" value="c">
+      <input type="text" autocomplete="current-password webauthn" value="d">`);
+    for (const element of document.body.children) {
+      expect(inspect(element)).toEqual({ ok: false, reason: 'excluded', anchor: element });
+    }
+  });
+
   it('keeps boxes whose autocomplete or input mode is about prose', () => {
     mount(`<input autocomplete="name" value="a"><input autocomplete="off" value="b">
       <input autocomplete="shipping street-address" value="c"><input autocomplete="occ-x" value="d">

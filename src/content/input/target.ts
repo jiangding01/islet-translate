@@ -16,8 +16,11 @@ const TEXT_TYPES = ['text', 'search'];
  */
 const SKIPPED_TYPES = ['password', 'email', 'url', 'tel'];
 
-/** `autocomplete` tokens of one-time codes and payment cards (docs/plans/m4e2-polish.md, 6). */
-const SKIPPED_AUTOCOMPLETE = /^(?:one-time-code|cc-.*)$/;
+/**
+ * `autocomplete` tokens of one-time codes, payment cards (docs/plans/m4e2-polish.md, 6) and
+ * passwords: "show password" turns such a box into an ordinary text one.
+ */
+const SKIPPED_AUTOCOMPLETE = /^(?:one-time-code|cc-.*|current-password|new-password)$/;
 
 /** Code editors: their text is code, and their own model ignores what we write. */
 const CODE_EDITORS = '.cm-editor, .CodeMirror, .monaco-editor, .ace_editor';
