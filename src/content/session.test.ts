@@ -4925,3 +4925,92 @@ describe('page session: revoked translations', () => {
     });
   });
 });
+
+describe('page session: words out of the flow', () => {
+  const positioned: StyleReader = (el) => ({
+    ...(readStyle(el) as { display: string }),
+    position: (el as HTMLElement).style?.position || 'static',
+  });
+  const SKIP = '<a id="skip" href="#main" style="position:absolute">Skip to content</a>';
+  const skip = () => document.getElementById('skip') as HTMLElement;
+  const inPlace = (selector: string) =>
+    vi.waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
+
+  /** Translated, with rescans only when the test asks for one. */
+  async function start(markup: string) {
+    let options: MutationWatchOptions | undefined;
+    const ctx = await translating(markup, {
+      createReadStyle: () => positioned,
+      createMutationWatch: (given) => {
+        options = given;
+        return () => {};
+      },
+    });
+    const rescan = async () => {
+      options?.onDirty([document.body]);
+      await wait();
+      ctx.show();
+      await wait();
+    };
+    return { ...ctx, rescan };
+  }
+
+  it('have one translation wherever the page moves them, and none after a stop', async () => {
+    const { session, rescan, before } = await start(`${SKIP}<main><p>Main text here.</p></main>`);
+    expect(skip().lastChild?.nodeName).toBe('ET-TR');
+    for (const position of ['static', 'absolute', 'static']) {
+      skip().style.position = position;
+      await rescan();
+      await inPlace(position === 'absolute' ? '#skip > et-tr' : 'body > et-tr');
+      expect(document.querySelectorAll('et-tr')).toHaveLength(2);
+    }
+    await session.stop();
+    skip().style.position = 'absolute';
+    expect(document.body.innerHTML).toBe(before.replace(':absolute', ': absolute;'));
+  });
+
+  it('have one translation after the page put an equal link in place of theirs', async () => {
+    const { rescan } = await start(SKIP.replace('absolute', 'static'));
+    const old = skip();
+    const fresh = old.cloneNode(true) as HTMLElement;
+    old.replaceWith(fresh);
+    await rescan();
+    fresh.style.position = 'absolute';
+    await rescan();
+    await inPlace('#skip > et-tr');
+    expect(document.querySelectorAll('et-tr')).toHaveLength(1);
+  });
+
+  it('are kept while hidden inside an item whose own words are found again', async () => {
+    const { rescan } = await start(
+      '<li>Title words<div id="more"><p>Folded text here.</p></div></li>',
+    );
+    const shown = document.querySelector('p et-tr');
+    expect(shown).not.toBeNull();
+    document.getElementById('more')?.setAttribute('aria-hidden', 'true');
+    await rescan();
+    expect(document.querySelector('p et-tr')).toBe(shown);
+  });
+
+  it('show a failure after the page changed them', async () => {
+    const { session, port, rescan } = await start(SKIP);
+    const request = port.request;
+    port.request = (...args) => {
+      const handle = request(...args);
+      const call = port.calls.at(-1) as Call;
+      call.answer = () => {
+        const error = appError('provider', 'provider/bad-response', 'bad');
+        call.onChunk?.({ id: call.payload.items[0]?.id ?? '', error });
+        call.finish({ status: 'done', data: { total: 1, failed: 1 } });
+      };
+      return handle;
+    };
+    (skip().firstChild as Text).nodeValue = 'Skip to results';
+    await rescan();
+    await vi.waitFor(() => expect(session.state().failed).toBe(1));
+    await vi.waitFor(() =>
+      expect(skip().querySelectorAll('et-tr[data-et-state="error"]')).toHaveLength(1),
+    );
+    expect(document.querySelectorAll('et-tr')).toHaveLength(1);
+  });
+});

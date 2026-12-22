@@ -1,5 +1,13 @@
-import { isDisplayBreak, isInlineElement, isSkipped, type StyleReader } from './dom-rules';
-import { type Segment, segment } from './segment';
+import {
+  isDisplayBreak,
+  isFormula,
+  isInlineElement,
+  isPositioned,
+  isSkipped,
+  OWN_TAG,
+  type StyleReader,
+} from './dom-rules';
+import { isVerbatim, type Segment, segment } from './segment';
 import { classifyText } from './text';
 
 // Finds translation units: leaf blocks (no block descendants) and inline runs
@@ -8,7 +16,7 @@ import { classifyText } from './text';
 
 export interface Unit {
   kind: 'block' | 'run';
-  /** The block itself, or the parent of a run. */
+  /** The block itself, or the parent of a run (a run can be all a positioned element holds). */
   root: Element;
   /** The unit's content: all children of a block, or a run's contiguous siblings. */
   nodes: Node[];
@@ -49,6 +57,47 @@ function defaultYield(): Promise<void> {
   const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
   if (scheduler?.yield) return scheduler.yield();
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * The positioned elements (hidden skip links, corner badges) that hold every word of `nodes`,
+ * or undefined when some of it is in the flow. What counts as words follows `segment`.
+ */
+function positionedHosts(nodes: readonly Node[], readStyle: StyleReader): Element[] | undefined {
+  const hosts: Element[] = [];
+  const noneInFlow = (node: Node): boolean => {
+    if (node.nodeType === Node.TEXT_NODE) return !node.nodeValue?.trim();
+    if (node.nodeType !== Node.ELEMENT_NODE) return true;
+    const el = node as Element;
+    if (isVerbatim(el)) return !isFormula(el) && !el.textContent?.trim();
+    if (isSkipped(el)) return true;
+    if (isPositioned(readStyle(el))) {
+      hosts.push(el);
+      return true;
+    }
+    return [...el.childNodes].every(noneInFlow);
+  };
+  return nodes.every(noneInFlow) && hosts.length > 0 ? hosts : undefined;
+}
+
+/**
+ * The units of one block or run. Words that are all in positioned elements are found there
+ * instead: a translation next to such an element would open an empty line in the page, and
+ * its copy of the element would cover the original.
+ */
+function makeUnits(
+  kind: Unit['kind'],
+  root: Element,
+  content: readonly Node[],
+  readStyle: StyleReader,
+): Unit[] {
+  // An old translation is about to go: a new one must not be placed after it.
+  const nodes = content.filter((node) => node.nodeName !== OWN_TAG);
+  const hosts = positionedHosts(nodes, readStyle);
+  if (hosts)
+    return hosts.flatMap((host) => makeUnits('run', host, [...host.childNodes], readStyle));
+  const unit = makeUnit(kind, root, nodes);
+  return unit ? [unit] : [];
 }
 
 function makeUnit(kind: Unit['kind'], root: Element, nodes: Node[]): Unit | undefined {
@@ -114,15 +163,13 @@ export async function discoverUnits(root: Element, options: DiscoverOptions): Pr
     if (!isBlockish) continue;
 
     if (!childBlockish) {
-      const unit = makeUnit('block', el, [...el.childNodes]);
-      if (unit) units.push(unit);
+      units.push(...makeUnits('block', el, [...el.childNodes], readStyle));
       continue;
     }
     // Mixed block: runs of text and inline children, split by block children.
     let run: Node[] = [];
     const flush = () => {
-      const unit = makeUnit('run', el, run);
-      if (unit) units.push(unit);
+      units.push(...makeUnits('run', el, run, readStyle));
       run = [];
     };
     for (const child of el.childNodes) {

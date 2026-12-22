@@ -34,7 +34,7 @@ export interface Segment {
 }
 
 /** Cloned whole, never translated: verbatim tags, plus role=img (skipped, but an inline emoji must survive). */
-function isVerbatim(el: Element): boolean {
+export function isVerbatim(el: Element): boolean {
   return VERBATIM_TAGS.has(el.tagName) || isFormula(el) || el.getAttribute('role') === 'img';
 }
 

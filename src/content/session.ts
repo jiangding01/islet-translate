@@ -902,7 +902,8 @@ export function createPageSession(deps: SessionDeps): PageSession {
    * of the area's old units go, new ones register. Old units in this area that were not
    * found again: their text changed, their shape changed (a run became a block), or they
    * left. Only a root that was not rediscovered at all may be merely hidden (a dialog marks
-   * the page aria-hidden or inert for a while): its still-present, unchanged units are kept.
+   * the page aria-hidden or inert for a while): its still-present, unchanged units are kept,
+   * unless their words are in another unit now (a skip link is in the flow once focused).
    */
   function settle(root: Element, found: Unit[]) {
     // Copies made while the search let the page run: registered with the marks still on, they
@@ -916,12 +917,16 @@ export function createPageSession(deps: SessionDeps): PageSession {
       return false;
     });
     const foundRoots = new Set(found.map((unit) => unit.root));
+    const inFound = new Set(found.flatMap((unit) => unit.seg.marks.map((mark) => mark.source)));
+    const elsewhere = (unitRoot: Element, { seg }: Reading) =>
+      inFound.has(unitRoot) || seg.marks.some((mark) => foundRoots.has(mark.source));
     for (const [unitRoot, units] of [...unitsByRoot]) {
       if (unitRoot.isConnected && !root.contains(unitRoot)) continue;
       const mayBeHidden = unitRoot.isConnected && !foundRoots.has(unitRoot);
       for (const unit of [...units]) {
         if (kept.has(unit)) continue;
-        if (mayBeHidden && renderer?.reread(unit)) continue;
+        const reading = mayBeHidden ? renderer?.reread(unit) : undefined;
+        if (reading && !elsewhere(unitRoot, reading)) continue;
         forget(unit);
       }
     }

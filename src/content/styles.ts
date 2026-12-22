@@ -2,7 +2,8 @@
 // attribute; only display, margin, decoration, background, opacity and font-size
 // are set (plus, in translation-only, the line height and text spacing the zeroed root
 // would otherwise pass down), everything else is inherited from the host so
-// translations read native.
+// translations read native. One exception: an inline translation may always wrap, or a
+// nowrap tooltip near the edge would grow until the page scrolls sideways.
 // Translation-only holds while the translation is there (`:has`): one the page threw away
 // must not leave an empty paragraph, not even when nobody is left to put it back.
 
@@ -12,7 +13,7 @@ export const STYLE_ATTR = 'data-et';
 
 const CSS = `
 et-tr[data-et-s][data-et-s]{display:block;margin:.25em 0 0;padding:0;border:0;font:inherit;color:inherit;text-align:inherit}
-et-tr[data-et-s][data-et-inline]{display:inline;margin:0 0 0 .3em}
+et-tr[data-et-s][data-et-inline]{display:inline;margin:0 0 0 .3em;text-wrap-mode:wrap}
 et-tr[data-et-s="faded"][data-et-s]{opacity:.72}
 et-tr[data-et-s="faded"][data-et-host="dark"]{opacity:.78}
 et-tr[data-et-s="underline"][data-et-s]{text-decoration:underline dotted 1px oklch(0.52 0.12 60 / .7);text-underline-offset:.28em;text-decoration-skip-ink:none}
