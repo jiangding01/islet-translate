@@ -30,6 +30,7 @@ import {
   reliableLanguage,
 } from '../selection/request';
 import { engineMark, SVG_NS } from '../svg-icon';
+import { swallowKey } from '../swallow-key';
 import { restoreFocus, type SavedFocus, saveFocus } from './focus';
 import { keyAction, moveActive } from './keys';
 import { createPicker } from './pick';
@@ -159,8 +160,6 @@ const ISOLATED = [
 ];
 /** Focus taken away twice within this long: the page insists (a focus trap), so give up. */
 const STEAL_MS = 100;
-/** After a key closed the palette, its keyup is kept from the page at most this long. */
-const KEYUP_GUARD_MS = 1000;
 /** The input row (--et-h-strip): the shape starts as this strip, 0 wide, at the edge. */
 const STRIP = 46;
 const RADIUS = 14;
@@ -1015,29 +1014,7 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
    */
   function swallowKeyUp(code: string) {
     unguard();
-    const same = (event: KeyboardEvent) => (event.code || event.key) === code;
-    const block = (event: KeyboardEvent) => {
-      event.stopImmediatePropagation();
-      event.preventDefault();
-    };
-    const stop = () => {
-      win.removeEventListener('keyup', onUp, true);
-      win.removeEventListener('keydown', onRepeat, true);
-      clearTimeout(timer);
-      unguard = () => {};
-    };
-    const onUp = (event: KeyboardEvent) => {
-      if (!same(event)) return;
-      block(event);
-      stop();
-    };
-    const onRepeat = (event: KeyboardEvent) => {
-      if (event.repeat && same(event)) block(event);
-    };
-    const timer = setTimeout(stop, KEYUP_GUARD_MS);
-    win.addEventListener('keyup', onUp, true);
-    win.addEventListener('keydown', onRepeat, true);
-    unguard = stop;
+    unguard = swallowKey(win, code);
   }
 
   const onInput = () => {

@@ -784,6 +784,34 @@ describe('voided before the result', () => {
     expect(later.defaultPrevented).toBe(false);
   });
 
+  it('by Escape, which the page never sees: not held down, not let go', async () => {
+    const seen: string[] = [];
+    const see = (event: Event) => seen.push(`${event.type} ${(event as KeyboardEvent).key}`);
+    // Before ours, in the capture phase: how dialogs of Radix UI listen for Escape.
+    for (const type of ['keydown', 'keyup']) document.addEventListener(type, see, true);
+    const { box } = await inFlight();
+    const press = (type: string, key: string, repeat = false) =>
+      box.dispatchEvent(new KeyboardEvent(type, { key, code: key, repeat, bubbles: true }));
+    vi.useFakeTimers();
+    try {
+      press('keydown', 'Escape');
+      // Held for longer than the guard waits for a key that is not.
+      for (let i = 0; i < 4; i += 1) {
+        vi.advanceTimersByTime(600);
+        press('keydown', 'Escape', true);
+      }
+      press('keyup', 'a');
+      press('keyup', 'Escape');
+      expect(seen).toEqual(['keyup a']);
+      press('keydown', 'Escape');
+      press('keyup', 'Escape');
+      expect(seen).toEqual(['keyup a', 'keydown Escape', 'keyup Escape']);
+    } finally {
+      vi.useRealTimers();
+      for (const type of ['keydown', 'keyup']) document.removeEventListener(type, see, true);
+    }
+  });
+
   it('by the shortcut pressed again (Cancel)', async () => {
     const { t, box } = await inFlight();
     t.runtime.translate({});
@@ -854,8 +882,8 @@ describe('voided before the result', () => {
 
 describe('listeners', () => {
   it('are on only while the request is in flight or the bubble shows', async () => {
-    const add = vi.spyOn(document, 'addEventListener');
-    const remove = vi.spyOn(document, 'removeEventListener');
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
     const t = setup();
     expect(add).not.toHaveBeenCalled();
     field();
@@ -1203,7 +1231,7 @@ describe('polishing (M4-E2)', () => {
     });
 
     it('closes a finished translation first: its listeners and Restore are gone', async () => {
-      const remove = vi.spyOn(document, 'removeEventListener');
+      const remove = vi.spyOn(window, 'removeEventListener');
       const t = setup();
       const box = field();
       await start(t);
