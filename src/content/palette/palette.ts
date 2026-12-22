@@ -16,6 +16,7 @@ import type {
 import isleTokens from '@/styles/tokens-isle.css?inline';
 import { ISLE_TAG, PALETTE_TAG } from '../dom-rules';
 import { errorText } from '../error-text';
+import { createHost } from '../host';
 import { message, type NoArgKey, uiLocale } from '../i18n';
 import { type ProbeEnv, probeTheme } from '../isle/probe';
 import { createSpring, LIST, retarget, SHRINK, snap, step } from '../isle/spring';
@@ -368,12 +369,11 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
   }
 
   function mount() {
-    const element = doc.createElement(PALETTE_TAG.toLowerCase());
+    const { element, shadow: shadowRoot } = createHost(doc, PALETTE_TAG, env.shadowMode);
     for (const [prop, value] of HOST_STYLE) element.style.setProperty(prop, value, 'important');
     element.setAttribute('data-et-theme', 'light');
     // The page's own language must not leak in: it picks fonts and the screen reader's voice.
     element.setAttribute('lang', uiLocale());
-    const shadowRoot = element.attachShadow({ mode: env.shadowMode ?? 'closed' });
     adoptSheet(win, shadowRoot, `${isleTokens}\n${PALETTE_CSS}`);
     const label = message('palette.label');
     const lead = node(

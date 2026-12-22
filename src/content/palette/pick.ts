@@ -10,6 +10,7 @@ import {
   type StyleReader,
   sourceLength,
 } from '../dom-rules';
+import { createHost } from '../host';
 import { message, type NoArgKey, uiLocale } from '../i18n';
 import { type ProbeEnv, probeTheme } from '../isle/probe';
 import type { RegionKind } from '../runtime-contract';
@@ -156,11 +157,10 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
   }
 
   function mount() {
-    const element = doc.createElement(PICK_TAG.toLowerCase());
+    const { element, shadow } = createHost(doc, PICK_TAG, env.shadowMode);
     for (const [prop, value] of HOST_STYLE) element.style.setProperty(prop, value, 'important');
     element.setAttribute('data-et-theme', 'light');
     element.setAttribute('lang', uiLocale());
-    const shadow = element.attachShadow({ mode: env.shadowMode ?? 'closed' });
     adoptSheet(win, shadow, `${isleTokens}\n${PICK_CSS}`);
     const box = node('div', { class: 'bx', hidden: '' });
     const hint = node('div', { class: 'hn', role: 'status', hidden: '' });

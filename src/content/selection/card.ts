@@ -12,6 +12,7 @@ import type { EngineOptions, TranslateDisposition } from '@/lib/messaging/protoc
 import isleTokens from '@/styles/tokens-isle.css?inline';
 import { ISLE_TAG, SELECTION_TAG } from '../dom-rules';
 import { errorText } from '../error-text';
+import { createHost } from '../host';
 import { message, type NoArgKey, uiLocale } from '../i18n';
 import { type ProbeEnv, probeTheme } from '../isle/probe';
 import { createSpring, GROW, retarget, SHRINK, snap, step } from '../isle/spring';
@@ -108,6 +109,8 @@ interface Current {
 type Status = 'loading' | 'partial' | 'done' | 'error' | 'too-long';
 
 const HOST_STYLE: [string, string][] = [
+  // Said outright: some pages hide elements that are not defined, as ours never are.
+  ['display', 'block'],
   ['position', 'fixed'],
   ['inset', '0'],
   ['pointer-events', 'none'],
@@ -534,12 +537,11 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
 
   function mount() {
     if (host) return;
-    const element = doc.createElement(SELECTION_TAG.toLowerCase());
+    const { element, shadow } = createHost(doc, SELECTION_TAG, env.shadowMode);
     for (const [prop, value] of HOST_STYLE) element.style.setProperty(prop, value, 'important');
     element.setAttribute('data-et-theme', 'light');
     // The page's own language must not leak in: it picks fonts and the screen reader's voice.
     element.setAttribute('lang', uiLocale());
-    const shadow = element.attachShadow({ mode: env.shadowMode ?? 'closed' });
     adoptStyles(shadow);
     host = element;
     els = build(shadow);

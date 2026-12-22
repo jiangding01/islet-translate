@@ -63,6 +63,11 @@ export interface Bubble {
 }
 
 const HOST_STYLE: [string, string][] = [
+  // A page's rules for `div` match this host, which covers the viewport. `all` leaves the text
+  // direction alone.
+  ['all', 'initial'],
+  ['direction', 'ltr'],
+  ['unicode-bidi', 'normal'],
   ['display', 'block'],
   ['position', 'fixed'],
   ['inset', '0'],
