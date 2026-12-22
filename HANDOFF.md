@@ -1,4 +1,4 @@
-<!-- handoff: head=7cd4ce1 branch=fix/batch-b-dynamic updated=2026-12-22T23:04:22+08:00 by=claude-opus-5-6 -->
+<!-- handoff: head=670acea branch=fix/batch-b-dynamic updated=2026-12-22T23:04:22+08:00 by=claude-opus-5-6 -->
 # HANDOFF：译屿 / Islet Translate
 
 > 本文给接手的 Agent 或开发者用，按顺序读完即可开工。与其他文档冲突时，以本文和第 2 节「文档地位」表中的权威文档为准。本文只写现状，不写流水账：进度写进 `CHANGELOG.md` 和 [`docs/history.md`](docs/history.md)。
@@ -16,7 +16,7 @@
 - 明确不做：账户、登录、订阅/会员、短码、Coco 等依赖账户的服务端接口（只保留 `AuthState` 恒匿名、`getTier()` 全放行、provider 注册表 3 个扩展点）；网页正文的文章模式；不常驻悬浮球；不兼容其他翻译扩展的私有类名。
 
 ## 2. 当前状态
-- 当前分支：`fix/batch-b-dynamic`，基于 `main`（7cd4ce1，批次 B 的 PR 1 #125 已合并）。内容是批次 B 的 PR 2（整页翻译遇到动态页面的问题，方案与实施记录 [`docs/plans/batch-b-fixes.md`](docs/plans/batch-b-fixes.md)）。
+- 当前分支：`fix/batch-b-dynamic`，基于 `main`（7cd4ce1，批次 B 的 PR 1 #125 已合并）。内容是批次 B 的 PR 2（#126，整页翻译遇到动态页面的问题，方案与实施记录 [`docs/plans/batch-b-fixes.md`](docs/plans/batch-b-fixes.md)）。
 - `main` 已合入的内容（M3c 全部 PR #70–#79、验收补丁 #80、设置页入口 #81、发版 #82、小批 PR① #83、PR② #87、依赖升级 #84–#86、DeepSeek 思考开关 #88、发版 v0.6.0 #89、路线图 #90、M4 总方案 #91、M4-A #92、M4-B #93、M4-C #95、文案修正 #96、设置页重做 #97、对话框统一 #98、M4-D #99、M4-E1 #100、M4-E2 #101、M4-F #102、发版 v0.7.0 #103、依赖升级 #104、输入撤销提示修正 #105、验收结论同步 #106、依赖升级 #107–#108、默认模型更换 #109、palette e2e 用例修正 #110、体积预算分级 #111、M3e PR0 引擎特征表 #112、全量审查文档 #113、M3e PR1 本地引擎 #114、YouTube 字幕实测文档 #115、M3e PR2 一键切换 #116、批次 A 的 PR 1 #117、PR 2 #118、字幕 PR 1 #119、PR 2 #120、浮层宿主修复 #121、字幕 PR 3 #122、小修 #123、#124、批次 B 的 PR 1 #125；v0.7.0 已发布）。
 - 未提交改动：无。`npx biome ci .` 有 7 条原有 CSS 警告。
 - 无关的未跟踪文件，不要一起提交：`.playwright-mcp/`、`docs/reviews/2026-12-07-m4-acceptance-codex.md`（M4 验收清单，被 M4-E1 方案引用，是否入库待用户定）。
@@ -46,7 +46,7 @@
    - YouTube 不给自动化浏览器返回字幕正文，正文只能由用户在日常 Chrome 里手验，步骤见方案「验证」。
 2. 体验债小批（核实文档第 6 节执行清单 #5–#8）：必做项 PR①「AI 批量逐段提交」已完成（#83；规则：顺序前缀才提前提交，只缓存经过整批校验的结果）；PR②「长度对照拦截 + 撤回重译」已完成（#87；整批校验失败时发撤回帧，页面撤下并重排，被撤回的段单段成批且永不撤回；不改提示词）；可选 `chore/shadow-dom-survey`（两个常用站待用户指定）、`refactor/overlay-coordinator`、`perf/scan-streaming-register`（带大页面 e2e 与「每段只发一次」断言）。
 3. **全量审查的批次 A**（`docs/reviews/2026-12-20-full-code-review.md` 第 3 节，用户 2026-12-20 定在 M3e 之后先做；方案 `docs/plans/batch-a-fixes.md`）：PR 1（A1，#117）与 PR 2（A2 密钥保存、A4 密码框、A5 Gemini 截断，#118）已完成；A6 不做（Chrome 不允许）；A3 单独出方案，动手前需要用户先放开对 `src/lib/translate/secrets.ts` 的读取规则。其余批次与 M5 的先后待用户定。M3e 已完成，实测用的 Chrome 配置目录待删（先看内容、经用户确认）。内置更多常用 LLM 提供商（用户 2026-11-26 提出）不急。
-   - **批次 B**（整页翻译的正确性，方案 `docs/plans/batch-b-fixes.md`，用户 2026-12-22 批准）：PR 1 显示（B3、B4、B6、B7、B8、B10，#125）已完成；PR 2 动态页面（B1、B2、B5、B9）已完成。**下一步**：用户按方案「验证」里的手验过一遍（列表、徽章、大图、弹窗、Turbo 类网站换页），其余批次（C–F）的先后由用户定。
+   - **批次 B**（整页翻译的正确性，方案 `docs/plans/batch-b-fixes.md`，用户 2026-12-22 批准）：PR 1 显示（B3、B4、B6、B7、B8、B10，#125）已完成；PR 2 动态页面（B1、B2、B5、B9，#126）已完成。**下一步**：用户按方案「验证」里的手验过一遍（列表、徽章、大图、弹窗、Turbo 类网站换页），其余批次（C–F）的先后由用户定。
 4. 单行标题也能翻译（文章列表、目录等被网站锁成单行的标题，用户 2026-12-20 提出）：见 [`docs/known-issues.md`](docs/known-issues.md) 第 5 节，需单独出方案，顺序未定。
 5. 仍有效的已知限制与后续项（按住 Ctrl 手势、冷却计时、流式思维链缺口、观察项等）见 [`docs/known-issues.md`](docs/known-issues.md)，动到相关代码前先读。
 
