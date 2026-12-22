@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Formulas and charts fixture</title>
+    <!--
+      docs/plans/batch-a-fixes.md, A1. The markup copies the structure KaTeX, MathJax 2 and 3 and
+      Wikipedia leave in a page; the libraries themselves are not loaded.
+    -->
+    <style>
+      body { margin: 24px; font: 16px/1.6 sans-serif; }
+      .hidden-math { position: absolute; clip: rect(1px, 1px, 1px, 1px); overflow: hidden; width: 1px; height: 1px; }
+      .katex-html > span, mjx-container, .MathJax_CHTML { display: inline-block; }
+      .katex-display, mjx-container[display='true'] { display: block; text-align: center; }
+      svg { display: block; }
+    </style>
+  </head>
+  <body>
+    <h1>A short lesson</h1>
+    <div id="chart">Sales by region<svg width="300" height="40"><text x="5" y="20">Monthly active users</text></svg>Source: company report</div>
+    <p id="icon">Read the <a href="/guide">full guide<svg role="img" width="9" height="9"><title>External link</title></svg></a> before you start.</p>
+    <p id="mathml">The area is <math><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">\pi r^2</annotation></semantics></math> for every radius.</p>
+    <p id="katex">Consider the value <span class="katex"><span class="katex-mathml hidden-math"><math><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">\kappa</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span>kkkkkk</span></span></span> when it is positive.</p>
+    <p id="mathjax3">Let us take <mjx-container><mjx-math>qqqqqq</mjx-math></mjx-container> as the first number.</p>
+    <p id="mathjax2">Consider the number <span class="MathJax_CHTML"><span aria-hidden="true">mmmmmm</span><span class="hidden-math"><math><mi>m</mi></math></span></span> when it is even.</p>
+    <p id="wikipedia">Suppose that <span class="mwe-math-element"><span style="display: none"><math><mi>n</mi></math></span><img alt="n" width="20" height="8" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" /></span> is a natural number.</p>
+    <p id="display">We then have proven <mjx-container display="true"><mjx-math>Q</mjx-math></mjx-container> which completes the proof.</p>
+    <p id="lost">Keep in mind the formula <span class="katex"><span class="katex-html" aria-hidden="true"><span>zzzzzz</span></span></span> in this sentence.</p>
+    <!-- The field shadows the form's own `matches` method. -->
+    <form><p>Find a match near you.</p><input name="matches" /></form>
+  </body>
+</html>

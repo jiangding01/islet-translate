@@ -14,6 +14,7 @@ import {
 } from './dom-rules';
 import { uiLocale } from './i18n';
 import { createRenderer } from './render';
+import { FORMULAS } from './test-utils';
 
 const readStyle: StyleReader = (el) => {
   const own = (el as HTMLElement).style?.display;
@@ -153,6 +154,30 @@ describe('renderer: insert and restore', () => {
 });
 
 describe('renderer: translation only', () => {
+  it.each([
+    ['a formula', FORMULAS['MathJax 3'], false],
+    ['a formula with no text', '<mjx-container><svg></svg></mjx-container>', false],
+    ['inline code', '<code>npm i</code>', false],
+    ['a named icon', '<svg role="img"><title>External link</title></svg>', true],
+    ['a line break', '<br>', true],
+    ['a picture', '<img alt="chart">', true],
+    ['a link', '<a href="/x">this page</a>', true],
+  ])('keeps the source in view when the engine lost %s', async (_name, inline, only) => {
+    const { units, renderer } = await setup(
+      `<p id="a">First ${inline} then text.</p><p id="b">Second ${inline} then text.</p>`,
+    );
+    await renderer.insert(
+      units.map((unit, index) => ({
+        unit,
+        // The second one comes back whole.
+        translation: index === 0 ? '先是文字。' : unit.seg.text,
+      })),
+    );
+    await renderer.setMode('translation');
+    const hidden = (id: string) => document.getElementById(id)?.hasAttribute('data-et-only');
+    expect([hidden('a'), hidden('b')]).toEqual([only, true]);
+  });
+
   it('hides the original, pins spacing, and restores the style attribute exactly', async () => {
     const { units, renderer, before } = await setup(
       '<p style="color: red;">Pinned paragraph text.</p><p>Plain paragraph text.</p>',
@@ -1158,5 +1183,15 @@ describe('renderer: DOM contract', () => {
       'ET-PICK',
       'data-et',
     ]);
+  });
+});
+
+describe('renderer: a formula in a flex row', () => {
+  it('puts the translation after the formula, not between the words and it', async () => {
+    const { units, renderer } = await setup(
+      `<h2 style="display:inline-flex">Solving ${FORMULAS.KaTeX}</h2>`,
+    );
+    await renderer.insert(units.map((unit) => ({ unit, translation: '求解 <t0/>' })));
+    expect(document.querySelector('h2')?.lastElementChild?.tagName).toBe('ET-TR');
   });
 });

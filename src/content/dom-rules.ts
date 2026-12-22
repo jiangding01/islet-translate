@@ -195,13 +195,40 @@ function isCodeToolbar(el: Element): boolean {
   return token.length <= 80 && !/\s/.test(token);
 }
 
+/** Rendered formulas: kept whole, since what shows and what holds the text are different parts. */
+const FORMULA = 'math,mjx-container,.katex,.MathJax,.MathJax_CHTML,.MathJax_SVG,.mwe-math-element';
+// Called on the prototype: a form field named "matches" would shadow the form's own method.
+export const isFormula = (el: Element): boolean => Element.prototype.matches.call(el, FORMULA);
+
+function outermost(el: Element, selector: string): Element | undefined {
+  let found: Element | undefined;
+  for (let at = el.closest(selector); at; at = at.parentElement?.closest(selector) ?? null)
+    found = at;
+  return found;
+}
+
+/** The outermost formula `el` is part of. */
+export const formulaAround = (el: Element) => outermost(el, FORMULA);
+
+/** The outermost drawing or formula at a pointer: it stands for the text it sits in. */
+export const figureAround = (el: Element) => outermost(el, `svg,${FORMULA}`);
+
+/** Never prose. SVG and MathML elements report lower-case tag names. */
+export const isNeverProse = (el: Element): boolean =>
+  SKIP_TAGS.has(el.tagName.toUpperCase()) || isFormula(el);
+
 /**
  * Content that is never ours to translate or touch, whatever the layout: every skip
  * rule except the temporary-hiding ones (`hidden`, `inert`, `aria-hidden`), which only
  * say the page is not showing something for now (see `isSkipped`).
  */
 export function isProtected(el: Element): boolean {
-  if (SKIP_TAGS.has(el.tagName) || el.tagName === OWN_TAG || el.tagName === 'NAV') return true;
+  return isNeverProse(el) || isMarkedOff(el);
+}
+
+/** The rules of `isProtected` that go by marks on the element, not by what it is. */
+function isMarkedOff(el: Element): boolean {
+  if (el.tagName === OWN_TAG || el.tagName === 'NAV') return true;
   if (el.hasAttribute(OWN_ATTR)) return true;
   const translate = el.getAttribute('translate');
   if (translate === 'no' || translate === 'false') return true;
@@ -231,9 +258,19 @@ export function sourceLength(el: Element): number {
 
 /** Skipped together with its whole subtree (cheap attribute checks only, no layout). */
 export function isSkipped(el: Element): boolean {
-  if (isProtected(el)) return true;
+  return isNeverProse(el) || isSetAside(el);
+}
+
+function isSetAside(el: Element): boolean {
+  if (isMarkedOff(el)) return true;
   if (el.hasAttribute('hidden') || el.hasAttribute('inert')) return true;
   return el.getAttribute('aria-hidden') === 'true';
+}
+
+/** A skipped drawing or formula on a line of its own, which parts the text around it. */
+export function isDisplayBreak(el: Element, readStyle: StyleReader): boolean {
+  if ((el.tagName !== 'svg' && !isFormula(el)) || isSetAside(el)) return false;
+  return !isInlineElement(el, readStyle) || !!el.querySelector('math[display="block"]');
 }
 
 /**
@@ -298,7 +335,12 @@ export function isInlineElement(el: Element, readStyle: StyleReader): boolean {
   const parent = el.parentElement;
   const parentDisplay = parent ? readStyle(parent)?.display : undefined;
   if (parentDisplay === 'inline-flex' || parentDisplay === 'inline-grid') return true;
-  return display.startsWith('inline') || display.startsWith('ruby') || display === 'contents';
+  return (
+    display.startsWith('inline') ||
+    display.startsWith('ruby') ||
+    display === 'contents' ||
+    display === 'math'
+  );
 }
 
 /** Whether the element lays its children out as flex or grid items. */

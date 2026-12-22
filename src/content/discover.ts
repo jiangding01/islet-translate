@@ -1,4 +1,4 @@
-import { isInlineElement, isSkipped, type StyleReader } from './dom-rules';
+import { isDisplayBreak, isInlineElement, isSkipped, type StyleReader } from './dom-rules';
 import { type Segment, segment } from './segment';
 import { classifyText } from './text';
 
@@ -83,7 +83,10 @@ export async function discoverUnits(root: Element, options: DiscoverOptions): Pr
         blockish.set(el, true);
         continue;
       }
-      if (el !== root && isSkipped(el)) continue;
+      if (el !== root && isSkipped(el)) {
+        if (isDisplayBreak(el, readStyle)) blockish.set(el, true);
+        continue;
+      }
       stack.push({ ...frame, exiting: true });
       const children = el.children;
       for (let index = children.length - 1; index >= 0; index -= 1) {

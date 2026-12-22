@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPacer, discoverUnits } from './discover';
 import { isInlineElement, type StyleReader } from './dom-rules';
+import { asMathML, FORMULAS } from './test-utils';
 
 /**
  * Display from the inline style, else a tag default: deterministic across DOM
@@ -355,4 +356,72 @@ describe('oversized paragraphs', () => {
   it('sends the text without leading separators', async () => {
     expect(await units('<p>•› Model</p>')).toEqual([{ kind: 'block', root: 'P', text: 'Model' }]);
   });
+});
+
+describe('drawings and formulas', () => {
+  /** `readStyle`, with the display a browser gives `<math>`. */
+  const style: StyleReader = (el) => {
+    if (el.localName !== 'math') return readStyle(el);
+    return { display: el.getAttribute('display') === 'block' ? 'block math' : 'math' };
+  };
+  async function sent(markup: string) {
+    document.body.innerHTML = markup;
+    const found = await discoverUnits(asMathML(document.body), { readStyle: style });
+    return found.map((unit) => unit.seg.text);
+  }
+  const svg = (attributes = '') => `<svg ${attributes}><title>Icon name</title></svg>`;
+
+  it.each(Object.keys(FORMULAS))('keeps an inline formula in its sentence: %s', async (name) => {
+    expect(await sent(`<p>Suppose that ${FORMULAS[name]} is positive.</p>`)).toEqual([
+      'Suppose that <t0/> is positive.',
+    ]);
+  });
+
+  it('reads a form whose fields shadow the element methods', async () => {
+    document.body.innerHTML = '<form><p>Find a match near you.</p></form>';
+    // What a browser does for `<input name="matches">`.
+    Object.defineProperty(document.querySelector('form'), 'matches', { value: {} });
+    const found = await discoverUnits(document.body, { readStyle: style });
+    expect(found.map((unit) => unit.seg.text)).toEqual(['Find a match near you.']);
+  });
+
+  it('sends nothing for a paragraph that is only a formula', async () => {
+    expect(await sent(`<p>${FORMULAS.KaTeX}</p>`)).toEqual([]);
+  });
+
+  it.each([
+    ['MathML', '<math display="block"><mi>x</mi></math>'],
+    ['KaTeX', `<span class="katex-display" style="display:block">${FORMULAS.KaTeX}</span>`],
+    ['MathJax 3', '<mjx-container style="display:block"><mjx-math>x</mjx-math></mjx-container>'],
+    ['Wikipedia', FORMULAS.Wikipedia?.replace('<math>', '<math display="block">')],
+  ])('parts the text around a formula on its own line: %s', async (_name, formula) => {
+    expect(await sent(`<p>We then obtain ${formula} which is known.</p>`)).toEqual([
+      'We then obtain',
+      'which is known.',
+    ]);
+  });
+
+  it('never sends the text of a chart, which parts the text around it', async () => {
+    const chart = '<svg style="display:block"><text>Monthly active users</text></svg>';
+    expect(await sent(`<div>Sales by region${chart}Source: company report</div>`)).toEqual([
+      'Sales by region',
+      'Source: company report',
+    ]);
+  });
+
+  it('leaves the name of an inline icon out of the sentence', async () => {
+    expect(await sent(`<p>Open the ${svg()} settings page.</p>`)).toEqual([
+      'Open the settings page.',
+    ]);
+  });
+
+  it.each(['aria-hidden="true"', 'role="img"', 'class="notranslate"', 'translate="no"'])(
+    'does not split a sentence at a block-level icon with %s',
+    async (attribute) => {
+      const icon = svg(`${attribute} style="display:block"`);
+      const [text, ...rest] = await sent(`<p>Read the <a href="/g">guide${icon}</a> first.</p>`);
+      expect(rest).toEqual([]);
+      expect(text).toMatch(/^Read the <t0>guide(<t1\/>)?<\/t0> first\.$/);
+    },
+  );
 });

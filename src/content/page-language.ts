@@ -1,5 +1,5 @@
 import { type DetectedLanguages, type LanguageCode, normalizeLanguage } from '@/lib/languages';
-import { SKIP_TAGS } from './dom-rules';
+import { isNeverProse } from './dom-rules';
 
 // "总是翻译此站" starts unless the page is already in the target language. This check
 // lives in the page runtime, not the resident content script.
@@ -19,7 +19,7 @@ export function sampleText(root: Element, limit = SAMPLE_CHARS): string {
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
       for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
-        if (SKIP_TAGS.has(el.tagName)) return NodeFilter.FILTER_REJECT;
+        if (isNeverProse(el)) return NodeFilter.FILTER_REJECT;
       }
       return NodeFilter.FILTER_ACCEPT;
     },

@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DetectedLanguages } from '@/lib/languages';
 import { pageIsInLanguage, sampleText } from './page-language';
+import { asMathML, FORMULAS } from './test-utils';
 
 const detected = (language: string, percentage = 90): DetectedLanguages => ({
   isReliable: true,
@@ -55,5 +56,12 @@ describe('sampleText', () => {
       '<h1>Title  here</h1><script>var secret = 1;</script><p>Body <b>text</b></p>';
     expect(sampleText(document.body)).toBe('Title here Body text ');
     expect(sampleText(document.body, 5)).toBe('Title');
+  });
+});
+
+describe('sampleText: drawings and formulas', () => {
+  it.each(Object.keys(FORMULAS))('leaves the formula out: %s', (name) => {
+    document.body.innerHTML = `<p>Let ${FORMULAS[name]} be positive</p><svg><text>Axis</text></svg>`;
+    expect(sampleText(asMathML(document.body))).toBe('Let be positive ');
   });
 });
