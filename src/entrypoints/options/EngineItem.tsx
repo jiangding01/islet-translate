@@ -181,18 +181,31 @@ export function EngineItem(props: Props) {
     if (change) await apply(change);
   }
 
-  async function saveKey() {
+  async function saveKey(keepDraft = false) {
     const value = keyDraft.trim();
     if (!value || !takesApiKey(engine)) return;
     const result = await admin.setSecret(engine, value);
     if (result.ok) {
-      setKeyDraft('');
-      setShowKey(false);
+      if (!keepDraft) {
+        // What was typed while it was being saved is a key of its own.
+        setKeyDraft((draft) => (draft.trim() === value ? '' : draft));
+        setShowKey(false);
+      }
       props.onSecretsChanged();
       notice.saved(i18n.t('options.engine.keySaved'));
     } else {
       notice.failed(result.error);
     }
+  }
+
+  /** Between the field and "Show" the key is still being entered; it is saved past both. */
+  function leaveKey(event: React.FocusEvent) {
+    const next = event.relatedTarget;
+    if (next instanceof HTMLElement && next.dataset.keepKey) return;
+    // "Show" stays the active element when the window or tab is left: the key is saved, but
+    // stays in sight, since it may be shown to compare it with the one over there.
+    const { currentTarget } = event;
+    void saveKey(currentTarget.nodeName === 'BUTTON' && document.activeElement === currentTarget);
   }
 
   async function clearKey() {
@@ -385,15 +398,8 @@ export function EngineItem(props: Props) {
                       value={keyDraft}
                       placeholder={keyPlaceholder(builtin, secret)}
                       onChange={(event) => setKeyDraft(event.target.value)}
-                      onBlur={(event) => {
-                        // "Show" keeps the draft: it only reveals what is being typed.
-                        if (
-                          event.relatedTarget instanceof HTMLElement &&
-                          event.relatedTarget.dataset.keepKey
-                        )
-                          return;
-                        void saveKey();
-                      }}
+                      data-keep-key="true"
+                      onBlur={leaveKey}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') event.currentTarget.blur();
                       }}
@@ -403,6 +409,7 @@ export function EngineItem(props: Props) {
                         type="button"
                         className={styles.ghost}
                         data-keep-key="true"
+                        onBlur={leaveKey}
                         onClick={() => setShowKey(!showKey)}
                       >
                         {showKey

@@ -13,6 +13,7 @@ import {
   badResponseError,
   contentBlockedError,
   errorFromResponse,
+  interruptedError,
   MAX_LLM_OUTPUT_CHARS,
   modelRequiredError,
   outputTruncatedError,
@@ -67,10 +68,12 @@ async function* translate(batch: string[], ctx: ProviderContext): AsyncGenerator
   );
   if (!response.ok) throw await errorFromResponse(response);
 
-  // The stream has no terminator: it simply ends. A broken connection throws in readSse.
+  // The stream has no terminator: it simply ends. A broken connection throws in readSse; one
+  // closed early looks the same as the end, but no chunk said the model had finished (STOP).
   // Page batches: items are yielded as soon as the scanner commits them.
   const scanner = streaming ? undefined : createBatchScanner(batch);
   let text = '';
+  let finished = false;
   try {
     for await (const data of readSse(response, { signal: ctx.signal, idleMs: ctx.idleTimeoutMs })) {
       let chunk: GeminiChunk;
@@ -94,6 +97,7 @@ async function* translate(batch: string[], ctx: ProviderContext): AsyncGenerator
       const items = scanner?.push(content) ?? [];
       if (BLOCKED_FINISH_REASONS.has(candidate?.finishReason)) throw contentBlockedError();
       if (candidate?.finishReason === 'MAX_TOKENS') throw outputTruncatedError();
+      if (candidate?.finishReason === 'STOP') finished = true;
       if (text.length > MAX_LLM_OUTPUT_CHARS) throw outputTruncatedError();
       for (const item of items) yield { type: 'item', ...item };
       const shown = streaming && content !== '' ? visible(content) : '';
@@ -106,6 +110,8 @@ async function* translate(batch: string[], ctx: ProviderContext): AsyncGenerator
   }
 
   if (!scanner) {
+    // A page batch needs no such check: its JSON has to be closed and complete.
+    if (!finished) throw interruptedError();
     yield { type: 'item', index: 0, text: cleanTextOutput(text, batch[0] ?? '') };
     return;
   }

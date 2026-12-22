@@ -68,6 +68,83 @@ describe('settings page', () => {
     },
   );
 
+  it('saves an API key once the focus is past "Show", with the keyboard or the mouse', async () => {
+    const page = await (await start('en')).extPage('options.html#services');
+    const row = `[...document.querySelectorAll('button[aria-expanded]')]
+      .find((b) => b.textContent.includes('OpenAI'))`;
+    await waitFor(() => page.evaluate<boolean>(`!!(${row})`), { message: 'the services page' });
+    await page.evaluate(`(${row}).click()`);
+    const KEY_FIELD = `[...document.querySelectorAll('input[id$="-key"]')]
+      .find((input) => !input.closest('[inert]'))`;
+    await waitFor(() => page.evaluate<boolean>(`!!(${KEY_FIELD})`), { message: 'the key field' });
+    const press = async (key: string, code: string, windowsVirtualKeyCode: number) => {
+      const event = { key, code, windowsVirtualKeyCode };
+      await page.input('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...event });
+      await page.input('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
+    };
+    const typeKey = async (value: string) => {
+      await page.evaluate(`(${KEY_FIELD}).focus()`);
+      for (const text of value) await page.input('Input.dispatchKeyEvent', { type: 'char', text });
+      expect(await page.evaluate<string>(`(${KEY_FIELD}).value`)).toBe(value);
+    };
+    const focused = () => page.evaluate<string>(`document.activeElement?.textContent ?? ''`);
+    const last4 = async () =>
+      (await page.send<Ok<{ openai?: { last4?: string } }>>('secrets.status')).data.openai?.last4;
+
+    await typeKey('sk-e2e-tab1');
+    await press('Tab', 'Tab', 9);
+    expect(await focused()).toBe('Show');
+    expect(await last4()).toBeFalsy();
+    await press('Tab', 'Tab', 9);
+    await waitFor(async () => (await last4()) === 'tab1', { message: 'the key to be saved' });
+    await waitFor(() => page.evaluate<boolean>(`(${KEY_FIELD}).value === ''`), {
+      message: 'the field to be cleared',
+    });
+
+    // "Show" clicked, then the page's title: nothing there takes the focus.
+    await typeKey('sk-e2e-click2');
+    const click = async (target: string) => {
+      const at = await page.evaluate<{ x: number; y: number }>(`(() => {
+        const r = (${target}).getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await page.input('Input.dispatchMouseEvent', {
+          type,
+          ...at,
+          button: 'left',
+          clickCount: 1,
+        });
+      }
+    };
+    await click(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Show')`);
+    await waitFor(() => page.evaluate<boolean>(`(${KEY_FIELD}).type === 'text'`), {
+      message: 'the key to be shown',
+    });
+    // Another tab comes to the front, to compare the key with or to translate a page: the key
+    // is saved, and stays in sight.
+    const back = await page.evaluate<number>('chrome.tabs.getCurrent().then((tab) => tab.id)');
+    await page.evaluate(`chrome.tabs.create({ url: 'about:blank' }).then(() => true)`);
+    await waitFor(() => page.evaluate<boolean>('!document.hasFocus()'), {
+      message: 'the page to lose the focus',
+    });
+    await waitFor(async () => (await last4()) === 'ick2', { message: 'the new key to be saved' });
+    await new Promise((done) => setTimeout(done, 300));
+    expect(await page.evaluate<string>(`(${KEY_FIELD}).value`)).toBe('sk-e2e-click2');
+    expect(await page.evaluate<string>(`(${KEY_FIELD}).type`)).toBe('text');
+    await page.evaluate(`chrome.tabs.update(${back}, { active: true }).then(() => true)`);
+    await waitFor(() => page.evaluate<boolean>('document.hasFocus()'), {
+      message: 'the page to have the focus again',
+    });
+    await click(`document.querySelector('h1')`);
+    // The background has it first; the page clears and hides its field on the answer.
+    await waitFor(
+      () =>
+        page.evaluate<boolean>(`(${KEY_FIELD}).type === 'password' && (${KEY_FIELD}).value === ''`),
+      { message: 'the field to be cleared' },
+    );
+  });
+
   it('chooses a translation style, and adds and deletes a custom one', async () => {
     const page = await (await start('en')).extPage('options.html');
     const text = (selector: string) =>

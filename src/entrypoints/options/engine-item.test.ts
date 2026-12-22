@@ -9,7 +9,8 @@ import { EngineItem } from './EngineItem';
 // The engine panel's thinking switch and extra request body (M4-A), with the background
 // calls stubbed: `patch` (config writes) and `admin.test` (the connection test).
 
-const { patch, test } = vi.hoisted(() => ({
+const { patch, test, setSecret } = vi.hoisted(() => ({
+  setSecret: vi.fn(async (_engine: string, _value: string | null) => ({ ok: true as const })),
   patch: vi.fn(async (_changes: unknown[]) => ({ ok: true as const, data: null })),
   test: vi.fn(async (_draft: unknown) => ({
     ok: true as const,
@@ -20,7 +21,7 @@ const { patch, test } = vi.hoisted(() => ({
 vi.mock('@/lib/config/use-config', () => ({
   useConfig: () => ({ patch, reset: vi.fn(), state: { status: 'loading' } }),
 }));
-vi.mock('./hooks', () => ({ admin: { test, setSecret: vi.fn() } }));
+vi.mock('./hooks', () => ({ admin: { test, setSecret } }));
 vi.mock('@/lib/host-permission', () => ({
   useHostPermission: () => true,
   requestHostPermission: vi.fn(),
@@ -84,9 +85,9 @@ async function type(element: HTMLTextAreaElement | HTMLInputElement, value: stri
   });
 }
 
-async function blur(element: HTMLElement) {
+async function blur(element: HTMLElement, relatedTarget: HTMLElement | null = null) {
   await act(async () => {
-    element.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    element.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget }));
   });
 }
 
@@ -94,6 +95,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   patch.mockClear();
   test.mockClear();
+  setSecret.mockClear();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
@@ -176,6 +178,103 @@ describe('EngineItem: thinking switch', () => {
     expect(test).toHaveBeenLastCalledWith(
       expect.objectContaining({ engine: 'gemini', model: 'gemini-2.5-flash', thinking: true }),
     );
+  });
+});
+
+describe('EngineItem: the key is saved once the focus leaves it', () => {
+  const keyInput = () => host.querySelector('input[id$="-key"]') as HTMLInputElement;
+  const showButton = () =>
+    [...host.querySelectorAll('button')].find((button) =>
+      ['显示', '隐藏'].includes(button.textContent ?? ''),
+    ) as HTMLButtonElement;
+  const outside = () => host.querySelector('input:not([id$="-key"])') as HTMLInputElement;
+
+  beforeEach(() => render('openai', configWith()));
+
+  it('waits while the focus moves between the field and "Show", then saves once', async () => {
+    await type(keyInput(), ' typed-value ');
+    await blur(keyInput(), showButton());
+    await blur(showButton(), keyInput());
+    await blur(keyInput(), showButton());
+    expect(setSecret).not.toHaveBeenCalled();
+    await blur(showButton(), outside());
+    expect(setSecret.mock.calls).toEqual([['openai', 'typed-value']]);
+    expect(keyInput().value).toBe('');
+  });
+
+  it('saves when "Show" loses the focus to nothing', async () => {
+    await type(keyInput(), 'typed-value');
+    await blur(keyInput(), showButton());
+    await act(async () => showButton().click());
+    expect(keyInput().type).toBe('text');
+    await blur(showButton());
+    expect(setSecret).toHaveBeenCalledTimes(1);
+    expect(keyInput().type).toBe('password');
+  });
+
+  it('saves, and keeps the draft in sight, when the window is left from "Show"', async () => {
+    await type(keyInput(), 'typed-value');
+    await blur(keyInput(), showButton());
+    await act(async () => {
+      showButton().focus();
+      showButton().click();
+    });
+    // Leaving the window blurs the button too, but it stays the page's active element.
+    await blur(showButton());
+    expect(setSecret.mock.calls).toEqual([['openai', 'typed-value']]);
+    expect(keyInput().type).toBe('text');
+    expect(keyInput().value).toBe('typed-value');
+    await act(async () => showButton().blur());
+    expect(keyInput().type).toBe('password');
+    expect(keyInput().value).toBe('');
+  });
+
+  it('saves and clears when the window is left from the field', async () => {
+    await type(keyInput(), 'typed-value');
+    keyInput().focus();
+    await blur(keyInput());
+    expect(setSecret.mock.calls).toEqual([['openai', 'typed-value']]);
+    expect(keyInput().value).toBe('');
+  });
+
+  it('keeps what is typed while the key is being saved', async () => {
+    let answer = () => {};
+    setSecret.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve({ ok: true }))),
+    );
+    await type(keyInput(), 'abc');
+    await blur(keyInput());
+    await type(keyInput(), 'abcd');
+    await act(async () => answer());
+    expect(keyInput().value).toBe('abcd');
+    await blur(keyInput());
+    expect(setSecret.mock.calls).toEqual([
+      ['openai', 'abc'],
+      ['openai', 'abcd'],
+    ]);
+    expect(keyInput().value).toBe('');
+  });
+
+  it('saves when the field itself is left, and on Enter', async () => {
+    await type(keyInput(), 'one');
+    await blur(keyInput(), outside());
+    expect(setSecret).toHaveBeenLastCalledWith('openai', 'one');
+    await type(keyInput(), 'two');
+    keyInput().focus();
+    await act(async () => {
+      keyInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(setSecret.mock.calls).toEqual([
+      ['openai', 'one'],
+      ['openai', 'two'],
+    ]);
+  });
+
+  it('saves nothing for a blank draft', async () => {
+    await type(keyInput(), '   ');
+    await blur(keyInput(), showButton());
+    await blur(showButton());
+    expect(setSecret).not.toHaveBeenCalled();
   });
 });
 

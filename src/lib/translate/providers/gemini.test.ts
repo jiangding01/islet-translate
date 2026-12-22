@@ -16,6 +16,8 @@ const adapter = createGeminiAdapter();
 const part = (text: string, extra = {}) =>
   `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text, ...extra }] } }] })}\n\n`;
 const chunk = (body: unknown) => `data: ${JSON.stringify(body)}\n\n`;
+/** The last chunk of a complete answer. */
+const end = (finishReason = 'STOP') => chunk({ candidates: [{ finishReason }] });
 const OUTPUT = '[{"i":0,"t":"你好"}]';
 const run = (fn: ReturnType<typeof mockFetch>, overrides = {}) =>
   collect(adapter.translate(['hello'], makeCtx({ fetch: fn, ...overrides })));
@@ -264,7 +266,7 @@ describe('gemini adapter: text format', () => {
     collect(adapter.translate([source], makeCtx({ fetch: fn, prompt: TEXT_PROMPT })));
 
   it('sends the text between nonce markers in systemInstruction and contents', async () => {
-    const fn = mockFetch(sseResponse([part('你好')]), sseResponse([part('你好')]));
+    const fn = mockFetch(sseResponse([part('你好'), end()]), sseResponse([part('你好'), end()]));
     await runText(fn);
     await runText(fn);
     const nonces = fn.mock.calls.map((call) => {
@@ -287,6 +289,7 @@ describe('gemini adapter: text format', () => {
             { content: { parts: [{ text: 'more thought', thought: true }, { text: '好"' }] } },
           ],
         }),
+        end(),
       ]),
     );
     expect(await runText(fn)).toEqual([
@@ -297,13 +300,46 @@ describe('gemini adapter: text format', () => {
   });
 
   it('removes a label prefix', async () => {
-    const events = await runText(mockFetch(sseResponse([part('Translation: '), part('Hallo')])));
+    const events = await runText(
+      mockFetch(sseResponse([part('Translation: '), part('Hallo'), end()])),
+    );
     expect(events.at(-1)).toEqual({ type: 'item', index: 0, text: 'Hallo' });
   });
 
   it('fails with empty-translation when only thoughts arrive', async () => {
-    const fn = mockFetch(sseResponse([part('thinking', { thought: true })]));
+    const fn = mockFetch(sseResponse([part('thinking', { thought: true }), end()]));
     await expect(runText(fn)).rejects.toMatchObject({ code: 'validation/empty-translation' });
+  });
+
+  it('takes STOP next to the last text, and keeps it past the chunks that follow', async () => {
+    const last = { content: { parts: [{ text: '好' }] }, finishReason: 'STOP' };
+    const fn = mockFetch(
+      sseResponse([
+        part('你'),
+        chunk({ candidates: [last] }),
+        chunk({ candidates: [{ content: { parts: [] } }], usageMetadata: { totalTokenCount: 9 } }),
+        chunk({ usageMetadata: { totalTokenCount: 9 } }),
+      ]),
+    );
+    expect((await runText(fn)).at(-1)).toEqual({ type: 'item', index: 0, text: '你好' });
+  });
+
+  it.each([
+    ['ends without a finish reason', []],
+    ['ends for an unlisted reason', [end('OTHER')]],
+    ['ends in an unsupported language', [end('LANGUAGE')]],
+  ])('reports a text that %s as interrupted, never as a translation', async (_name, last) => {
+    const events: unknown[] = [];
+    const fn = mockFetch(sseResponse([part('你好，世'), ...last]));
+    const reading = (async () => {
+      const ctx = makeCtx({ fetch: fn, prompt: TEXT_PROMPT });
+      for await (const event of adapter.translate(['Hello, world'], ctx)) events.push(event);
+    })();
+    await expect(reading).rejects.toMatchObject({
+      code: 'network/stream-interrupted',
+      retryable: true,
+    });
+    expect(events).toEqual([{ type: 'delta', index: 0, delta: '你好，世' }]);
   });
 
   it('keeps MAX_TOKENS as output-truncated', async () => {
