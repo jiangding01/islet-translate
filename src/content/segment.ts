@@ -9,6 +9,12 @@ import { collapseWhitespace, digest } from './text';
 /** Tag letters tried in order; the first one absent from the source wins (deterministic). */
 const PREFIXES = ['t', 'u', 'w', 'z', 'tt', 'uu'] as const;
 
+/**
+ * On what a translation repeats of its original: a big picture, and the line breaks around it.
+ * Shown in translation-only, where the original is hidden. Contract: docs/dom-contract.md.
+ */
+const REPEATED = 'data-et-dup';
+
 type Marked = { kind: 'pair' | 'void'; source: Element };
 
 export interface Segment {
@@ -216,9 +222,32 @@ function isSafeLink(value: string, base: string): boolean {
   }
 }
 
-/** Shallow or deep clone without event handlers, ids or unsafe links. */
-export function sanitizedClone(source: Element, deep: boolean): Element {
-  const clone = source.cloneNode(deep) as Element;
+/**
+ * The element without its children. A custom one becomes a plain one: a copy would run the
+ * page's code again, which may rewrite the translation. Whether it is defined does not matter,
+ * its code often loads after the translation is in.
+ */
+function shallowCopy(source: Element): Element {
+  const custom = source.localName.includes('-');
+  if (!custom && !source.hasAttribute('is')) return source.cloneNode(false) as Element;
+  const copy = source.ownerDocument.createElement(custom ? 'span' : source.localName);
+  for (const attribute of source.attributes) {
+    // Not setAttribute: it can refuse names only a parser writes, like `@click`.
+    if (attribute.name !== 'is') copy.setAttributeNode(attribute.cloneNode() as Attr);
+  }
+  return copy;
+}
+
+/**
+ * Shallow or deep clone without event handlers, ids or unsafe links. A deep one made in an
+ * `inert` document requests no picture.
+ */
+export function sanitizedClone(
+  source: Element,
+  deep: boolean,
+  inert: Document = source.ownerDocument,
+): Element {
+  const clone = deep ? inert.importNode(source, true) : shallowCopy(source);
   const scrub = (el: Element) => {
     for (const attribute of [...el.attributes]) {
       if (UNSAFE_ATTRIBUTE.test(attribute.name)) el.removeAttribute(attribute.name);
@@ -234,16 +263,54 @@ export function sanitizedClone(source: Element, deep: boolean): Element {
   return clone;
 }
 
+/** The nearest sibling that shows something; repeated pictures and blank text do not count. */
+function neighbour(node: Node, side: 'previousSibling' | 'nextSibling'): Node | null {
+  let at = node[side];
+  while (
+    at &&
+    (at.nodeType === Node.TEXT_NODE
+      ? !(at.nodeValue ?? '').trim()
+      : (at as Element).hasAttribute?.(REPEATED))
+  ) {
+    at = at[side];
+  }
+  return at;
+}
+
+/** Whether nothing shows between the node and that end of the translation. */
+function atEdge(node: Node, side: 'previousSibling' | 'nextSibling'): boolean {
+  for (let at: Node | null = node; at; at = at.parentNode) if (neighbour(at, side)) return false;
+  return true;
+}
+
+/** Marks the line breaks that would leave an empty line where a repeated picture is hidden. */
+function markBreaks(picture: Element) {
+  const isBreak = (node: Node | null): node is Element => node?.nodeName === 'BR';
+  const markAll = (side: 'previousSibling' | 'nextSibling') => {
+    for (let at = neighbour(picture, side); isBreak(at); at = neighbour(picture, side)) {
+      at.setAttribute(REPEATED, '');
+    }
+  };
+  const next = neighbour(picture, 'nextSibling');
+  if (atEdge(picture, 'previousSibling')) markAll('nextSibling');
+  else if (atEdge(picture, 'nextSibling')) markAll('previousSibling');
+  else if (isBreak(neighbour(picture, 'previousSibling')) && isBreak(next)) {
+    next.setAttribute(REPEATED, '');
+  }
+}
+
 /**
  * Rebuilds a translation into nodes: tags map back to clones of the original
  * elements, everything else is text. Returns undefined when the tags do not
  * round-trip exactly (missing, duplicated, crossed or unknown), so the caller
- * falls back to plain text.
+ * falls back to plain text. `big`: pictures the reader already sees in the original; their
+ * copies are marked (REPEATED) and load only when shown.
  */
 export function restoreTranslation(
   translation: string,
   seg: Segment,
   doc: Document,
+  big?: ReadonlySet<Element>,
 ): DocumentFragment | undefined {
   const fragment = doc.createDocumentFragment();
   if (!seg.prefix) {
@@ -251,6 +318,7 @@ export function restoreTranslation(
     return fragment;
   }
   const seen = new Set<number>();
+  const pictures: Element[] = [];
   const stack: { id: number; node: ParentNode }[] = [{ id: -1, node: fragment }];
   for (const token of tokenize(translation, seg.prefix)) {
     const parent = stack[stack.length - 1]?.node ?? fragment;
@@ -269,7 +337,18 @@ export function restoreTranslation(
     seen.add(token.id);
     if (token.type === 'void') {
       if (mark.kind !== 'void') return undefined;
-      parent.append(sanitizedClone(mark.source, true));
+      if (!big?.has(mark.source)) {
+        parent.append(sanitizedClone(mark.source, true));
+        continue;
+      }
+      const inert = doc.implementation.createHTMLDocument('');
+      const picture = sanitizedClone(mark.source, true, inert);
+      for (const el of [picture, ...picture.querySelectorAll('img')]) {
+        if (el.localName === 'img') el.setAttribute('loading', 'lazy');
+      }
+      picture.setAttribute(REPEATED, '');
+      pictures.push(picture);
+      parent.append(picture);
       continue;
     }
     if (mark.kind !== 'pair') return undefined;
@@ -278,6 +357,7 @@ export function restoreTranslation(
     stack.push({ id: token.id, node: clone });
   }
   if (stack.length !== 1 || seen.size !== seg.marks.length) return undefined;
+  for (const picture of pictures) markBreaks(picture);
   return fragment;
 }
 

@@ -82,6 +82,21 @@ function stubFades() {
   };
 }
 
+/** happy-dom has no layout: `.small` pictures are 20px tall, `.dot` ones a 1x1 stand-in, others 200px. */
+function stubPictures() {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const hidden = this.closest('[data-et-only]') && !this.closest('et-tr');
+    const height = hidden ? 0 : this.matches('.small') ? 20 : this.matches('.dot') ? 1 : 200;
+    return { top: 0, bottom: height, left: 0, right: 100, width: 100, height } as DOMRect;
+  });
+  vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockImplementation(function (
+    this: HTMLImageElement,
+  ) {
+    return this.matches('.dot') ? 1 : 300;
+  });
+}
+
 describe('renderer: insert and restore', () => {
   it('appends a block translation inside the paragraph and restores the page exactly', async () => {
     const { units, renderer, before } = await setup(
@@ -160,9 +175,11 @@ describe('renderer: translation only', () => {
     ['inline code', '<code>npm i</code>', false],
     ['a named icon', '<svg role="img"><title>External link</title></svg>', true],
     ['a line break', '<br>', true],
-    ['a picture', '<img alt="chart">', true],
+    ['a big picture', '<img alt="chart">', false],
+    ['a small picture', '<img alt="badge" class="small">', true],
     ['a link', '<a href="/x">this page</a>', true],
   ])('keeps the source in view when the engine lost %s', async (_name, inline, only) => {
+    stubPictures();
     const { units, renderer } = await setup(
       `<p id="a">First ${inline} then text.</p><p id="b">Second ${inline} then text.</p>`,
     );
@@ -459,6 +476,207 @@ describe('renderer: translation only', () => {
     await renderer.setMode('translation');
     await renderer.insert([{ unit: second, translation: '二' }]);
     expect(second.root.hasAttribute('data-et-only')).toBe(true);
+  });
+});
+
+describe('renderer: translation only, markers and generated content', () => {
+  /** What a browser would answer for the root and its pseudo-elements. */
+  function stubStyles(root: Element, answers: Record<string, Record<string, string>>) {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const answer = el === root ? answers[pseudo ?? ''] : undefined;
+      if (!answer) return real(el, pseudo);
+      return {
+        fontSize: '16px',
+        lineHeight: 'normal',
+        backgroundColor: 'transparent',
+        ...answer,
+        getPropertyValue: () => '',
+      } as unknown as CSSStyleDeclaration;
+    });
+  }
+  async function only(answers: Record<string, Record<string, string>>) {
+    const context = await setup('<p style="color: red;">A paragraph with extras.</p>');
+    const [unit] = context.units;
+    if (!unit) throw new Error('no unit');
+    const root = unit.root as HTMLElement;
+    stubStyles(root, answers);
+    await context.renderer.insert([{ unit, translation: '译文' }]);
+    await context.renderer.setMode('translation');
+    const flows = () => root.querySelector('et-tr')?.hasAttribute('data-et-flow');
+    return { ...context, root, flows };
+  }
+
+  it('gives a list marker its size back, with the translation on its line', async () => {
+    const { root, flows, renderer } = await only({
+      '': { display: 'list-item' },
+      '::marker': { fontSize: '18px' },
+    });
+    expect(root.style.getPropertyValue('--et-mk')).toBe('18px');
+    expect(flows()).toBe(true);
+    await renderer.setMode('bilingual');
+    expect(root.getAttribute('style')).toBe('color: red;');
+    expect(flows()).toBe(false);
+  });
+
+  it('gives text before and after its size and line height back', async () => {
+    const inline = { content: '"x"', display: 'inline' };
+    const { root, flows, renderer, before } = await only({
+      '': { display: 'block' },
+      '::before': { ...inline, fontSize: '32px', lineHeight: '40px' },
+      '::after': { ...inline, fontSize: '12px' },
+    });
+    expect(root.style.getPropertyValue('--et-bf')).toBe('32px');
+    expect(root.style.getPropertyValue('--et-bl')).toBe('40px');
+    expect(root.style.getPropertyValue('--et-af')).toBe('12px');
+    expect(root.style.getPropertyValue('--et-al')).toBe('');
+    expect(flows()).toBe(true);
+    await renderer.restoreAll();
+    expect(document.body.innerHTML).toBe(before);
+  });
+
+  it.each([
+    ['nothing generated', { content: 'none', display: 'inline' }, false],
+    ['a block, floated or positioned one', { content: '""', display: 'block' }, false],
+    ['an inline one', { content: '"N"', display: 'inline' }, true],
+    ['an inline-block one', { content: '"N"', display: 'inline-block' }, true],
+  ])('keeps the translation on the line only for an inline one: %s', async (_name, pseudo, on) => {
+    const { flows } = await only({
+      '': { display: 'block' },
+      '::before': pseudo,
+    });
+    expect(flows()).toBe(on);
+  });
+
+  it('sits on the baseline of a table cell', async () => {
+    expect((await only({ '': { display: 'table-cell' } })).flows()).toBe(true);
+  });
+
+  it.each([
+    ['a length, which keeps the hidden lines tall', { value: 28, unit: 'px' }, '0'],
+    ['a number, which shrinks with them', { value: 1.6, unit: 'number' }, ''],
+    ['a keyword', { value: 'normal' }, ''],
+  ])('zeroes the line height of the original only for %s', async (_name, lineHeight, pinned) => {
+    const { units, renderer } = await setup('<p>A paragraph of text.</p>');
+    const [unit] = units;
+    if (!unit) throw new Error('no unit');
+    const root = unit.root as HTMLElement;
+    Object.defineProperty(root, 'computedStyleMap', {
+      value: () => ({ get: (name: string) => (name === 'line-height' ? lineHeight : 'auto') }),
+    });
+    await renderer.insert([{ unit, translation: '译文' }]);
+    await renderer.setMode('translation');
+    expect(root.style.getPropertyValue('line-height')).toBe(pinned);
+    // Over a page rule that is `!important` itself.
+    expect(root.style.getPropertyPriority('line-height')).toBe(pinned && 'important');
+    await renderer.setMode('bilingual');
+    expect(root.hasAttribute('style')).toBe(false);
+  });
+
+  it('keeps the size of the translation when the page rewrites the style attribute', async () => {
+    const { root } = await only({ '': { display: 'list-item' }, '::marker': {} });
+    root.setAttribute('style', 'color: blue');
+    const el = root.querySelector('et-tr') as HTMLElement;
+    expect(el.style.getPropertyValue('--et-fs')).toBe('16px');
+  });
+});
+
+describe('renderer: pictures in a sentence', () => {
+  /** The translation, a hidden picture or line break shown as [img] or [br]. */
+  async function translated(inner: string, translation: (text: string) => string = (t) => t) {
+    stubPictures();
+    const context = await setup(`<p>${inner}</p>`);
+    const [unit] = context.units;
+    if (!unit) throw new Error('no unit');
+    const insert = () =>
+      context.renderer.insert([{ unit, translation: translation(unit.seg.text) }]);
+    await insert();
+    const view = () => {
+      const copy = document.querySelector('et-tr')?.cloneNode(true) as Element;
+      for (const el of copy.querySelectorAll('[data-et-dup]')) {
+        el.replaceWith(`[${el.localName}]`);
+      }
+      for (const el of copy.querySelectorAll('img, br')) el.replaceWith(`<${el.localName}>`);
+      return copy.textContent?.replace(/ /g, '');
+    };
+    return { ...context, insert, view };
+  }
+  const BIG = '<img src="a.png">';
+  const SMALL = '<img class="small" src="b.png">';
+
+  it.each([
+    ['before the words', `${BIG}<br>Words here`, '[img][br]Wordshere'],
+    ['and every break after it', `${BIG} <br> <br>Words here`, '[img][br][br]Wordshere'],
+    ['after the words', `Words here<br>${BIG}`, 'Wordshere[br][img]'],
+    ['between lines', `One here<br>${BIG}<br>Two here`, 'Onehere<br>[img][br]Twohere'],
+    ['at the end of a line', `One here<br>${BIG}Two here`, 'Onehere<br>[img]Twohere'],
+    ['at the start of a line', `One here${BIG}<br>Two here`, 'Onehere[img]<br>Twohere'],
+    ['two in a row', `One here<br>${BIG}${BIG}<br>Two here`, 'Onehere<br>[img][img][br]Twohere'],
+    ['two on lines', `${BIG}<br>${BIG}<br>Two here`, '[img][br][img][br]Twohere'],
+    ['two between lines', `A one<br>${BIG}<br>${BIG}<br>B two`, 'Aone<br>[img][br][img][br]Btwo'],
+    ['in markup at the start', `<b>${BIG}<br>Bold</b> words`, '[img][br]Boldwords'],
+    ['in markup further on', `Some <b>${BIG}<br>bold</b> words`, 'Some[img]<br>boldwords'],
+    ['a small one', `${SMALL}<br>Words here`, '<img><br>Wordshere'],
+    ['a stand-in for a lazy one', '<img class="dot"><br>Words here', '[img][br]Wordshere'],
+    ['a picture element', `<picture>${BIG}</picture><br>Words here`, '[picture][br]Wordshere'],
+  ])('does not repeat a big one %s', async (_name, inner, expected) => {
+    expect((await translated(inner)).view()).toBe(expected);
+  });
+
+  it('loads the repeated one only when it is shown', async () => {
+    await translated(`${BIG} and ${SMALL} words`);
+    const [big, small] = [...document.querySelectorAll('et-tr img')];
+    expect(big?.getAttribute('loading')).toBe('lazy');
+    expect(small?.hasAttribute('loading')).toBe(false);
+  });
+
+  it('remembers a small one while translation only hides the original', async () => {
+    const { renderer, insert, view } = await translated(`Words ${SMALL} here`);
+    await renderer.setMode('translation');
+    await insert();
+    expect(view()).toBe('Words<img>here');
+  });
+});
+
+describe('renderer: a clamped box', () => {
+  async function clamped() {
+    const context = await setup(
+      '<div id="box"><p id="a">First sentence here.</p><p id="b">Second sentence here.</p></div>',
+    );
+    const box = document.getElementById('box') as HTMLElement;
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+      el === box
+        ? ({
+            backgroundColor: 'transparent',
+            webkitLineClamp: box.hasAttribute('data-et-unclamp') ? 'none' : '2',
+          } as unknown as CSSStyleDeclaration)
+        : real(el, pseudo),
+    );
+    const [a, b] = context.units;
+    if (!a || !b) throw new Error('no units');
+    const { renderer } = context;
+    await renderer.insert([{ unit: a, translation: '一' }]);
+    await renderer.insert([{ unit: b, translation: '二' }]);
+    return { renderer, a, b, open: () => box.hasAttribute('data-et-unclamp') };
+  }
+
+  it('stays open until its last translation goes', async () => {
+    const { renderer, a, b, open } = await clamped();
+    expect(open()).toBe(true);
+    renderer.drop(a);
+    expect(open()).toBe(true);
+    renderer.drop(b);
+    expect(open()).toBe(false);
+  });
+
+  it('stays open when a translation is written again', async () => {
+    const { renderer, a, b, open } = await clamped();
+    renderer.drop(b);
+    await renderer.insert([{ unit: a, translation: '一一' }]);
+    expect(open()).toBe(true);
+    renderer.drop(a);
+    expect(open()).toBe(false);
   });
 });
 

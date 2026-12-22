@@ -128,6 +128,26 @@ describe('fallbacks and sanitizing', () => {
   });
 });
 
+describe('custom elements', () => {
+  const clone = (markup: string) => {
+    const host = document.createElement('div');
+    host.innerHTML = markup;
+    return sanitizedClone(host.firstElementChild as Element, false).outerHTML;
+  };
+
+  it.each([
+    [
+      '<x-time datetime="1" class="c" data-v-1a2b="" id="t" onclick="x()">3 days ago</x-time>',
+      '<span datetime="1" class="c" data-v-1a2b=""></span>',
+    ],
+    ['<a is="x-link" href="/wiki/Foo">Foo</a>', '<a href="/wiki/Foo"></a>'],
+    ['<a is="x-link" href="javascript:alert(1)">Foo</a>', '<a></a>'],
+    ['<x-tag @click="go">Foo</x-tag>', '<span @click="go"></span>'],
+  ])('come back as plain ones, so the page does not run them again: %s', (markup, expected) => {
+    expect(clone(markup)).toBe(expected);
+  });
+});
+
 describe('separator stripping', () => {
   it('drops leading separators that sit apart from the text', () => {
     expect(segment(nodesOf('•› Model')).text).toBe('Model');

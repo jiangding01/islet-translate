@@ -1005,6 +1005,11 @@ export function createPageSession(deps: SessionDeps): PageSession {
     halted = true;
     epoch += 1;
     hideAllLoading();
+    // Failure notes go, their retry has nobody to ask any more; what was translated stays.
+    // A retried paragraph is no longer in `failed`, one whose note is not written yet only there.
+    for (const unit of [...unitsByRoot.values()].flat()) {
+      if (failed.has(unit) || renderer?.isFailed(unit)) renderer?.drop(unit);
+    }
     notify();
     viewport?.disconnect();
     stopWatching?.();

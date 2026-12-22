@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createDefaultConfig } from '@/lib/config/defaults';
 import type { ConfigV1 } from '@/lib/config/types';
 import { type AppError, appError } from '@/lib/errors';
@@ -1327,7 +1327,7 @@ describe('page session: loading dots', () => {
     expect(translations()).toEqual([]);
   });
 
-  it('retry after a halt leaves the failure note alone, shows no dot and sends nothing', async () => {
+  it('takes the failure notes away when the session halts: their retry could do nothing', async () => {
     const t = loadingSetup(
       '<p id="a">Failed then halted.</p><p id="b">Never answered one.</p>',
       60_000,
@@ -1350,14 +1350,59 @@ describe('page session: loading dots', () => {
       error: appError('internal', 'internal/context-invalidated', 'gone'),
     });
     await vi.waitFor(() => expect(t.session.state().halted).toBe(true));
-    const seen = watchDots();
-    (para('a').querySelector('et-tr[data-et-state="error"] button') as HTMLElement).click();
     await wait(150);
-    seen.stop();
-    expect(seen.added).toEqual([]);
     expect(dots()).toBe(0);
-    expect(para('a').querySelector('et-tr[data-et-state="error"]')).not.toBeNull();
+    expect(document.querySelector('et-tr')).toBeNull();
     expect(t.port.calls).toHaveLength(1);
+  });
+
+  it('writes no failure note that was waiting for its frame when the session halts', async () => {
+    const { t, call, invalidated } = await haltSetup();
+    call.onChunk?.({
+      id: idOf(call, 0),
+      error: appError('provider', 'provider/bad-response', 'bad'),
+    });
+    invalidated();
+    await vi.waitFor(() => expect(t.session.state().halted).toBe(true));
+    await wait(60);
+    expect(document.querySelector('et-tr')).toBeNull();
+  });
+
+  it.each([
+    ['is what finds the extension gone', false],
+    ['waits for a paused engine when the extension goes', true],
+  ])('leaves no failure note behind when a retry %s', async (_name, paused) => {
+    let alive = true;
+    const t = setup('<p id="a">Failed paragraph one.</p><p id="b">Another one.</p>', undefined, {
+      alive: () => alive,
+    });
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    const call = t.port.calls[0] as Call;
+    const fail = appError('provider', 'provider/bad-response', 'bad');
+    call.onChunk?.({ id: idOf(call, 0), error: fail });
+    const note = () =>
+      para('a').querySelector<HTMLElement>('et-tr[data-et-state="error"] button') ?? undefined;
+    await vi.waitFor(() => expect(note()).toBeDefined());
+    if (paused) {
+      call.onChunk?.({ id: idOf(call, 1), error: engineError('provider/unauthorized') });
+      await vi.waitFor(() => expect(t.session.state().engineError).toBeDefined());
+      note()?.click();
+      await wait(50);
+      expect(note()).toBeDefined();
+    }
+    alive = false;
+    // As in a browser: the retry's request goes out before the frame that replaces the note.
+    const frame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback) => setTimeout(callback, 30) as unknown as number);
+    onTestFinished(() => frame.mockRestore());
+    if (paused) void t.session.setMode('translation');
+    else note()?.click();
+    await vi.waitFor(() => expect(t.session.state().halted).toBe(true));
+    await wait(60);
+    expect(document.querySelector('et-tr')).toBeNull();
   });
 
   it('shows no dot for a retry pressed while the engine is paused, and one once it resumes', async () => {
