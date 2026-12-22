@@ -16,7 +16,7 @@
 - 明确不做：账户、登录、订阅/会员、短码、Coco 等依赖账户的服务端接口（只保留 `AuthState` 恒匿名、`getTier()` 全放行、provider 注册表 3 个扩展点）；网页正文的文章模式；不常驻悬浮球；不兼容其他翻译扩展的私有类名。
 
 ## 2. 当前状态
-- 当前分支：`docs/m5-youtube-captions-spike`，从 `main`（46ec974）切出，只含字幕实测、原型方案与结果的文档提交；原型脚本在 `feat/m5-youtube-captions-prototype`，不合并，正式方案写完后先问用户再删。两个分支都未推送、未开 PR。
+- 当前分支：`docs/m5-youtube-captions-spike`，从 `main`（46ec974）切出，只含字幕实测、原型方案与结果的文档提交（#115）；原型脚本只在本地分支 `feat/m5-youtube-captions-prototype`，未推送、不合并，正式方案写完后先问用户再删。
 - `main` 已合入的内容（M3c 全部 PR #70–#79、验收补丁 #80、设置页入口 #81、发版 #82、小批 PR① #83、PR② #87、依赖升级 #84–#86、DeepSeek 思考开关 #88、发版 v0.6.0 #89、路线图 #90、M4 总方案 #91、M4-A #92、M4-B #93、M4-C #95、文案修正 #96、设置页重做 #97、对话框统一 #98、M4-D #99、M4-E1 #100、M4-E2 #101、M4-F #102、发版 v0.7.0 #103、依赖升级 #104、输入撤销提示修正 #105、验收结论同步 #106、依赖升级 #107–#108、默认模型更换 #109、palette e2e 用例修正 #110、体积预算分级 #111、M3e PR0 引擎特征表 #112、全量审查文档 #113、M3e PR1 本地引擎 #114；v0.7.0 已发布）。
 - 未提交改动：无。文档分支没有代码改动：`npx biome ci .` 无错误、1 条原有 CSS 警告。原型分支的 lint、typecheck、build、`check:build` 通过，`check:size` 因 content 超过 8 KB 失败，属预期。
 - 与字幕无关的未跟踪文件，不要一起提交：`.playwright-mcp/`、`docs/reviews/2026-11-30-m4-acceptance-for-codex.md`。
