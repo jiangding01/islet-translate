@@ -61,6 +61,7 @@ const articleFile = join(here, `article-${args.article}.html`);
 /** Every shot is at 2x, so it stays sharp on high-density screens. */
 const SCALE = 2;
 const VIEW = { width: 1100, height: 760 };
+/** Settings pages; one that is longer gets a taller picture, so nothing is cut off. */
 const OPTIONS_VIEW = { width: 1100, height: 1000 };
 
 /** Stops the run; `main` still closes the browser and removes its temporary folders. */
@@ -357,7 +358,11 @@ async function main() {
         );
         await sleep(900);
         console.log(`${name}: ${sections[index]}`);
+        const height = await evaluate(page, 'document.documentElement.scrollHeight');
+        await viewport({ ...OPTIONS_VIEW, height: Math.max(OPTIONS_VIEW.height, height) });
+        await sleep(300);
         await save(name);
+        await viewport(OPTIONS_VIEW);
       }
     }
   } finally {
