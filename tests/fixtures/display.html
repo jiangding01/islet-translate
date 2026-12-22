@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Display fixture</title>
+    <!-- docs/plans/batch-b-fixes.md, PR 1. Every section keeps its height in translation only. -->
+    <style>
+      body { margin: 16px; width: 560px; font: 16px/1.6 system-ui, sans-serif; counter-reset: heading; }
+      section { padding: 3px 0; border-bottom: 1px solid #ddd; }
+      ul, ol { margin: 0; }
+      .inside { list-style-position: inside; }
+      .big { font-size: 22px; }
+      .marked::marker { color: teal; font-size: 0.8em; }
+      .arrow { list-style: none; }
+      .arrow::marker { content: '→ '; }
+      .image { list-style: none inside url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10' fill='teal'/%3E%3C/svg%3E"); }
+      .dot { position: relative; padding-left: 1.4em; list-style: none; }
+      .dot::before { position: absolute; top: 0.6em; left: 0; width: 0.45em; height: 0.45em; background: teal; border-radius: 50%; content: ''; }
+      .check { list-style: none; }
+      .check::before { color: green; content: '✓ '; }
+      .numbered::before { content: counter(heading) '. '; counter-increment: heading; }
+      .external::after { color: #c40; content: ' ↗'; }
+      .pixels { line-height: 28px !important; }
+      .quote::before { font-size: 2em; line-height: 0; vertical-align: -0.3em; content: '“'; }
+      .drop::before { float: left; margin-right: 0.2em; font-size: 2em; content: 'N'; }
+      .clearfix::after { display: table; content: ''; }
+      .spaced { letter-spacing: 0.02em; word-spacing: 3px; }
+      .percent { line-height: 175%; }
+      td { padding: 0; vertical-align: baseline; }
+      td:first-child { font-size: 28px; }
+    </style>
+  </head>
+  <body>
+    <section><ul><li id="disc">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><ol><li id="decimal">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li><li class="big">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ol></section>
+    <section><ul class="inside"><li id="inside">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><ul><li class="marked" id="marked">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><ul><li class="arrow">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><ul><li class="image">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><ul><li class="dot" id="dot">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><ul><li class="check" id="check">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><h3 class="numbered" id="numbered">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</h3></section>
+    <section><p class="external" id="external">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</p></section>
+    <section><p class="pixels external">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</p></section>
+    <section><ul class="inside"><li class="pixels">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><p class="pixels">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</p></section>
+    <section><p class="quote" id="quote">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</p></section>
+    <section><p class="drop" id="drop">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</p></section>
+    <section><p class="clearfix">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</p></section>
+    <section><ul class="spaced"><li>Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</li></ul></section>
+    <section><p class="spaced external">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</p></section>
+    <section><p class="percent">Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</p></section>
+    <section class="spaced"><table><tbody><tr><td translate="no">Aa</td><td>Good tools stay out of the way and let readers keep their attention on the text in front of them all day.</td></tr></tbody></table></section>
+  </body>
+</html>

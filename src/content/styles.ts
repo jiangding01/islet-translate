@@ -3,6 +3,8 @@
 // are set (plus, in translation-only, the line height and text spacing the zeroed root
 // would otherwise pass down), everything else is inherited from the host so
 // translations read native.
+// Translation-only holds while the translation is there (`:has`): one the page threw away
+// must not leave an empty paragraph, not even when nobody is left to put it back.
 
 // The display these rules give `et-tr`, `data-et-inline` and `data-et-only` is a public
 // contract for tools that read the DOM without CSS (docs/dom-contract.md).
@@ -29,9 +31,14 @@ et-tr[data-et-state="loading"][data-et-state]{display:inline-block;box-sizing:bo
 et-tr[data-et-state="loading"][data-et-host="dark"]{background:oklch(0.82 0.15 78)}
 @keyframes et-breathe{0%,100%{opacity:.3}50%{opacity:1}}
 @media (prefers-reduced-motion:reduce){et-tr[data-et-state="loading"][data-et-state]{animation:none;opacity:.7}}
-[data-et-only][data-et-only]{font-size:0!important}
-[data-et-only][data-et-only]>:not(et-tr){display:none!important}
-[data-et-only][data-et-only]>et-tr{font-size:var(--et-fs)!important;line-height:var(--et-lh)!important;letter-spacing:var(--et-ls,normal)!important;word-spacing:var(--et-ws,normal)!important;margin-top:0}
+[data-et-only][data-et-only]:has(>et-tr){font-size:0!important;letter-spacing:0!important;word-spacing:0!important}
+[data-et-only][data-et-only]:has(>et-tr)>:not(et-tr){display:none!important}
+[data-et-only][data-et-only]:has(>et-tr)::marker{font-size:var(--et-mk)!important}
+[data-et-only][data-et-only]:has(>et-tr)::before{font-size:var(--et-bf)!important;line-height:var(--et-bl,normal)!important}
+[data-et-only][data-et-only]:has(>et-tr)::after{font-size:var(--et-af)!important;line-height:var(--et-al,normal)!important}
+[data-et-only][data-et-only]:has(>et-tr)>et-tr[data-et-flow]{display:inline}
+:not([data-et-only])>et-tr [data-et-dup]{display:none!important}
+[data-et-only][data-et-only]:has(>et-tr)>et-tr{font-size:var(--et-fs)!important;line-height:var(--et-lh)!important;letter-spacing:var(--et-ls,normal)!important;word-spacing:var(--et-ws,normal)!important;margin-top:0}
 [data-et-unclamp][data-et-unclamp]{-webkit-line-clamp:unset!important;line-clamp:unset!important}
 `;
 

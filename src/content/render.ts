@@ -17,9 +17,9 @@ import { plainTranslation, restoreTranslation, segment } from './segment';
 // moves host nodes: only inserts <et-tr> and sets a few attributes, all undone
 // on restore. Reads layout first, writes in one animation frame, animates with
 // interruptible Web Animations on opacity/filter only.
-// The <et-tr> element, `lang`, `data-et-inline`, `data-et-only` and `data-et-state` are a
-// public contract (docs/dom-contract.md): export tools read them. Changing one is a
-// breaking change, noted in CHANGELOG.md.
+// The <et-tr> element, `lang`, `data-et-inline`, `data-et-only`, `data-et-state` and
+// `data-et-dup` are a public contract (docs/dom-contract.md): export tools read them.
+// Changing one is a breaking change, noted in CHANGELOG.md.
 
 export interface RenderOptions {
   win: Window;
@@ -36,7 +36,7 @@ interface Rendered {
   el: HTMLElement;
   inline: boolean;
   failed: boolean;
-  /** Code or a formula did not survive the engine: the source has to stay in view. */
+  /** Code, a formula or a big picture did not survive the engine: the source stays in view. */
   lossy?: boolean;
   /** A "too long" note: not a translation, not a failure (nothing to retry). */
   skipped?: boolean;
@@ -120,9 +120,15 @@ function readHostDark(el: Element, win: Window): boolean {
   return false;
 }
 
-function findClamp(root: Element, win: Window): Element | undefined {
+/** `open`: the boxes already unclamped, which no longer show their clamp. */
+function findClamp(
+  root: Element,
+  win: Window,
+  open: ReadonlyMap<Element, number>,
+): Element | undefined {
   let current: Element | null = root;
   for (let depth = 0; current && depth < 3; depth += 1) {
+    if (open.has(current)) return current;
     const style = win.getComputedStyle(current) as CSSStyleDeclaration & {
       webkitLineClamp?: string;
     };
@@ -132,6 +138,9 @@ function findClamp(root: Element, win: Window): Element | undefined {
   }
   return undefined;
 }
+
+/** A picture taller than this is not repeated beside its original; badges and emoji are. */
+const SMALL_PICTURE_PX = 64;
 
 export function inViewport(el: Element, win: Window): boolean {
   const rect = el.getBoundingClientRect();
@@ -172,6 +181,10 @@ export function createRenderer(options: RenderOptions): Renderer {
   const loadings = new Map<Unit, { el?: HTMLElement; token: number }>();
   let loadingToken = 0;
   const hostDark = new WeakMap<Element, boolean>();
+  /** The last answer per picture: a hidden original cannot be measured. */
+  const smallPictures = new WeakMap<Element, boolean>();
+  /** Unclamped boxes, each with the number of translations that need it open. */
+  const unclamped = new Map<Element, number>();
   let mode: PageMode = 'bilingual';
   let style = options.style;
   /**
@@ -205,6 +218,21 @@ export function createRenderer(options: RenderOptions): Renderer {
     }
     return dark;
   };
+
+  /** Anything not known to be small counts as big: its original stays in view anyway. */
+  function isBigPicture(source: Element): boolean {
+    if (source.tagName !== 'IMG' && source.tagName !== 'PICTURE') return false;
+    const img = source.tagName === 'IMG' ? source : source.querySelector('img');
+    if (!img) return false;
+    const { height } = img.getBoundingClientRect();
+    if (height > 0) {
+      const { complete, naturalWidth } = img as HTMLImageElement;
+      // Loaded, yet at most a pixel wide: it holds the place of one that loads later.
+      const standIn = complete && naturalWidth <= 1;
+      smallPictures.set(source, height <= SMALL_PICTURE_PX && !standIn);
+    }
+    return !smallPictures.get(source);
+  }
 
   // Contract (docs/dom-contract.md): tag, `lang`, `data-et-inline`.
   function makeElement(dark: boolean, inline: boolean): HTMLElement {
@@ -286,6 +314,8 @@ export function createRenderer(options: RenderOptions): Renderer {
     letterSpacing: string;
     wordSpacing: string;
     pins: [string, string][];
+    /** The translation shares a line with a marker or generated text, or sits on a baseline. */
+    flow: boolean;
   };
   // font-size:0 also zeroes the root's own em/ch lengths (`max-width: 80ch` would
   // stack the translation one character per line), so these are pinned in pixels.
@@ -314,6 +344,11 @@ export function createRenderer(options: RenderOptions): Renderer {
     'height',
   ];
   const KEYWORD = /^[a-z-]+$/;
+  /** Pseudo-element, and the properties that carry its font size and line height. */
+  const GENERATED = [
+    ['::before', '--et-bf', '--et-bl'],
+    ['::after', '--et-af', '--et-al'],
+  ] as const;
   function readOnly(record: Rendered): OnlyReading {
     const root = record.unit.root;
     const style = win.getComputedStyle(root);
@@ -322,6 +357,23 @@ export function createRenderer(options: RenderOptions): Renderer {
     // computedStyleMap is in every Chrome this extension supports (130+); the guard only
     // keeps environments without it (tests) from pinning used pixels.
     for (const name of PINNED_TYPED) pins.push([name, String(typed?.get(name) ?? '')]);
+    // A number shrinks with the font size; a length would keep every hidden line tall. Not
+    // zeroed for all: `::first-letter` inherits it, and a flat drop cap covers the translation.
+    const line = typed?.get('line-height') as CSSUnitValue | null | undefined;
+    if (line?.unit && line.unit !== 'number') pins.push(['line-height', '0']);
+    // What the page draws around the text keeps its size too. On the root, as only the root's
+    // pseudo-elements read them; the page may drop them with the attribute, the translation's
+    // own (below) not.
+    const listItem = style.display?.includes('list-item') ?? false;
+    let flow = listItem || style.display === 'table-cell';
+    if (listItem) pins.push(['--et-mk', win.getComputedStyle(root, '::marker').fontSize]);
+    for (const [pseudo, size, height] of GENERATED) {
+      const { content, fontSize, lineHeight, display } = win.getComputedStyle(root, pseudo);
+      if (!content || content === 'none' || content === 'normal') continue;
+      pins.push([size, fontSize], [height, lineHeight]);
+      // A floated or positioned one computes to a block.
+      if (display.startsWith('inline')) flow = true;
+    }
     return {
       record,
       fontSize: style.fontSize,
@@ -331,6 +383,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       letterSpacing: style.getPropertyValue('letter-spacing'),
       wordSpacing: style.getPropertyValue('word-spacing'),
       pins,
+      flow,
     };
   }
   function applyOnly({
@@ -340,13 +393,15 @@ export function createRenderer(options: RenderOptions): Renderer {
     letterSpacing,
     wordSpacing,
     pins,
+    flow,
   }: OnlyReading) {
     if (record.only) return;
     const root = record.unit.root as HTMLElement;
     const original = root.getAttribute('style');
     // Keywords (auto, none) are left to the host so its own rules keep applying.
     for (const [name, value] of pins) {
-      if (value && !KEYWORD.test(value)) root.style.setProperty(name, value);
+      if (!value || KEYWORD.test(value)) continue;
+      root.style.setProperty(name, value, name === 'line-height' ? 'important' : '');
     }
     // Reading the attribute also syncs it: Chrome syncs the style attribute lazily, and a
     // later removeAttribute would leave a pending sync that writes back an empty `style=""`.
@@ -357,6 +412,7 @@ export function createRenderer(options: RenderOptions): Renderer {
     record.el.style.setProperty('--et-lh', lineHeight);
     if (letterSpacing) record.el.style.setProperty('--et-ls', letterSpacing);
     if (wordSpacing) record.el.style.setProperty('--et-ws', wordSpacing);
+    if (flow) record.el.setAttribute('data-et-flow', '');
   }
   // Puts the style attribute back, keeping what the page changed meanwhile. Untouched: the
   // original string verbatim. Otherwise the original is written back and the page's
@@ -403,6 +459,7 @@ export function createRenderer(options: RenderOptions): Renderer {
     record.el.style.removeProperty('--et-lh');
     record.el.style.removeProperty('--et-ls');
     record.el.style.removeProperty('--et-ws');
+    record.el.removeAttribute('data-et-flow');
     record.only = undefined;
   }
 
@@ -411,7 +468,23 @@ export function createRenderer(options: RenderOptions): Renderer {
     removeOnly(record);
     if (record.el.isConnected) removedOurselves.add(record.el);
     record.el.remove();
-    record.unclamped?.removeAttribute('data-et-unclamp');
+    if (record.unclamped) reclamp(record.unclamped);
+  }
+
+  function unclamp(box: Element) {
+    unclamped.set(box, (unclamped.get(box) ?? 0) + 1);
+    box.setAttribute('data-et-unclamp', '');
+  }
+
+  /** Clamped again once the last translation that opened it is gone. */
+  function reclamp(box: Element) {
+    const left = (unclamped.get(box) ?? 1) - 1;
+    if (left > 0) {
+      unclamped.set(box, left);
+      return;
+    }
+    unclamped.delete(box);
+    box.removeAttribute('data-et-unclamp');
   }
 
   function reread(unit: Unit): Reading | undefined {
@@ -547,6 +620,7 @@ export function createRenderer(options: RenderOptions): Renderer {
         visible: boolean;
         dark: boolean;
         clamp?: Element;
+        big: ReadonlySet<Element>;
       }[] = [];
       for (const result of results) {
         const { unit } = result;
@@ -565,7 +639,8 @@ export function createRenderer(options: RenderOptions): Renderer {
           flexRoot,
           visible: inViewport(unit.root, win),
           dark: isDark(unit.root),
-          clamp: findClamp(unit.root, win),
+          clamp: findClamp(unit.root, win, unclamped),
+          big: new Set(unit.seg.marks.map(({ source }) => source).filter(isBigPicture)),
         });
       }
       if (plans.length === 0 || disposed) return stale;
@@ -576,7 +651,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       const onlyReadings: OnlyReading[] = [];
       const fresh: Rendered[] = [];
       let staggered = 0;
-      for (const { result, dropped, flexRoot, visible, dark, clamp } of plans) {
+      for (const { result, dropped, flexRoot, visible, dark, clamp, big } of plans) {
         const { unit, translation } = result;
         // Forgotten while waiting for the frame: its successor gets its own translation.
         if (dropsOf(unit) !== dropped) continue;
@@ -586,7 +661,7 @@ export function createRenderer(options: RenderOptions): Renderer {
         if (previous) detach(previous);
         clearLoading(unit);
         const inline = unit.kind === 'run' || flexRoot;
-        const rebuilt = restoreTranslation(translation, unit.seg, doc);
+        const rebuilt = restoreTranslation(translation, unit.seg, doc, big);
         const content = rebuilt ?? plainTranslation(translation, unit.seg, doc);
         const record: Rendered = {
           unit,
@@ -598,13 +673,15 @@ export function createRenderer(options: RenderOptions): Renderer {
             unit.seg.marks.some(
               ({ kind, source }) =>
                 kind === 'void' &&
-                (isFormula(source) || (source.tagName !== 'svg' && !!source.textContent?.trim())),
+                (isFormula(source) ||
+                  big.has(source) ||
+                  (source.tagName !== 'svg' && !!source.textContent?.trim())),
             ),
         };
         record.el.append(content);
         place(record, flexRoot);
         if (clamp) {
-          clamp.setAttribute('data-et-unclamp', '');
+          unclamp(clamp);
           record.unclamped = clamp;
         }
         rendered.set(unit, record);
