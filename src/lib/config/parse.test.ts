@@ -28,6 +28,7 @@ describe('parseStoredConfig', () => {
       translation: { engine: 'openai', style: 'style-aaaaaaaa' },
       page: { style: 'highlight', mode: 'translation', isleDock: 'left', holdKey: 'alt' },
       selection: { showDot: false },
+      captions: { enabled: false },
       providers: { ...EXTRA_DEFAULTS.providers, gemini: { model: 'm', thinking: false } },
       customProviders: {},
       customStyles: { 'style-aaaaaaaa': { name: 'Short', description: 'Use short sentences.' } },
@@ -202,6 +203,15 @@ describe('parseStoredConfig', () => {
     const { selection: _omitted, ...rest } = defaults;
     const missing = parse(stored(rest));
     expect(missing.snapshot.data.selection.showDot).toBe(true);
+  });
+
+  it('repairs a non-boolean captions switch and fills it (on) when missing', () => {
+    const broken = parse(stored({ ...defaults, captions: { enabled: 'yes' } }));
+    expect(broken.resetPaths).toContain('captions.enabled');
+    expect(broken.snapshot.data.captions.enabled).toBe(true);
+    const { captions: _omitted, ...rest } = defaults;
+    const missing = parse(stored(rest));
+    expect(missing.snapshot.data.captions.enabled).toBe(true);
   });
 
   it('fills DeepSeek thinking (off) for a config stored before it existed, and repairs it', () => {

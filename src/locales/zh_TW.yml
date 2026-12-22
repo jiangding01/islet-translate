@@ -230,6 +230,8 @@ options:
     dotHint: 選取外文後在末尾顯示翻譯小點
     hold: 按住翻譯段落
     holdHint: 指標停在段落上，按住所選按鍵片刻，即可翻譯或還原這一段
+    captions: YouTube 雙語字幕
+    captionsHint: 開著 CC 看影片時，在原字幕下方顯示譯文。字幕文字會自動傳給預設引擎
   services:
     engines: 引擎
     enginesHint: 圓點選取的是預設引擎，點一列查看和修改設定
@@ -679,3 +681,7 @@ input:
   copyResult: 複製結果
   # $1：上限，已格式化（2000）。
   polishTooLong: 文字太長，最多潤飾 $1 字
+
+# YouTube 双语字幕（M5）。$1：原因，errors.* 中的一条
+captions:
+  failed: "字幕翻譯失敗：$1"

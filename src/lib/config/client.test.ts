@@ -114,6 +114,17 @@ describe('readConfig', () => {
     expect((await readConfig()).data.selection.showDot).toBe(false);
   });
 
+  it('guards the captions switch and keeps a valid one', async () => {
+    await fakeBrowser.storage.local.set({
+      config: { schemaVersion: 1, data: { captions: { enabled: 0 } } },
+    });
+    expect((await readConfig()).data.captions.enabled).toBe(true);
+    await fakeBrowser.storage.local.set({
+      config: { schemaVersion: 1, data: { captions: { enabled: false } } },
+    });
+    expect((await readConfig()).data.captions.enabled).toBe(false);
+  });
+
   it('fills DeepSeek thinking (off) for a config stored before it existed', async () => {
     await fakeBrowser.storage.local.set({
       config: { schemaVersion: 1, data: { providers: { deepseek: { model: 'd' } } } },

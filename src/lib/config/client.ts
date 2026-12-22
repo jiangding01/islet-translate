@@ -66,6 +66,7 @@ export function normalizeConfig(raw: unknown, uiLanguage: string): ConfigSnapsho
   const translation = isPlainObject(merged.translation) ? merged.translation : {};
   const page = isPlainObject(merged.page) ? merged.page : {};
   const selection = isPlainObject(merged.selection) ? merged.selection : {};
+  const captions = isPlainObject(merged.captions) ? merged.captions : {};
   const customProviders = normalizeCustomProviders(merged.customProviders);
   const engine = translation.engine;
   const engineOk =
@@ -101,6 +102,11 @@ export function normalizeConfig(raw: unknown, uiLanguage: string): ConfigSnapsho
           typeof selection.showDot === 'boolean'
             ? selection.showDot
             : defaults.data.selection.showDot,
+      },
+      captions: {
+        ...captions,
+        enabled:
+          typeof captions.enabled === 'boolean' ? captions.enabled : defaults.data.captions.enabled,
       },
       // `style` passes through as merged too: only AI requests in the background read it,
       // and the settings page skips malformed custom styles.

@@ -35,6 +35,8 @@ const GOOGLE = 'https://translate.googleapis.com/';
 const OPENAI_CHAT = 'https://api.openai.com/v1/chat/completions';
 /** The welcome page's sample texts (M4-F): their requests are kept apart (fulfillGoogle). */
 const SAMPLE_TEXTS: ReadonlySet<string> = new Set(Object.values(WELCOME_SAMPLES));
+/** Answered with tests/fixtures/youtube-watch.html and the test's caption files. */
+const YOUTUBE = 'https://www.youtube.com/';
 /** Requests the worker may make for real: its own files and the fixture server. */
 const LOCAL = /^(chrome-extension:|http:\/\/127\.0\.0\.1[:/])/;
 const FLAGS = [
@@ -98,6 +100,12 @@ export interface LlmRequest {
 type LlmReply = string | number | undefined;
 export type LlmHandler = (request: LlmRequest) => LlmReply | Promise<LlmReply>;
 
+/**
+ * The caption file for one request of the fake YouTube player (`/api/timedtext?…`): the
+ * response body, which may take its time.
+ */
+export type CaptionsHandler = (query: URLSearchParams) => string | Promise<string>;
+
 export interface ExtPageOptions {
   /** Script run in the page before any of its own (Page.addScriptToEvaluateOnNewDocument). */
   preload?: string;
@@ -139,6 +147,8 @@ export interface Harness {
   resetLogs(): void;
   /** Loads tests/fixtures/<fixture> in the test tab (a new document even for the same URL). */
   openPage(fixture: string): Promise<void>;
+  /** Loads tests/fixtures/youtube-watch.html in the test tab, as a page of www.youtube.com. */
+  openYouTube(captions: CaptionsHandler): Promise<void>;
   /** Evaluates in the test page's main world (awaits promises, returns by value). */
   evaluate<T = unknown>(expression: string): Promise<T>;
   /**
@@ -468,6 +478,7 @@ async function start(
   let handler: GoogleHandler | undefined;
   const llm = { count: 0, requests: [] as LlmRequest[] };
   let llmHandler: LlmHandler | undefined;
+  let captionsHandler: CaptionsHandler | undefined;
   /**
    * Targets launch() closes itself (the welcome page): their set-up commands failing as they
    * close, and anything they log from then on, are not the test's errors.
@@ -558,6 +569,20 @@ async function start(
     return fulfill(requestId, sessionId, 200, 'text/event-stream; charset=utf-8', sseBody(reply));
   };
 
+  const fulfillYouTube = async (requestId: string, request: Json, sessionId: string) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/watch') {
+      const html = readFileSync(join(FIXTURES, 'youtube-watch.html'), 'utf8');
+      return fulfill(requestId, sessionId, 200, 'text/html; charset=utf-8', html);
+    }
+    if (url.pathname === '/api/timedtext' && captionsHandler) {
+      const body = await captionsHandler(url.searchParams);
+      return fulfill(requestId, sessionId, 200, 'application/json; charset=utf-8', body);
+    }
+    if (url.pathname !== '/favicon.ico') unmocked.push(request.url);
+    return fulfill(requestId, sessionId, 404, 'text/plain', '');
+  };
+
   const intercept = (sessionId: string) =>
     cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, sessionId);
 
@@ -592,6 +617,7 @@ async function start(
     if (request.url === OPENAI_CHAT && request.method === 'POST') {
       return fulfillLlm(requestId, request, sessionId);
     }
+    if (request.url.startsWith(YOUTUBE)) return fulfillYouTube(requestId, request, sessionId);
     if (LOCAL.test(request.url)) return cdp.send('Fetch.continueRequest', { requestId }, sessionId);
     unmocked.push(request.url);
     return cdp.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' }, sessionId);
@@ -798,6 +824,18 @@ async function start(
     };
   };
 
+  const open = async (url: string) => {
+    // The test window is not the one the OS focuses: without this `document.hasFocus()` is
+    // false, and the palette (like the selection shortcut) would not open.
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }, page());
+    // A marker on the old document tells a reload of the same URL apart.
+    await evaluate('window.__etStale = true');
+    await cdp.send('Page.navigate', { url }, page());
+    await waitFor(() => evaluate(`!window.__etStale && document.readyState === 'complete'`), {
+      message: `${url} to load`,
+    });
+  };
+
   const harness: Harness = {
     extensionId,
     tabId,
@@ -817,16 +855,10 @@ async function start(
       google.count = 0;
       llm.count = 0;
     },
-    async openPage(fixture) {
-      // The test window is not the one the OS focuses: without this `document.hasFocus()` is
-      // false, and the palette (like the selection shortcut) would not open.
-      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }, page());
-      // A marker on the old document tells a reload of the same URL apart.
-      await evaluate('window.__etStale = true');
-      await cdp.send('Page.navigate', { url: `${origin}/${fixture}` }, page());
-      await waitFor(() => evaluate(`!window.__etStale && document.readyState === 'complete'`), {
-        message: `${fixture} to load`,
-      });
+    openPage: (fixture) => open(`${origin}/${fixture}`),
+    async openYouTube(captions) {
+      captionsHandler = captions;
+      await open(`${YOUTUBE}watch`);
     },
     evaluate,
     async evalInContentWorld<T>(expression: string) {

@@ -2,6 +2,7 @@ import type { ConfigV1, Engine, PageMode } from '@/lib/config/types';
 import type { Result } from '@/lib/errors';
 import type { DetectedLanguages } from '@/lib/languages';
 import type { EngineOptions, PageState, PageStatus, ProtocolMap } from '@/lib/messaging/protocol';
+import type { CaptionsStore } from './captions/store';
 import type { PageSession } from './session';
 
 // The seam between the always-loaded bootstrap and the on-demand page runtime.
@@ -182,3 +183,24 @@ export interface InputRuntime {
 }
 
 export type InputRuntimeFactory = (deps: InputRuntimeDeps) => InputRuntime;
+
+/** The captions runtime (M5, YouTube only) registers its factory under this key. */
+export const CAPTIONS_RUNTIME_KEY = 'islet-translate.captions-runtime';
+
+/** What the YouTube content script lends the captions runtime. The runtime opens its own Port. */
+export interface CaptionsRuntimeDeps {
+  getConfig(): Promise<ConfigV1>;
+  watchConfig(callback: (config: ConfigV1) => void): () => void;
+  /** False once the extension is updated or reloaded: time to clean up. */
+  alive(): boolean;
+  /** Every caption file received so far; new ones arrive through its `onChange`. */
+  store: CaptionsStore;
+}
+
+export interface CaptionsRuntime {
+  /** Removes everything it added; YouTube's own captions are back. */
+  dispose(): void;
+}
+
+/** Starts at once: there are captions to show, or the module would not have been loaded. */
+export type CaptionsRuntimeFactory = (deps: CaptionsRuntimeDeps) => CaptionsRuntime;

@@ -114,6 +114,8 @@ export interface ConfigV1 {
   page: { style: PageStyle; mode: PageMode; isleDock: IsleDock; holdKey: HoldKey };
   /** Selection translation (M3a): the dot shown after selecting foreign text. */
   selection: { showDot: boolean };
+  /** Bilingual YouTube captions (M5), shown while the player's own captions are on. */
+  captions: { enabled: boolean };
   /**
    * `thinking`: the thinking mode, off by default to keep translations fast; it only takes
    * effect where the rule table knows the model (src/lib/config/thinking-rules.ts).

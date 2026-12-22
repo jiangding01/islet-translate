@@ -1,6 +1,6 @@
 # YouTube 字幕捕获、翻译与覆盖显示
 
-状态：待实施。本文定义 YouTube 专用路径；真实播放器私有接口、签名与站点结构须在实施时验证。字幕阅读见 [06](06-subtitle-reading.md)，通用翻译见 [01](01-translation-core.md)，跨上下文协议与生命周期见 [13](13-protocols-and-data.md)。
+状态：第一版的方案与进度以 [`docs/plans/m5-youtube-captions.md`](../plans/m5-youtube-captions.md) 为准，冲突时以该方案为准；上传字幕的双语显示已实现。本文定义 YouTube 专用路径；真实播放器私有接口、签名与站点结构须在实施时验证。字幕阅读见 [06](06-subtitle-reading.md)，通用翻译见 [01](01-translation-core.md)，跨上下文协议与生命周期见 [13](13-protocols-and-data.md)。
 
 ## 2026-12-22 实测修正
 

@@ -26,6 +26,9 @@ assert.deepEqual(
   sorted(manifest.optional_host_permissions),
   ['http://127.0.0.1/*', 'http://localhost/*', 'https://*/*'].sort(),
 );
+for (const key of ['externally_connectable', 'content_security_policy']) {
+  assert.ok(!(key in manifest), `Unexpected manifest ${key}`);
+}
 assert.ok(!manifest.key && !manifest.update_url, 'Legacy extension identity must not be copied');
 
 // UI copy (docs/plans/i18n.md 4.11): Chrome refuses to load the extension when default_locale
@@ -122,6 +125,11 @@ assert.deepEqual(
     { resources: ['selection-runtime.js'], matches: WAR_MATCHES, use_dynamic_url: true },
     { resources: ['palette-runtime.js'], matches: WAR_MATCHES, use_dynamic_url: true },
     { resources: ['input-runtime.js'], matches: WAR_MATCHES, use_dynamic_url: true },
+    {
+      resources: ['captions-runtime.js'],
+      matches: ['https://www.youtube.com/*'],
+      use_dynamic_url: true,
+    },
   ],
   'Missing or changed web_accessible_resources',
 );
@@ -133,6 +141,7 @@ const RUNTIME_KEYS = {
   'selection-runtime.js': 'islet-translate.selection-runtime',
   'palette-runtime.js': 'islet-translate.palette-runtime',
   'input-runtime.js': 'islet-translate.input-runtime',
+  'captions-runtime.js': 'islet-translate.captions-runtime',
 };
 // The one allowed read of the extension ID: wxt/browser picking `browser` or `chrome`.
 // If WXT rewrites this shim the check fails loudly; inspect the new form before exempting it.
@@ -192,7 +201,43 @@ for (const marker of FULL_COPY_TABLE_MARKERS) {
     `background no longer contains "${marker}": update FULL_COPY_TABLE_MARKERS`,
   );
 }
+// Where the content scripts run: any other site, world or frame must be a decision.
+const YOUTUBE = ['https://www.youtube.com/*'];
+assert.deepEqual(
+  manifest.content_scripts
+    .map(({ js, ...where }) => ({ file: js.join(), ...where }))
+    .sort((a, b) => (a.file < b.file ? -1 : 1)),
+  [
+    { file: 'content-scripts/content.js', matches: WAR_MATCHES, run_at: 'document_idle' },
+    {
+      file: 'content-scripts/youtube-bridge.js',
+      matches: YOUTUBE,
+      run_at: 'document_start',
+      world: 'MAIN',
+    },
+    { file: 'content-scripts/youtube.js', matches: YOUTUBE, run_at: 'document_start' },
+  ],
+  'Missing or changed content_scripts',
+);
+// The one script in the page's own world: any page script can read it and what it can reach.
+const tapCode = await readFile(resolve(output, 'content-scripts/youtube-bridge.js'), 'utf8');
+for (const word of ['chrome', 'browser', 'getURL', 'extension:', 'console', 'responseURL']) {
+  assert.ok(!tapCode.includes(word), `youtube-bridge.js runs in the page and must not use ${word}`);
+}
+// Stack traces of the page run through it: without a name of its own the page's error reports
+// would carry the script's address, and with it the extension ID. A script that means to find
+// out still can (docs/known-issues.md, section 12).
+assert.match(
+  tapCode,
+  /\n\/\/# sourceURL=captions-tap\.js\s*$/,
+  'youtube-bridge.js lost its sourceURL',
+);
+// WXT announces a content script to the page, extension ID included, unless told not to.
 const residentFiles = manifest.content_scripts.flatMap((script) => script.js ?? []);
+for (const file of residentFiles) {
+  const code = await readFile(resolve(output, file), 'utf8');
+  assert.match(code, /noScriptStartedPostMessage:!0/, `${file} announces itself`);
+}
 // Resident content scripts carry no UI copy (docs/plans/i18n.md 4.3).
 for (const file of residentFiles) {
   const code = await readFile(resolve(output, file), 'utf8');

@@ -151,7 +151,11 @@ const FOREIGN_CLASSES = ['immersive-translate-target-wrapper', 'fluent-read-bili
  * with DOM text (monospace rows, short labels, filled in lazily) look like prose
  * to every generic rule.
  */
-const SITE_SKIPS: readonly (readonly [string, string])[] = [['claude.dev', '.efx-fig']];
+const SITE_SKIPS: readonly (readonly [string, string])[] = [
+  ['claude.dev', '.efx-fig'],
+  // The player's own captions change every few seconds; ours translate them (content/captions).
+  ['www.youtube.com', '.ytp-caption-window-container'],
+];
 
 let siteSkipHost: string | undefined;
 let siteSkipSelector = '';

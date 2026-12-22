@@ -1,0 +1,93 @@
+<!doctype html>
+<!-- A stand-in for a YouTube watch page (tests/e2e/captions.e2e.test.ts): the player's elements,
+     classes and methods our captions rely on, and a real <video> playing generated silence.
+     Served as https://www.youtube.com/watch by the harness. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Watch</title>
+    <style>
+      body { margin: 0; background: #0f0f0f; color: #f1f1f1; font-family: sans-serif; }
+      #movie_player { position: relative; width: 960px; height: 540px; background: linear-gradient(#345, #a98); overflow: hidden; }
+      video { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .ytp-caption-window-container { position: absolute; inset: 0; z-index: 30; }
+      .ytp-caption-window-container span { position: absolute; bottom: 20px; left: 40%; background: rgba(8, 8, 8, 0.75); }
+      .ytp-chrome-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 59px; z-index: 59; }
+      .ytp-autohide .ytp-chrome-bottom { opacity: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="movie_player" class="ytp-autohide">
+      <video muted></video>
+      <div class="ytp-caption-window-container"><span>native caption</span></div>
+      <div class="ytp-chrome-bottom">
+        <button class="ytp-subtitles-button" aria-pressed="false">CC</button>
+      </div>
+    </div>
+    <script>
+      // A silent WAV: 8-bit mono, 3000 samples a second, long enough to seek about.
+      function silence(seconds) {
+        const rate = 3000;
+        const data = new Uint8Array(44 + rate * seconds).fill(128);
+        const view = new DataView(data.buffer);
+        const text = (at, value) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+        text(0, 'RIFF');
+        view.setUint32(4, 36 + rate * seconds, true);
+        text(8, 'WAVEfmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, rate, true);
+        view.setUint32(28, rate, true);
+        view.setUint16(32, 1, true);
+        view.setUint16(34, 8, true);
+        text(36, 'data');
+        view.setUint32(40, rate * seconds, true);
+        return URL.createObjectURL(new Blob([data], { type: 'audio/wav' }));
+      }
+      const player = document.getElementById('movie_player');
+      const video = player.querySelector('video');
+      const button = player.querySelector('.ytp-subtitles-button');
+      const state = { videoId: '', on: true, live: false, track: { lang: 'en', kind: '', name: '', tlang: '' } };
+
+      player.getPlayerResponse = () => ({ videoDetails: { videoId: state.videoId, ...(state.live && { isLive: true }) } });
+      player.isSubtitlesOn = () => state.on;
+      player.getOption = (module, option) => {
+        if (module !== 'captions' || option !== 'track' || !state.on) return {};
+        const { lang, kind, name, tlang } = state.track;
+        return { languageCode: lang, kind, name, ...(tlang && { translationLanguage: { languageCode: tlang } }) };
+      };
+
+      function requestCaptions(videoId = state.videoId) {
+        const query = new URLSearchParams({ v: videoId, fmt: 'json3', signature: 'secret' });
+        for (const [name, value] of Object.entries(state.track)) if (value) query.set(name, value);
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', `/api/timedtext?${query}`);
+        xhr.send();
+      }
+      window.fake = {
+        state,
+        requestCaptions,
+        async load(videoId, at = 0) {
+          state.videoId = videoId;
+          video.src = silence(400);
+          video.currentTime = at;
+          await video.play();
+          if (state.on) requestCaptions();
+        },
+        captions(on) {
+          state.on = on;
+          button.setAttribute('aria-pressed', String(on));
+        },
+        track(change) {
+          Object.assign(state.track, change);
+          requestCaptions();
+        },
+        seek(seconds) {
+          video.currentTime = seconds;
+        },
+      };
+      fake.captions(true);
+    </script>
+  </body>
+</html>
