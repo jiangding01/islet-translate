@@ -5,6 +5,25 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react', '@wxt-dev/i18n/module'],
   manifestVersion: 3,
   webExt: { disabled: true },
+  vite: () => ({
+    plugins: [
+      {
+        // The one script in a page's own world shows up in the page's stack traces: under this
+        // name, not under its address with the extension ID (which a page that means to find
+        // out can still get, see docs/known-issues.md, section 12). Minifying drops such a comment
+        // from the source, so it goes in last (scripts/check-build.mjs checks it).
+        name: 'name-page-world-script',
+        enforce: 'post',
+        generateBundle(_options, bundle) {
+          for (const file of Object.values(bundle)) {
+            if (file.type === 'chunk' && file.fileName.endsWith('youtube-bridge.js')) {
+              file.code = `${file.code.trimEnd()}\n//# sourceURL=captions-tap.js\n`;
+            }
+          }
+        },
+      },
+    ],
+  }),
   // Release asset name, e.g. Islet-Translate-v0.2.0-chrome.zip (the default is the package name).
   zip: { artifactTemplate: 'Islet-Translate-v{{version}}-{{browser}}.zip' },
   manifest: {
@@ -26,7 +45,7 @@ export default defineConfig({
     // accessible resources (`use_dynamic_url`) that serve the on-demand page runtime.
     minimum_chrome_version: '130',
     // page-runtime.js, selection-runtime.js, palette-runtime.js and input-runtime.js are imported
-    // by the content script only.
+    // by the content script only, captions-runtime.js by youtube.content.ts only.
     // The dynamic URL keeps pages from fetching them by extension ID
     // (see docs/plans/m2b-lazy-runtime-and-isle.md).
     web_accessible_resources: [
@@ -48,6 +67,11 @@ export default defineConfig({
       {
         resources: ['input-runtime.js'],
         matches: ['http://*/*', 'https://*/*'],
+        use_dynamic_url: true,
+      },
+      {
+        resources: ['captions-runtime.js'],
+        matches: ['https://www.youtube.com/*'],
         use_dynamic_url: true,
       },
     ],

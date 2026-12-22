@@ -42,6 +42,8 @@
 - M2b 已知限制：
     - **已知限制**：WXT 内容脚本包装层仍会在 `document` 上派发带扩展 ID 的 CustomEvent，已知 ID 的网页可以借它确认扩展存在；`postMessage` 广播已关闭。带 `CSP: sandbox` 头的本地页面实测能正常加载按需模块并翻译，没有回归。
 
+- **网页可能读到浮层内容**（2026-12-22 做字幕时发现）：网页抢先用 `customElements.define` 定义同名元素，就能通过 `attachInternals` 读到 closed Shadow DOM。字幕层原来的 `et-captions` 已在真实 Chrome 里复现并改用普通 `div`；灵岛、划词卡片、指令台、输入气泡、区域选择框是同样写法，尚未逐个验证，也未处理。改元素名会影响 `docs/dom-contract.md` 的对外约定。
+
 - 「仅看译文」遗留（#35 之后）：视口单位与媒体查询不跟随，接受为已知限制；em 边框/圆角归零等真实反馈再修（详见 `docs/reviews/2026-11-17-translation-only-followups.md`）。
 - ~~产品名被直译（「Sonnet」译成「十四行诗」），属专有名词保护，留给 M4 术语库。~~ 已由 M4-C 术语库解决（#99）：在设置 → 术语库里加一条译文留空的词条即可保持原样，方案与实施记录见 `docs/plans/m4c-glossary.md`。
 - 图表与公式（`docs/plans/batch-a-fixes.md` PR 1）：
@@ -93,7 +95,7 @@
 | Translator / LanguageDetector API 在 Service Worker 中**不可用** | M3 前 | 本地引擎放到内容脚本或 offscreen document 执行，后台语言检测只用 `chrome.i18n.detectLanguage` |
 | YouTube 的 `captionTracks` 能直接取到字幕 | M5 | 回退到 hook 网络请求，并给出失效诊断提示 |
 
-（Translator / LanguageDetector：2026-12-20 已实测，**在 Service Worker 中可用**，上表第二行的假设不成立，见 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`；YouTube `captionTracks`：2026-12-22 已实测，**假设不成立**，字幕轨列表能读到，但直接请求地址只返回空内容，要借用播放器请求里的令牌，见 `docs/reviews/2026-12-22-m5-youtube-captions-spike.md`，真实扩展里尚未验证。）
+（Translator / LanguageDetector：2026-12-20 已实测，**在 Service Worker 中可用**，上表第二行的假设不成立，见 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`；YouTube `captionTracks`：2026-12-22 已实测，**假设不成立**，字幕轨列表能读到，但直接请求地址只返回空内容，所以改为读取播放器自己收到的字幕，见 `docs/reviews/2026-12-22-m5-youtube-captions-spike.md`。）
 
 **M3e 本地引擎（2026-11-25 延后到 M4 之后）开工前的实测已于 2026-12-20 完成**，结论与建议见 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`；用户当天批准做最小版本，方案 `docs/plans/m3e-local-engine.md`。当时要回答的三个问题：
 1. Translator / LanguageDetector 在扩展的哪里能用：后台 Service Worker、offscreen document，还是只能在页面里。
@@ -168,3 +170,13 @@
 3. **快捷键按 Chrome 返回的字符串原样显示**（macOS 为 `⌃⇧A` 一类符号，Windows / Linux 为 `Alt+A` 一类），不做本地化格式化。
 4. **企业策略安装、同步安装同样会触发 install**，也会打开欢迎页。
 5. **示例翻译固定用 Google**，与用户之后选的默认引擎无关。
+
+## 12. YouTube 双语字幕（M5）
+
+方案与实施记录见 `docs/plans/m5-youtube-captions.md`。
+1. **依赖 YouTube 播放器的内部接口**：播放器改版后双语可能不再显示，看到的是 YouTube 自己的字幕，不会报错，我们也不会自动知道。每次发版前要在真实 YouTube 上手验。
+2. **保持 YouTube 原样的场景**：自动生成的字幕（后续支持）、直播、Shorts、首页悬停预览、嵌入播放器、`m.` / `music.` / `kids.` 子域、没有字幕的视频、字幕已经是目标语言，以及超过 10 万条或 800 万字符的字幕。
+3. **只显示原文、不翻译的句子**：`[Music]`、`♪…♪` 一类声音标记，超过 500 字符的，以及显示时间短到读不完的（平均每秒超过 100 个字符，正常字幕不会有；两条字幕几乎同时开始时，先开始的那条可能属于这种情况，它本来也只闪一下）。
+4. **网页能看出装了译屿**：YouTube 能发现自己的请求函数被包装过，也能看到字幕层的标记。普通的报错信息里看不到扩展 ID，但存心探测的网页脚本仍能通过 V8 的调用栈接口拿到它（只能用来确认装了译屿，见第 3 节 M2b 已知限制）；译文和密钥读不到。能在 YouTube 页面里运行脚本的一方可以伪造字幕，骗译屿翻译它给的文字；用量有上限，拿不到密钥。
+5. **长句会在中间断开**：一句超过约 84 个字符宽时，在两条字幕之间断成两段分别翻译，前半段的译文可能不完整（实测例子：以「so mine,」结尾的一段译成「所以我的，」）。单条字幕不拆开。
+6. **不能拖动字幕，也不能调整字号和颜色**：YouTube 自己的字幕样式设置对双语字幕不起作用。

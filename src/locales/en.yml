@@ -237,6 +237,8 @@ options:
     dotHint: Show a translate dot after text you select in a foreign language
     hold: Hold to translate
     holdHint: Rest the pointer on a paragraph and hold the key for a moment to translate or restore it
+    captions: Bilingual YouTube captions
+    captionsHint: Shows a translation under the captions while CC is on. Caption text is sent to your default engine automatically
   services:
     engines: Engines
     enginesHint: The selected dot marks the default engine. Click a row to view and edit its settings
@@ -694,3 +696,7 @@ input:
   copyResult: Copy result
   # $1: the limit, formatted (2000).
   polishTooLong: Too long. Up to $1 characters
+
+# YouTube captions (M5). $1: the reason, one of errors.*
+captions:
+  failed: "Captions not translated: $1"

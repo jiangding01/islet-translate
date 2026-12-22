@@ -55,7 +55,7 @@ const DOCK_LABELS = {
   left: 'options.general.dockLeft',
   bottom: 'options.general.dockBottom',
 } as const satisfies Record<IsleDock, string>;
-const DOT_OPTIONS = [
+const ON_OFF_OPTIONS = [
   { value: true, label: 'options.general.dotOn' },
   { value: false, label: 'options.general.dotOff' },
 ] as const;
@@ -292,6 +292,7 @@ function TranslationSection({
   const dark = host === 'dark';
   const { style, mode, isleDock } = config.page;
   const { showDot } = config.selection;
+  const { enabled: captions } = config.captions;
   const sampleLang = config.language.target === 'zh-TW' ? 'zh-TW' : 'zh-CN';
 
   useEffect(() => {
@@ -443,7 +444,7 @@ function TranslationSection({
             style={{ '--index': showDot ? 0 : 1 } as React.CSSProperties}
           >
             <span aria-hidden="true" className={styles.segmentThumb} />
-            {DOT_OPTIONS.map((item) => (
+            {ON_OFF_OPTIONS.map((item) => (
               <label key={item.label} className={styles.segment} data-label={i18n.t(item.label)}>
                 <input
                   type="radio"
@@ -458,6 +459,33 @@ function TranslationSection({
           </fieldset>
         </div>
         <HoldKeyRow holdKey={config.page.holdKey} mac={isMac()} change={change} />
+        <div className={styles.settingRow}>
+          <div className={styles.settingText}>
+            <span id="captions-label" className={styles.settingName}>
+              {i18n.t('options.general.captions')}
+            </span>
+            <span className={styles.settingHint}>{i18n.t('options.general.captionsHint')}</span>
+          </div>
+          <fieldset
+            aria-labelledby="captions-label"
+            className={styles.segmented}
+            style={{ '--index': captions ? 0 : 1 } as React.CSSProperties}
+          >
+            <span aria-hidden="true" className={styles.segmentThumb} />
+            {ON_OFF_OPTIONS.map((item) => (
+              <label key={item.label} className={styles.segment} data-label={i18n.t(item.label)}>
+                <input
+                  type="radio"
+                  name="captions"
+                  className={styles.radioInput}
+                  checked={captions === item.value}
+                  onChange={() => void change({ path: 'captions.enabled', value: item.value })}
+                />
+                {i18n.t(item.label)}
+              </label>
+            ))}
+          </fieldset>
+        </div>
       </div>
     </section>
   );

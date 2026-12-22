@@ -170,6 +170,18 @@ describe('site skips', () => {
     setURL(url);
     expect(isProtected(figure())).toBe(expected);
   });
+
+  it.each([
+    ['https://www.youtube.com/watch?v=AAAAAAAAAAA', true],
+    ['https://example.com/', false],
+  ])("on %s the player's captions are protected: %s", (url, expected) => {
+    setURL(url);
+    const captions = find(
+      '<div class="ytp-caption-window-container"><span>x</span></div>',
+      '.ytp-caption-window-container',
+    );
+    expect(isProtected(captions)).toBe(expected);
+  });
 });
 
 describe('isSingleLineLocked', () => {

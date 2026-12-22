@@ -41,15 +41,25 @@ async function pageScripts(htmlFile) {
 const resourceFiles = (manifest.web_accessible_resources ?? []).flatMap((entry) => entry.resources);
 const runtimeFiles = (name) => resourceFiles.filter((file) => file === `${name}.js`);
 
+/** Matches YouTube and nothing else; anything wider counts as `content`. */
+const isYouTube = ({ matches }) => matches.every((match) => match === 'https://www.youtube.com/*');
+const contentFiles = (wanted) =>
+  (manifest.content_scripts ?? []).filter(wanted).flatMap((script) => script.js ?? []);
+
 const entries = [
   {
     name: 'content',
     // On every page, for as long as the tab is open: the bootstrap, the selection and hold
-    // watchers, and the loaders of the on-demand modules. Only for what runs on every site: a
-    // content script for some sites (e.g. subtitles on YouTube) needs an entry of its own, as
-    // this one adds up every content script in the manifest.
+    // watchers, and the loaders of the on-demand modules. Only what runs on every site: a
+    // content script for some sites has an entry of its own.
     budget: 8 * KB,
-    files: manifest.content_scripts?.flatMap((script) => script.js ?? []) ?? [],
+    files: contentFiles((script) => !isYouTube(script)),
+  },
+  {
+    name: 'youtube',
+    // YouTube only, on top of `content`: the tap in the page's world and the caption watcher.
+    budget: 6 * KB,
+    files: contentFiles(isYouTube),
   },
   {
     name: 'page-runtime',
@@ -75,6 +85,12 @@ const entries = [
     // Text box translation and polishing: target rules, write-back, the bubble, its own Port.
     budget: 12 * KB,
     files: runtimeFiles('input-runtime'),
+  },
+  {
+    name: 'captions-runtime',
+    // YouTube captions: parsing, sentences, translation ahead of playback, the caption box.
+    budget: 14 * KB,
+    files: runtimeFiles('captions-runtime'),
   },
   {
     name: 'background',

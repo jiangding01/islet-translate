@@ -1,0 +1,252 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  type CaptionsHandler,
+  type Harness,
+  launch,
+  mockTranslate,
+  trackTests,
+  waitFor,
+} from './harness';
+import { prepare } from './support';
+
+// M5: bilingual YouTube captions, on a stand-in for a watch page (tests/fixtures/
+// youtube-watch.html). YouTube gives an automated browser no caption text, so the real player
+// is checked by hand (docs/plans/m5-youtube-captions.md, 手验). Chinese UI.
+
+let h: Harness;
+trackTests(() => h);
+
+beforeAll(async () => {
+  h = await launch({ ui: 'zh_CN' });
+});
+beforeEach(() => prepare(h, { clearCache: true }));
+afterAll(() => h?.close());
+
+const A = 'AAAAAAAAAAA';
+const B = 'BBBBBBBBBBB';
+
+/** 80 sentences: one every 5 s, spoken for 4.9 s. */
+const captions = (label: string) =>
+  JSON.stringify({
+    events: Array.from({ length: 80 }, (_, i) => ({
+      tStartMs: i * 5000,
+      dDurationMs: 4900,
+      segs: [{ utf8: `${label} number\n${i} here.` }],
+    })),
+  });
+const line = (label: string, index: number) => `${label} number ${index} here.`;
+const byVideo: CaptionsHandler = (query) => captions(query.get('v') === A ? 'Alpha' : 'Beta');
+
+/** The captions on show as [original, translation, notice]; null while they are hidden. */
+async function shown(): Promise<string[] | null> {
+  const active = await h.evaluate<boolean>(
+    `document.querySelector('#movie_player').hasAttribute('data-et-captions')`,
+  );
+  if (!active) return null;
+  return h.shadow<string[] | null>(
+    'div[data-et]',
+    `(root) => {
+      const box = root.querySelector('.b');
+      return box.hidden ? null : ['.o', '.t', '.n'].map((name) => root.querySelector(name).textContent);
+    }`,
+  );
+}
+const waitShown = (label: string, index: number, timeout = 10_000) =>
+  waitFor(
+    async () => {
+      const [original, translation] = (await shown()) ?? [];
+      const source = line(label, index);
+      return original === source && translation === mockTranslate(source);
+    },
+    { timeout, message: `${label} ${index} in two languages` },
+  );
+const nativeVisible = () =>
+  h.evaluate<boolean>(
+    `getComputedStyle(document.querySelector('.ytp-caption-window-container')).display !== 'none'`,
+  );
+const waitNative = () => waitFor(nativeVisible, { message: "the player's own captions" });
+/** Long enough for the checks that run with playback (every 500 ms). */
+const moment = () => new Promise((done) => setTimeout(done, 1200));
+
+async function setCaptions(enabled: boolean) {
+  const options = await h.extPage('options.html');
+  await options.send('config.patch', [{ path: 'captions.enabled', value: enabled }]);
+  await options.close();
+}
+
+describe('YouTube captions', () => {
+  it('shows both languages in place of the player captions, asking for a minute only', async () => {
+    await h.openYouTube(byVideo);
+    await h.evaluate(`fake.load('${A}')`);
+    await waitShown('Alpha', 0);
+    expect(await nativeVisible()).toBe(false);
+    const asked = h.google.texts.length;
+    expect(asked).toBeGreaterThan(10);
+    expect(asked).toBeLessThan(16);
+    // The same file again: nothing is asked twice (nor hidden by the cache, now empty).
+    await prepare(h, { clearCache: true });
+    await h.evaluate('fake.requestCaptions()');
+    await moment();
+    expect(new Set(h.google.texts).size).toBe(h.google.texts.length);
+    // The next sentence comes by itself.
+    await waitShown('Alpha', 1);
+    // Above the controls, clear of them when they show.
+    const bottom = () =>
+      h.shadow<number>(
+        'div[data-et]',
+        `(root) => root.querySelector('.b').getBoundingClientRect().bottom`,
+      );
+    expect(await bottom()).toBeCloseTo(540 - 32, 0);
+    await h.evaluate(`document.querySelector('#movie_player').classList.remove('ytp-autohide')`);
+    expect(await bottom()).toBeCloseTo(540 - 72, 0);
+  });
+
+  it('follows the CC button without asking again', async () => {
+    await h.openYouTube(byVideo);
+    await h.evaluate(`fake.load('${A}')`);
+    await waitShown('Alpha', 0);
+    const asked = h.google.texts.length;
+    await h.evaluate('fake.captions(false)');
+    await waitNative();
+    await prepare(h, { clearCache: true });
+    await h.evaluate('fake.captions(true), fake.seek(1)');
+    await waitShown('Alpha', 0);
+    expect(new Set(h.google.texts).size).toBe(h.google.texts.length);
+    expect(h.google.texts.length).toBeLessThanOrEqual(asked + 2);
+  });
+
+  it('never shows the last video after a change, however late its captions come', async () => {
+    let release = (_: string) => {};
+    const slow = new Promise<string>((done) => {
+      release = done;
+    });
+    await h.openYouTube((query) => (query.get('v') === A ? slow : byVideo(query)));
+    await h.evaluate(`fake.load('${A}')`);
+    await h.evaluate(`fake.load('${B}')`);
+    await waitShown('Beta', 0);
+    release(captions('Alpha'));
+    await moment();
+    expect((await shown())?.[0]).toMatch(/^Beta/);
+    expect(h.google.texts.some((text) => text.startsWith('Alpha'))).toBe(false);
+  });
+
+  it('gives way to an advertisement and comes back after it', async () => {
+    await h.openYouTube(byVideo);
+    await h.evaluate(`fake.load('${A}')`);
+    await waitShown('Alpha', 0);
+    const ad = (on: boolean) =>
+      h.evaluate(`document.querySelector('#movie_player').classList.toggle('ad-showing', ${on})`);
+    await ad(true);
+    await waitNative();
+    await moment();
+    expect(await shown()).toBeNull();
+    await ad(false);
+    await waitFor(async () => (await shown())?.[1], { message: 'the captions to come back' });
+  });
+
+  it('leaves captions in the target language, and automatic ones, to the player', async () => {
+    await h.openYouTube(byVideo);
+    await h.evaluate(`fake.state.track.lang = 'zh-Hans', fake.load('${A}')`);
+    await moment();
+    expect(await nativeVisible()).toBe(true);
+    await h.evaluate(`fake.track({ lang: 'en', kind: 'asr' })`);
+    await moment();
+    expect(await nativeVisible()).toBe(true);
+    expect(h.google.texts).toEqual([]);
+  });
+
+  it('keeps the original when translation fails, says so, and recovers', async () => {
+    h.mockGoogle(() => 403);
+    try {
+      await h.openYouTube(byVideo);
+      await h.evaluate(`fake.load('${A}')`);
+      await waitFor(async () => (await shown())?.[2]?.startsWith('字幕翻译失败：'), {
+        timeout: 20_000,
+        message: 'the notice',
+      });
+      expect((await shown())?.slice(0, 2)).toEqual([expect.stringMatching(/^Alpha/), '']);
+      await waitFor(async () => (await shown())?.[2] === '', { message: 'the notice to go' });
+    } finally {
+      h.mockGoogle();
+    }
+    await h.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await waitFor(async () => (await shown())?.[1], { timeout: 20_000, message: 'a translation' });
+  });
+
+  it('asks for nothing while the setting is off, and starts once it is on', async () => {
+    await setCaptions(false);
+    try {
+      await h.openYouTube(byVideo);
+      await h.evaluate(`fake.load('${A}')`);
+      await moment();
+      expect(await nativeVisible()).toBe(true);
+      expect(h.google.texts).toEqual([]);
+    } finally {
+      await setCaptions(true);
+    }
+    await waitFor(async () => (await shown())?.[1], { message: 'the captions to start' });
+    await setCaptions(false);
+    await waitNative();
+    await setCaptions(true);
+  });
+
+  it('stays with the clock through jumps, and fills in what a jump cancelled', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    h.mockGoogle(async (text) => {
+      if (/number \d here/.test(text)) await gate;
+      return undefined;
+    });
+    try {
+      await h.openYouTube(byVideo);
+      await h.evaluate(`fake.load('${A}')`);
+      await waitFor(() => h.google.texts.includes(line('Alpha', 0)), { message: 'a request' });
+      await h.evaluate('fake.seek(300)');
+      await waitShown('Alpha', 60);
+      release();
+      await h.evaluate('fake.seek(0)');
+      await waitShown('Alpha', 0);
+    } finally {
+      release();
+      h.mockGoogle();
+    }
+  });
+
+  it('keeps the extension ID out of ordinary stack traces, and the translations out of reach', async () => {
+    await h.openYouTube(byVideo);
+    const stacks = await h.evaluate<string>(`(() => {
+      const xhr = new XMLHttpRequest();
+      let own = '';
+      xhr.open('GET', { toString() { own = new Error().stack; return '/watch'; } });
+      try { xhr.open(); } catch (error) { return own + error.stack; }
+    })()`);
+    expect(stacks).toContain('captions-tap.js');
+    expect(stacks).not.toContain(h.extensionId);
+    // A page can define any custom element, and see into a closed root of its own.
+    await h.evaluate(`fake.load('${A}')`);
+    await waitShown('Alpha', 0);
+    const hosts = await h.evaluate<string[]>(
+      `[...document.querySelectorAll('#movie_player *')].map((node) => node.localName).filter((name) => name.includes('-'))`,
+    );
+    expect(hosts).toEqual([]);
+  });
+
+  it('leaves a file it cannot read to the player', async () => {
+    await h.openYouTube(() => '{"wireMagic":"pb3","events":[{"tStartMs":0}]}');
+    await h.evaluate(`fake.load('${A}')`);
+    await moment();
+    expect(await nativeVisible()).toBe(true);
+    expect(h.google.texts).toEqual([]);
+  });
+
+  it('gives the player its captions back once the extension is reloaded', async () => {
+    await h.openYouTube(byVideo);
+    await h.evaluate(`fake.load('${A}')`);
+    await waitShown('Alpha', 0);
+    await h.reloadExtension();
+    await waitNative();
+    expect(await h.evaluate(`document.querySelector('#movie_player [data-et]')`)).toBeNull();
+  });
+});

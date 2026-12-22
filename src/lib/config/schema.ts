@@ -63,6 +63,9 @@ export const configSchema = z
     selection: z.looseObject({
       showDot: z.boolean(),
     }),
+    captions: z.looseObject({
+      enabled: z.boolean(),
+    }),
     providers: z.looseObject({
       openai: z.looseObject({
         baseURL: z.string().max(LIMITS.baseURL),

@@ -10,6 +10,7 @@ export function createDefaultConfig(uiLanguage: string): ConfigV1 {
     translation: { engine: 'google', style: 'general' },
     page: { style: 'faded', mode: 'bilingual', isleDock: 'right', holdKey: 'ctrl' },
     selection: { showDot: true },
+    captions: { enabled: true },
     providers: {
       openai: {
         baseURL: DEFAULT_OPENAI_BASE_URL,

@@ -67,6 +67,7 @@ describe('whitelist', () => {
       'page.isleDock',
       'page.holdKey',
       'selection.showDot',
+      'captions.enabled',
       'providers.openai.baseURL',
       'providers.openai.model',
       'providers.openai.thinking',

@@ -3,6 +3,7 @@ export const EXTRA_DEFAULTS = {
   translation: { engine: 'google', style: 'general' },
   page: { style: 'faded', mode: 'bilingual', isleDock: 'right', holdKey: 'ctrl' },
   selection: { showDot: true },
+  captions: { enabled: true },
   providers: {
     openai: {
       baseURL: 'https://api.openai.com/v1',

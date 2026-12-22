@@ -57,12 +57,13 @@ Islet Translate is at version `0.1.0`. M0 (foundation), M1 (translation core), M
 | Polishing | Right-click a text box and choose **Polish this text box**: an AI service fixes the grammar, spelling and wording of the whole box, in the language it is written in, keeping its meaning and tone. Line breaks, Markdown marks, links, @mentions, code and emoji stay as they are. Writing back, `⌘Z` / `Ctrl+Z` and **Restore** work as for text box translation.<br>AI engines only (OpenAI, DeepSeek, Gemini or a custom service): with Google as the default engine, the bubble says **Polishing needs an AI service** and offers **Settings**. A result in another language (Chinese polished into English, say) or one that looks cut off is not written; the bubble offers **Copy result**. Text that already reads well gets **Already reads well. Nothing to change**. No style or glossary, nothing cached, no default shortcut.<br>With two or more items on a text box's right-click menu, Chrome folds the extension's items into one submenu: **Translate this text box** and **Polish this text box** (plus **Translate selected text** when there is a selection). | <sub>Coming soon</sub> |
 | Translation only | Hides the original and shows only the translation, while keeping the page layout. Switch back to Bilingual at any time to restore the page exactly. | <img src="docs/assets/readme/en-only.png" width="240" alt="A page in Translation only mode"> |
 | Toolbar panel | Shows the current site and page language, and switches the target language and default engine.<br>Quiet hints for pages already in your language, browser pages, and pages that need a reload. On a page that already declares your language, **Translate anyway** and the target language stay available. | <sub>Coming soon</sub> |
-| Settings: General | Target and source language, appearance, how translations stand out from the original (with a live preview), how a page is shown when translation starts, control bar position, and the selection dot. | <img src="docs/assets/readme/en-options-general.png" width="240" alt="Settings, General page"> |
+| Settings: General | Target and source language, appearance, how translations stand out from the original (with a live preview), how a page is shown when translation starts, control bar position, the selection dot, and bilingual YouTube captions. | <img src="docs/assets/readme/en-options-general.png" width="240" alt="Settings, General page"> |
 | Settings: Translation services | Default engine, keys and models, up to 10 custom OpenAI-compatible services (local models included), **Test connection**, and the translation cache. | <img src="docs/assets/readme/en-options-services.png" width="240" alt="Settings, Translation services page"> |
 | Settings: Translation styles | Styles for translating with an AI engine: General, Technical docs, Academic papers, Casual and Literary, plus up to 10 styles of your own (a name and a style description). One default style for every site; with General the prompt is the same as before and existing cached translations still apply, and after switching styles a paragraph is translated again in the new style. Google Translate is not affected. | <sub>Coming soon</sub> |
 | Settings: Glossary | Up to 500 terms, each a source and a translation: every engine translates the term your way, and a term with an empty translation is kept as it is (so a product name such as "Sonnet" is no longer translated as an ordinary word). A translation applies to one target language; matching ignores case unless you tick **Match case**. AI engines get the terms of the paragraphs they translate; Google Translate keeps each term in place and falls back to a translation without terms if it loses one, so no word ever disappears. A paragraph that is nothing but terms (a "GitHub" link in a menu) is answered on your computer, without a request. Paragraphs without a term are requested and cached exactly as before.<br>**Import** and **Export** move the glossary in and out as CSV (opens in Excel or Numbers) or JSON (for backups). An import is previewed first: new, overwritten, unchanged and invalid rows, each invalid one with its line and reason; nothing is written until you confirm. Files in UTF-8, UTF-16, GB18030, Big5 and Shift_JIS are read. A filter above the list finds a term by its source or translation. | <sub>Coming soon</sub> |
 | Interface language | Follows the browser language: English, Simplified Chinese and Traditional Chinese, with English as the default. Chinese text uses the right Simplified or Traditional font forms. | <sub>Coming soon</sub> |
-| Privacy and keys | API keys stay on your computer, and pages only ever see the last 4 characters of a key.<br>There are no accounts and no analytics or tracking code. Page text is sent only to the translation engine you choose.<br>Translations are cached on your computer, and entries older than 7 days are removed every day. | |
+| Bilingual YouTube captions | Watch a YouTube video with CC on, and a translation appears under the original. Captions cut off mid-sentence are joined into whole sentences first.<br>Only about the next minute is translated, and nothing is sent while the video is paused or the tab is in the background. Your default engine is used, so an AI service will use up quota; turn it off in Settings → General.<br>For now this covers uploaded captions. Automatic captions and live streams stay as YouTube shows them. | <sub>Screenshot to come</sub> |
+| Privacy and keys | API keys stay on your computer, and pages only ever see the last 4 characters of a key.<br>There are no accounts and no analytics or tracking code. Page text is sent only to the translation engine you choose; YouTube captions go to your default engine automatically while CC is on.<br>Translations are cached on your computer, and entries older than 7 days are removed every day. | |
 
 <!-- Preview images: add screenshots or GIFs to the Preview column and keep them in docs/assets/readme/. -->
 
@@ -270,6 +271,9 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── selection-runtime.ts # On-demand module: loaded on the first selection, wires up the card
 │   │   ├── palette-runtime.ts   # On-demand module: loaded by the palette shortcut or the control bar's ⌘, wires up the palette
 │   │   ├── input-runtime.ts     # On-demand module: loaded by the text box shortcut or menu items, wires up text box translation and polishing
+│   │   ├── youtube-bridge.content.ts # YouTube only: reads the captions the player receives, in the page's own world
+│   │   ├── youtube.content.ts   # YouTube only: keeps the captions, loads the module below once there are some
+│   │   ├── captions-runtime.ts  # On-demand module: wires up bilingual YouTube captions
 │   │   ├── popup/               # Toolbar panel
 │   │   └── options/             # Settings page: General, Translation services, add dialog, tests
 │   ├── content/                 # Page side
@@ -293,6 +297,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── viewport.ts          # Viewport visibility and priority
 │   │   ├── isle/                # Control bar: springs, geometry, hover intent, probing, shadow host
 │   │   ├── palette/             # Command palette: command registry, keys, focus hand-back, placement, shadow host
+│   │   ├── captions/            # YouTube captions: capture, parsing, sentences, translating ahead, caption box
 │   │   └── selection/           # Selection: watching, text extraction, card, placement, requests, speech
 │   ├── components/              # Shared UI: Select dropdown, ProviderIcon
 │   ├── lib/
@@ -370,7 +375,8 @@ Unit tests sit next to the source they cover and are named `*.test.ts`.
 | ✅ Done | M4-F first-run welcome |
 | ✅ Done | v0.7.0 as a GitHub Release |
 | ✅ Done | M3e Chrome on-device translation, with a one-click switch to it when Google fails |
-| Later | M5 YouTube subtitles, article refinement, vocabulary list, bilingual export |
+| In progress | M5 Bilingual YouTube captions: uploaded captions are done, the button in the player and automatic captions are next |
+| Later | Article refinement, vocabulary list, bilingual export |
 | Later | M6 TikTok and subtitle files |
 | Later | M7 optional polish |
 | Later | M8 accounts (undecided) |
@@ -400,7 +406,11 @@ Design docs and the changelog are in Chinese.
 
 ## 🔒 Privacy and security
 
-Keys are stored only on your computer and are never exported or synced. The translation cache also stays on your computer, and entries older than 7 days are removed every day. To report a security issue, do not open a public issue. Use **Report a vulnerability** on the repository's Security page. See [SECURITY.md](SECURITY.md).
+Keys are stored only on your computer and are never exported or synced. The translation cache also stays on your computer, and entries older than 7 days are removed every day.
+
+While you watch YouTube with CC on, caption text is sent to your default translation engine automatically, which may let its provider infer what you are watching. This includes private, unlisted and paid videos. To avoid it, turn off "Bilingual YouTube captions" in Settings → General, or make Chrome's on-device translation your default engine, which uploads nothing.
+
+To report a security issue, do not open a public issue. Use **Report a vulnerability** on the repository's Security page. See [SECURITY.md](SECURITY.md).
 
 ## 📄 License
 
