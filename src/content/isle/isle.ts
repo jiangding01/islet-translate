@@ -9,6 +9,7 @@ import type { EngineOptions, PageState } from '@/lib/messaging/protocol';
 import isleTokens from '@/styles/tokens-isle.css?inline';
 import { ISLE_TAG, PALETTE_TAG, SELECTION_TAG } from '../dom-rules';
 import { errorText } from '../error-text';
+import { createHost } from '../host';
 import { message, type NoArgKey, pluralMessage, uiLocale } from '../i18n';
 import { hasRetry, isActive } from '../page-state';
 import type { PageRuntimeDeps } from '../runtime-contract';
@@ -85,6 +86,8 @@ export interface Isle {
 }
 
 const HOST_STYLE: [string, string][] = [
+  // Said outright: some pages hide elements that are not defined, as ours never are.
+  ['display', 'block'],
   ['position', 'fixed'],
   ['inset', '0'],
   ['pointer-events', 'none'],
@@ -828,12 +831,11 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
   // ---- Mount state machine -------------------------------------------------------
 
   function mountNow() {
-    const element = doc.createElement(ISLE_TAG.toLowerCase());
+    const { element, shadow } = createHost(doc, ISLE_TAG, env.shadowMode);
     for (const [prop, value] of HOST_STYLE) element.style.setProperty(prop, value, 'important');
     element.setAttribute('data-et-theme', 'light');
     // The page's own language must not leak in: it picks fonts and the screen reader's voice.
     element.setAttribute('lang', uiLocale());
-    const shadow = element.attachShadow({ mode: env.shadowMode ?? 'closed' });
     adoptStyles(shadow);
     host = element;
     els = build(shadow);
