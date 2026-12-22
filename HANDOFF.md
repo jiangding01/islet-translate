@@ -1,4 +1,4 @@
-<!-- handoff: head=3a050a2 branch=feat/m5-captions-button updated=2026-12-22T16:54:09+08:00 by=claude-opus-5-6 -->
+<!-- handoff: head=35c7470 branch=feat/m5-captions-button updated=2026-12-22T17:00:06+08:00 by=claude-opus-5-6 -->
 # HANDOFF：译屿 / Islet Translate
 
 > 本文给接手的 Agent 或开发者用，按顺序读完即可开工。与其他文档冲突时，以本文和第 2 节「文档地位」表中的权威文档为准。本文只写现状，不写流水账：进度写进 `CHANGELOG.md` 和 [`docs/history.md`](docs/history.md)。
@@ -41,7 +41,7 @@
 - 「仅看译文」、翻译占位符、标签保护等实现细节以各 `docs/plans/*.md` 为准，这里不重复。
 
 ## 4. 待办
-1. **YouTube 字幕**（方案 [`docs/plans/m5-youtube-captions.md`](docs/plans/m5-youtube-captions.md)，用户 2026-12-22 批准）：PR 1 上传字幕的双语显示与设置开关（#119）、PR 2 播放器里的开关按钮已完成；下一步 PR 3 自动字幕（断句微调已写进该方案「拆分」）。三个都合并并手验后再谈发版。
+1. **YouTube 字幕**（方案 [`docs/plans/m5-youtube-captions.md`](docs/plans/m5-youtube-captions.md)，用户 2026-12-22 批准）：PR 1 上传字幕的双语显示与设置开关（#119）、PR 2 播放器里的开关按钮（#120）已完成；下一步 PR 3 自动字幕（断句微调已写进该方案「拆分」）。三个都合并并手验后再谈发版。
    - 实测依据：`docs/reviews/2026-12-22-m5-youtube-captions-spike.md`（重点是「真实扩展验证」）。
    - YouTube 不给自动化浏览器返回字幕正文，正文只能由用户在日常 Chrome 里手验，步骤见方案「验证」。
 2. 体验债小批（核实文档第 6 节执行清单 #5–#8）：必做项 PR①「AI 批量逐段提交」已完成（#83；规则：顺序前缀才提前提交，只缓存经过整批校验的结果）；PR②「长度对照拦截 + 撤回重译」已完成（#87；整批校验失败时发撤回帧，页面撤下并重排，被撤回的段单段成批且永不撤回；不改提示词）；可选 `chore/shadow-dom-survey`（两个常用站待用户指定）、`refactor/overlay-coordinator`、`perf/scan-streaming-register`（带大页面 e2e 与「每段只发一次」断言）。
