@@ -67,8 +67,8 @@ describe('translation only: list markers and generated content', () => {
     ].map(([id, pseudo]) => [id, getComputedStyle(document.getElementById(id), pseudo).fontSize]))`);
 
   it('keeps them, and every paragraph as tall as its original', async () => {
-    // As long as the original, so that both take the same lines.
-    h.mockGoogle((text) => `译文${text.slice(0, 95)}`);
+    // The same words, so that both take the same lines whatever font the machine has.
+    h.mockGoogle((text) => text.replace('Good tools', 'tools Good'));
     await h.setViewport(1000, 2400);
     await h.openPage('display.html');
     const look = async () => ({
