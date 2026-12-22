@@ -317,6 +317,41 @@ describe('toSentences, automatic captions', () => {
     ]);
   });
 
+  it('never after a word that leads on to the next, however long the wait', () => {
+    expect(
+      split(
+        'we found a way to make the results of this work open to the 200 people 100 who need them for their own work',
+        50,
+      ),
+    ).toEqual([
+      'we found a way to make the results of this work open to the people',
+      'who need them for their own work',
+    ]);
+    // Nor before a joining word, where that would leave such a word behind.
+    expect(
+      split(
+        'this is the only house on the whole street in which nobody 200 ever wanted to live for more than a year',
+        50,
+      ),
+    ).toEqual([
+      'this is the only house on the whole street in which nobody',
+      'ever wanted to live for more than a year',
+    ]);
+    // Nor after a joining word, too early in the line to break before it.
+    expect(
+      split(
+        'someone had to tell them about all because 200 nobody 100 else around here ever wanted to say one word',
+        50,
+      )[0],
+    ).toBe('someone had to tell them about all because nobody');
+  });
+
+  it('after such a word all the same when there is no other', () => {
+    const lines = split('the '.repeat(60).trim(), 50);
+    expect(lines.join(' ')).toBe('the '.repeat(60).trim());
+    expect(Math.max(...lines.map(textWidth))).toBeLessThanOrEqual(84);
+  });
+
   it('with nothing to go by, as late as it can', () => {
     const [first] = split('word '.repeat(30).trim(), 50);
     expect(first).toHaveLength(84);

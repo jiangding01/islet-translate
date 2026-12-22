@@ -39,10 +39,14 @@ const MIN_MS = 833;
 const COMMA = /[,，、;；:：]["'”’)\]」』]*$/;
 /** Automatic captions often have no punctuation at all. */
 const JOINING = /^(?:and|but|because|so|when|while|if|although|though|unless|until|which|where)$/i;
+/** Lead on to the next word: a line that ends in one is cut in the middle of a phrase. */
+const LEADING =
+  /^(?:an?|the|my|your|his|her|its|our|their|to|of|in|on|at|for|with|from|by|into|about|as|than|or|not|i|we|they|he|she|who|is|are|was|were|be|am|can|could|will|would|should|must|every|how)$/i;
 
 /**
  * How many of `words` make a sentence of their own when `next` no longer fits. In the second
- * half: after its last comma, else before its last joining word, else at the longest wait.
+ * half: after its last comma, else before its last joining word, else at the longest wait. Not
+ * after a word that leads on to the next, unless they all do.
  */
 function cutOf(words: readonly CaptionSegment[], next: CaptionSegment): number {
   const widths = words.map(({ text }) => textWidth(text) + 1);
@@ -57,6 +61,7 @@ function cutOf(words: readonly CaptionSegment[], next: CaptionSegment): number {
     if (width < half) continue;
     const after = words[index + 1] ?? next;
     if (COMMA.test(word.text)) comma = index + 1;
+    if (LEADING.test(word.text) || JOINING.test(word.text)) continue;
     if (JOINING.test(after.text)) joining = index + 1;
     if (after.start - word.start >= wait) {
       wait = after.start - word.start;
