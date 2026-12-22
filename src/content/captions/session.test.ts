@@ -220,13 +220,39 @@ describe('when nothing is shown', () => {
     ['nothing in the file can be read', () => [file({ body: '{"wireMagic":"pb3"}' })]],
     ['the captions are in the target language', track({ lang: 'zh-Hans' })],
     ['YouTube translates them into the target language', track({ tlang: 'zh-Hans' })],
-    ['the captions are automatic', track({ kind: 'asr' })],
   ];
   it.each(cases)('%s', async (_name, arrange) => {
     const { sent } = await start(arrange());
     await playTo(2);
     expect(active()).toBe(false);
     expect(sent).toEqual([]);
+  });
+
+  it('makes sentences of the words of automatic captions', async () => {
+    const track = { ...EN, kind: 'asr' };
+    state = { ...(state as State), track };
+    const words = (tStartMs: number, ...texts: string[]) => ({
+      tStartMs,
+      // On screen until the line after the next one: no measure of the speech.
+      dDurationMs: 6000,
+      segs: texts.map((utf8, i) => ({ utf8, tOffsetMs: i * 300 })),
+    });
+    const events = [
+      words(0, 'the', ' human', ' voice'),
+      { tStartMs: 900, aAppend: 1, segs: [{ utf8: '\n' }] },
+      words(1000, 'is', ' an', ' instrument'),
+      words(5000, 'we', ' all', ' play', ' it'),
+    ];
+    const { sent } = await start([file({ ...track, body: JSON.stringify({ events }) })]);
+    expect(shown()?.[0]).toBe('the human voice is an instrument');
+    expect(sent[0]?.payload.items.map(({ text }) => text)).toEqual([
+      'the human voice is an instrument',
+      'we all play it',
+    ]);
+    await playTo(4);
+    expect(shown()).toBeUndefined();
+    await playTo(5);
+    expect(shown()?.[0]).toBe('we all play it');
   });
 
   it('translates traditional captions into simplified, and names an unknown language auto', async () => {
@@ -637,7 +663,6 @@ describe('the switch in the player', () => {
     ['CC off', { on: false }],
     ['live', { live: true }],
     ['captions in the target language', { track: { ...EN, lang: 'zh-Hans' } }],
-    ['automatic captions', { track: { ...EN, kind: 'asr' } }],
     ['an advertisement', {}, 'ad-showing'],
   ])('is gone with nothing to switch: %s', async (_, change, playerClass = '') => {
     await start();

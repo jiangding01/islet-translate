@@ -18,12 +18,11 @@ export function textWidth(text: string): number {
   return width;
 }
 
-/** A space between two pieces, except in Chinese and Japanese. */
-function gap(left: string, right: string): string {
+/** Chinese or Japanese on both sides: written together. */
+export function isTight(left: string, right: string): boolean {
   const before = [...left.slice(-2)].at(-1)?.codePointAt(0) ?? 0;
   const after = right.codePointAt(0) ?? 0;
-  const tight = isWide(before) && isWide(after) && !isHangul(before) && !isHangul(after);
-  return tight ? '' : ' ';
+  return isWide(before) && isWide(after) && !isHangul(before) && !isHangul(after);
 }
 
 /**
@@ -35,7 +34,7 @@ export function joinText(pieces: readonly string[]): string {
   let last = '';
   for (const piece of pieces) {
     if (!piece) continue;
-    if (last) parts.push(gap(last, piece));
+    if (last && !isTight(last, piece)) parts.push(' ');
     parts.push(piece);
     last = piece;
   }
