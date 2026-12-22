@@ -26,7 +26,7 @@ const MAX_CHARS = 500;
  */
 const MAX_CHARS_PER_MS = 0.1;
 
-const ENDS = /[.!?…。！？]["'”’)\]」』]*$/;
+const ENDS = /[.!?…。！？؟۔।‼⁉]["'”’)\]」』«»\s]*$/;
 const SPEAKER = /^(?:-(?!\d)|>>)/;
 /** `[Music]`, `(laughs)`, `♪ … ♪`: the whole caption. Not `[ __ ]`, a masked swear word. */
 const SOUND = /^(?:\[(?![\s_]*\])[^\]]*\]|\([^)]*\)|（[^）]*）|♪(?:.*♪)?)$/;
