@@ -433,7 +433,8 @@ function SessionActions({
   config: ConfigV1;
   shortcut: string | undefined;
   onStop: () => void;
-  onMode: (mode: PageMode) => void;
+  /** Whether the page changed its mode. */
+  onMode: (mode: PageMode) => Promise<boolean>;
   onRetry: () => void;
   /** The on-device engine can translate this page. */
   localReady: boolean;
@@ -443,6 +444,10 @@ function SessionActions({
   // Optimistic: the thumb moves on click, the page follows a frame later.
   const [mode, setMode] = useState(state.mode);
   useEffect(() => setMode(state.mode), [state.mode]);
+  const pick = async (next: PageMode) => {
+    setMode(next);
+    if (!(await onMode(next))) setMode(state.mode);
+  };
   const engine = state.engine ?? config.translation.engine;
   const running = state.phase === 'running' && !state.engineError;
   const skipped = state.skipped ?? 0;
@@ -530,10 +535,7 @@ function SessionActions({
                 name="page-mode"
                 className={styles.radioInput}
                 checked={mode === item.value}
-                onChange={() => {
-                  setMode(item.value);
-                  onMode(item.value);
-                }}
+                onChange={() => void pick(item.value)}
               />
               {i18n.t(item.label)}
             </label>

@@ -12,6 +12,9 @@ export interface ActivePage {
   origin?: string;
 }
 
+/** Chrome keeps every extension out of its store: reloading the page would not help. */
+const STORE = /^https:\/\/(?:chromewebstore\.google\.com|chrome\.google\.com\/webstore)(?:\/|$)/;
+
 function hostLabel(url: string | undefined): string {
   if (!url) return '';
   try {
@@ -26,10 +29,12 @@ function hostLabel(url: string | undefined): string {
 export async function inspectActivePage(): Promise<ActivePage> {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   const host = hostLabel(tab?.url);
-  if (tab?.id === undefined || !tab.url || !/^https?:\/\//.test(tab.url)) {
+  if (tab?.id === undefined || !tab.url || !/^https?:\/\//.test(tab.url) || STORE.test(tab.url)) {
     return {
       host,
-      info: fail(appError('validation', 'validation/unsupported-page', 'Not an http(s) page')),
+      info: fail(
+        appError('validation', 'validation/unsupported-page', 'Not a page extensions can reach'),
+      ),
     };
   }
   const tabId = tab.id;

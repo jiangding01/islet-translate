@@ -23,6 +23,21 @@ describe('inspectActivePage', () => {
     });
   });
 
+  it.each([
+    ['https://chromewebstore.google.com/detail/x', true],
+    ['https://chrome.google.com/webstore/category/extensions', true],
+    ['https://chrome.google.com/intl/zh-CN/chrome/', false],
+    ['https://chromewebstore.google.com.example.com/', false],
+  ])('knows the pages no extension may touch: %s', async (url, blocked) => {
+    const tab = { id: 3, url } as Browser.tabs.Tab;
+    vi.spyOn(fakeBrowser.tabs, 'query').mockImplementation((() => Promise.resolve([tab])) as never);
+    const { info } = await inspectActivePage();
+    expect(info).toMatchObject({
+      ok: false,
+      error: { code: blocked ? 'validation/unsupported-page' : 'network/page-unreachable' },
+    });
+  });
+
   it('fails fast on browser pages without messaging them', async () => {
     const tab = { id: 2, url: 'chrome://extensions/' } as Browser.tabs.Tab;
     vi.spyOn(fakeBrowser.tabs, 'query').mockImplementation((() => Promise.resolve([tab])) as never);
