@@ -144,12 +144,41 @@ describe('YouTube captions', () => {
     await waitFor(async () => (await shown())?.[1], { message: 'the captions to come back' });
   });
 
-  it('leaves captions in the target language, and automatic ones, to the player', async () => {
+  it('makes sentences of automatic captions, which come word by word', async () => {
+    // Two lines to a sentence, and a pause of 2 s after it, as in a real file: no full stops.
+    const spoken = (first: string, second: string, at: number) =>
+      [first, second].flatMap((text, i) => [
+        {
+          tStartMs: at + i * 1500,
+          dDurationMs: 5000,
+          segs: text.split(' ').map((word, n) => ({
+            utf8: n ? ` ${word}` : word,
+            ...(n && { tOffsetMs: n * 300 }),
+          })),
+        },
+        { tStartMs: at + i * 1500 + 1400, aAppend: 1, segs: [{ utf8: '\n' }] },
+      ]);
+    const automatic = JSON.stringify({
+      events: Array.from({ length: 40 }, (_, i) =>
+        spoken('the human voice is', `an instrument ${i} indeed`, i * 5000),
+      ).flat(),
+    });
+    await h.openYouTube(() => automatic);
+    await h.evaluate(`fake.state.track.kind = 'asr', fake.load('${A}')`);
+    const first = 'the human voice is an instrument 0 indeed';
+    await waitFor(async () => (await shown())?.[1] === mockTranslate(first), {
+      message: 'the first sentence in two languages',
+    });
+    expect((await shown())?.[0]).toBe(first);
+    expect(await nativeVisible()).toBe(false);
+    expect(
+      h.google.texts.every((text) => /^the human voice is an instrument \d+ indeed$/.test(text)),
+    ).toBe(true);
+  });
+
+  it('leaves captions in the target language to the player', async () => {
     await h.openYouTube(byVideo);
     await h.evaluate(`fake.state.track.lang = 'zh-Hans', fake.load('${A}')`);
-    await moment();
-    expect(await nativeVisible()).toBe(true);
-    await h.evaluate(`fake.track({ lang: 'en', kind: 'asr' })`);
     await moment();
     expect(await nativeVisible()).toBe(true);
     expect(h.google.texts).toEqual([]);

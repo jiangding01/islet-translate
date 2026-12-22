@@ -73,6 +73,96 @@ describe('parseCaptions', () => {
   });
 });
 
+/** An automatic caption: a line of words, each with its offset. */
+const spoken = (tStartMs: number, dDurationMs: number, ...words: [string, number?][]) => ({
+  tStartMs,
+  dDurationMs,
+  segs: words.map(([utf8, tOffsetMs]) => ({ utf8, ...(tOffsetMs && { tOffsetMs }) })),
+});
+const newline = (tStartMs: number) => ({ tStartMs, aAppend: 1, segs: [{ utf8: '\n' }] });
+const parseWords = (...events: unknown[]) => parseCaptions(JSON.stringify({ events }), true);
+
+describe('parseCaptions, automatic captions', () => {
+  it('times every word, whatever the lines overlap', () => {
+    expect(
+      parseWords(
+        { tStartMs: 0, dDurationMs: 90_000, id: 1 },
+        spoken(100, 6000, ['the'], [' only', 240], [' one', 700]),
+        newline(1500),
+        spoken(1600, 4000, ['that'], [' can', 300]),
+      ),
+    ).toEqual([
+      { start: 100, end: 1100, text: 'the' },
+      { start: 340, end: 1340, text: 'only' },
+      { start: 800, end: 1800, text: 'one' },
+      { start: 1600, end: 2600, text: 'that' },
+      { start: 1900, end: 2900, text: 'can' },
+    ]);
+  });
+
+  /** One line, its pieces 100 ms apart. */
+  const pieces = (...segs: string[]) =>
+    parseWords(spoken(0, 9000, ...segs.map((utf8, i): [string, number] => [utf8, i * 100])));
+  const wordsOf = (...segs: string[]) => pieces(...segs).map(({ text }) => text);
+
+  it('keeps together what is one word, and a mark with what it follows', () => {
+    expect(wordsOf('don', "'t", ' stop', ' ', 'now', '.')).toEqual(["don't", 'stop', 'now.']);
+    expect(wordsOf('今日', 'は', '。', 'AI', 'です')).toEqual(['今日', 'は。', 'AIです']);
+    expect(wordsOf('はい', '[音楽]', 'AI', '「です')).toEqual(['はい', '[音楽]', 'AI', '「です']);
+  });
+
+  it('never joins a word to the line before, whatever its own line begins with', () => {
+    const line = spoken(9000, 1000, ['\u200b'], ['next', 300]);
+    expect(parseWords(spoken(0, 1000, ['hello'], [' there', 300]), line)).toMatchObject([
+      { text: 'hello' },
+      { start: 300, end: 1300, text: 'there' },
+      { start: 9300, end: 10_300, text: 'next' },
+    ]);
+  });
+
+  it('ends what is written without spaces after its last piece, not its first', () => {
+    expect(pieces('สวัสดี', 'ครับ', 'วันนี้')).toEqual([{ start: 0, end: 1200, text: 'สวัสดีครับวันนี้' }]);
+  });
+
+  it('puts words in time order, and takes a malformed offset for none', () => {
+    expect(
+      parseWords(spoken(5000, 1000, ['late']), {
+        tStartMs: 0,
+        segs: [{ utf8: 'one' }, { utf8: ' two', tOffsetMs: -5 }, { utf8: ' three', tOffsetMs: 9 }],
+      }).map(({ start, text }) => [start, text]),
+    ).toEqual([
+      [0, 'one'],
+      [0, 'two'],
+      [9, 'three'],
+      [5000, 'late'],
+    ]);
+  });
+
+  it('takes a file without word times by the line, as YouTube translates them', () => {
+    const events = [
+      spoken(0, 6000, ['ありがとう'], ['ございます']),
+      newline(3000),
+      spoken(4000, 4000, ['今日は天気です']),
+    ];
+    expect(parseWords(...events)).toEqual([
+      { start: 0, end: 6000, text: 'ありがとうございます' },
+      { start: 4000, end: 8000, text: '今日は天気です' },
+    ]);
+  });
+
+  it('counts words, not lines, against the limit, and is quick about it', () => {
+    const started = performance.now();
+    const line = (count: number) =>
+      parseWords({
+        tStartMs: 0,
+        segs: Array.from({ length: count }, (_, i) => ({ utf8: 'é'.repeat(50), tOffsetMs: i })),
+      });
+    expect(line(MAX_SEGMENTS)).toHaveLength(1);
+    expect(line(MAX_SEGMENTS + 1)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+});
+
 /** Captions of one second each, back to back. */
 const lines = (...texts: string[]) =>
   texts.map((text, index) => ({ start: index * 1000, end: (index + 1) * 1000, text }));
@@ -97,6 +187,16 @@ describe('toSentences', () => {
       texts({ start: 0, end: 1000, text: 'a' }, { start: 1000 + gap, end: 3000, text: 'b' });
     expect(at(500)).toEqual(['a b']);
     expect(at(501)).toEqual(['a', 'b']);
+  });
+
+  it('waits for the longest of overlapping captions before it calls it a pause', () => {
+    expect(
+      texts(
+        { start: 0, end: 4000, text: 'a' },
+        { start: 1000, end: 2000, text: 'b' },
+        { start: 4200, end: 5000, text: 'c' },
+      ),
+    ).toEqual(['a b c']);
   });
 
   it('breaks where someone else speaks', () => {
@@ -137,6 +237,15 @@ describe('toSentences', () => {
     expect(dense.map((sentence) => sentence.plain)).toEqual([true, false]);
   });
 
+  it('never breaks a line at its commas: that is for automatic captions', () => {
+    const line = 'x'.repeat(30);
+    expect(texts(...lines(`${line},`, line, line))).toEqual([`${line}, ${line}`, line]);
+  });
+
+  it('takes a negative number for a number, not a speaker', () => {
+    expect(texts(...lines('it was', '-5 degrees'))).toEqual(['it was -5 degrees']);
+  });
+
   it('ends a sentence before the next one starts', () => {
     expect(
       toSentences([
@@ -146,6 +255,150 @@ describe('toSentences', () => {
     ).toEqual([
       [0, 3000],
       [3000, 6000],
+    ]);
+  });
+});
+
+describe('toSentences, automatic captions', () => {
+  /** Words `every` ms apart; a number instead of a word is a longer wait. */
+  function said(text: string, every = 300) {
+    let start = 0;
+    const words = [];
+    for (const word of text.split(' ')) {
+      if (/^\d+$/.test(word)) start += Number(word);
+      else {
+        words.push({ start, end: start + 1000, text: word });
+        start += every;
+      }
+    }
+    return words;
+  }
+  const split = (text: string, every?: number) =>
+    toSentences(said(text, every), true).map((sentence) => sentence.text);
+
+  it('breaks at a pause between words', () => {
+    expect(split('we start here 1200 and go on')).toEqual(['we start here and go on']);
+    expect(split('we start here 1201 and go on')).toEqual(['we start here', 'and go on']);
+  });
+
+  it('breaks a long run after its last comma', () => {
+    expect(
+      split(
+        'it was the first thing we ever saw, the second one came later, nobody knew and we never asked them',
+        50,
+      ),
+    ).toEqual([
+      'it was the first thing we ever saw, the second one came later,',
+      'nobody knew and we never asked them',
+    ]);
+  });
+
+  it('without a comma, before the last joining word', () => {
+    expect(
+      split(
+        'this is the only sound that can start a war or say i love you and yet many people have the experience',
+        50,
+      ),
+    ).toEqual([
+      'this is the only sound that can start a war or say i love you',
+      'and yet many people have the experience',
+    ]);
+  });
+
+  it('without either, at the longest wait', () => {
+    expect(
+      split(
+        'one two three four five six seven eight nine ten eleven 200 twelve thirteen fourteen fifteen sixteen',
+        50,
+      ),
+    ).toEqual([
+      'one two three four five six seven eight nine ten eleven',
+      'twelve thirteen fourteen fifteen sixteen',
+    ]);
+  });
+
+  it('with nothing to go by, as late as it can', () => {
+    const [first] = split('word '.repeat(30).trim(), 50);
+    expect(first).toHaveLength(84);
+  });
+
+  it('breaks again when what is left and a long line do not fit either', () => {
+    const at = (start: number, text: string) => ({ start, end: start + 1000, text });
+    const a = `${'a'.repeat(45)},`;
+    const [b, c] = ['b'.repeat(35), 'c'.repeat(60)];
+    expect(toSentences([at(0, a), at(900, b), at(1800, c)], true).map(({ text }) => text)).toEqual([
+      a,
+      b,
+      c,
+    ]);
+  });
+
+  it('knows abbreviations from the ends of sentences', () => {
+    expect(
+      split('I saw Dr. Smith and Mr. Jones in the U.S. at nine a.m. on Monday. Then we left.'),
+    ).toEqual([
+      'I saw Dr. Smith and Mr. Jones in the U.S. at nine a.m. on Monday.',
+      'Then we left.',
+    ]);
+  });
+
+  it('keeps very short sentences together, too short to be read alone', () => {
+    expect(split('Yeah. Yeah. Okay. Sure. Now then', 210)).toEqual([
+      'Yeah. Yeah. Okay. Sure.',
+      'Now then',
+    ]);
+  });
+
+  it('leaves no stray word before a pause', () => {
+    // The limit of 7 s comes in the middle of the wait.
+    expect(split('a b c d e f g h i j 1100 k l', 600)).toEqual(['a b c d e f g h i j', 'k l']);
+  });
+
+  it('only looks in the second half: the first is too short to stand alone', () => {
+    const [first] = split(`yes, ${'word '.repeat(30).trim()}`, 50);
+    expect(textWidth(first ?? '')).toBeGreaterThan(42);
+  });
+
+  it('never goes over the limits, and loses no word', () => {
+    const text = Array.from({ length: 400 }, (_, i) => 'x'.repeat(1 + (i % 11))).join(' ');
+    const sentences = toSentences(said(text, 170), true);
+    expect(sentences.map((sentence) => sentence.text).join(' ')).toBe(text);
+    for (const { text: line, start, end } of sentences) {
+      expect(textWidth(line)).toBeLessThanOrEqual(84);
+      expect(end - start).toBeLessThanOrEqual(8000);
+    }
+  });
+
+  it('takes a word YouTube has masked for a word, not a sound', () => {
+    const words = parseWords(
+      spoken(0, 3000, ['what'], [' the', 300], [' [\u00a0__\u00a0]', 600], [' is', 900]),
+    );
+    expect(toSentences(words, true)).toMatchObject([
+      { text: 'what the [\u00a0__\u00a0] is', plain: false },
+    ]);
+  });
+
+  it('makes quick work of ten hours, and of words all at once', () => {
+    const started = performance.now();
+    const words = Array.from({ length: MAX_SEGMENTS }, (_, i) => ({
+      start: i * 360,
+      end: 0,
+      text: 'word',
+    }));
+    expect(toSentences(words, true).length).toBeGreaterThan(1000);
+    toSentences(
+      words.map((word) => ({ ...word, start: 0, text: 'x' })),
+      true,
+    );
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it('keeps sounds and speakers apart as in uploaded captions', () => {
+    expect(split('hello there [Music] thank you >> yes')).toEqual([
+      'hello there',
+      '[Music]',
+      'thank you',
+      '>> yes',
     ]);
   });
 });

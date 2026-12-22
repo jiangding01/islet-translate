@@ -185,15 +185,14 @@ export function createCaptionsSession({
     // Switching the captions off and on is how a viewer says "try again".
     if (captionsOn && !wasOn) current.feed?.resume();
     if (!captionsOn || state?.live) return false;
-    // Automatic captions come with PR 3 (docs/plans/m5-youtube-captions.md, "拆分").
-    if (track.kind === 'asr') return false;
     if (normalizeLanguage(textLanguage(track)) === config?.language.target) return false;
     const file = deps.store.use(key);
     if (!file || broken.has(file)) return false;
     if (file !== current.file) {
       current.feed?.dispose();
       current = { key, videoId, file, sentences: [] };
-      current.sentences = toSentences(parseCaptions(file.body));
+      const automatic = file.kind === 'asr';
+      current.sentences = toSentences(parseCaptions(file.body, automatic), automatic);
     }
     return current.sentences.length > 0;
   }
