@@ -88,7 +88,7 @@
 | Translator / LanguageDetector API 在 Service Worker 中**不可用** | M3 前 | 本地引擎放到内容脚本或 offscreen document 执行，后台语言检测只用 `chrome.i18n.detectLanguage` |
 | YouTube 的 `captionTracks` 能直接取到字幕 | M5 | 回退到 hook 网络请求，并给出失效诊断提示 |
 
-（Translator / LanguageDetector：2026-12-20 已实测，**在 Service Worker 中可用**，上表第二行的假设不成立，见 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`；YouTube captionTracks：M5 验证。）
+（Translator / LanguageDetector：2026-12-20 已实测，**在 Service Worker 中可用**，上表第二行的假设不成立，见 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`；YouTube `captionTracks`：2026-12-22 已实测，**假设不成立**，字幕轨列表能读到，但直接请求地址只返回空内容，要借用播放器请求里的令牌，见 `docs/reviews/2026-12-22-m5-youtube-captions-spike.md`，真实扩展里尚未验证。）
 
 **M3e 本地引擎（2026-11-25 延后到 M4 之后）开工前的实测已于 2026-12-20 完成**，结论与建议见 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`；用户当天批准做最小版本，方案 `docs/plans/m3e-local-engine.md`。当时要回答的三个问题：
 1. Translator / LanguageDetector 在扩展的哪里能用：后台 Service Worker、offscreen document，还是只能在页面里。
