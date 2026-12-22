@@ -624,8 +624,7 @@ export function splitInHalf<T>(items: readonly T[]): [T[], T[]] | undefined {
  * translation must be taken back.
  */
 export type ItemOutcome =
-  | { ok: true; text: string; verdict?: Promise<boolean> }
-  | { ok: false; error: AppError };
+  { ok: true; text: string; verdict?: Promise<boolean> } | { ok: false; error: AppError };
 
 const SPLITTABLE: ReadonlySet<string> = new Set([
   'validation/bad-response',

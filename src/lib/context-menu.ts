@@ -84,11 +84,7 @@ export interface Target {
 }
 
 type MenuMessage =
-  | 'selection.open'
-  | 'page.toggle'
-  | 'palette.toggle'
-  | 'input.translate'
-  | 'input.polish';
+  'selection.open' | 'page.toggle' | 'palette.toggle' | 'input.translate' | 'input.polish';
 
 export interface MenuDeps {
   /** Sends a message to a tab's content script; rejects when nothing listens. */

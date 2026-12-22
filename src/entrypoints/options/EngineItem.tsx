@@ -60,9 +60,7 @@ type TextField = 'name' | 'baseURL' | 'model' | 'extraBody';
 
 /** Where each engine with a thinking switch stores it. */
 export type ThinkingPath =
-  | 'providers.openai.thinking'
-  | 'providers.deepseek.thinking'
-  | 'providers.gemini.thinking';
+  'providers.openai.thinking' | 'providers.deepseek.thinking' | 'providers.gemini.thinking';
 
 const THINKING_PATHS: Partial<Record<Engine, ThinkingPath>> = {
   openai: 'providers.openai.thinking',
