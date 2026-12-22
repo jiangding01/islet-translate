@@ -104,6 +104,51 @@ describe('watchMutations', () => {
   });
 });
 
+describe('watchMutations: attributes and another body', () => {
+  it('asks about the three hiding attributes only, and never about our own nodes', async () => {
+    document.getElementById('b')?.append(document.createElement('et-tr'));
+    const revealed = vi.fn((el: Element) => el.id === 'a');
+    const onDirty = vi.fn<(elements: Element[]) => void>();
+    stop = watchMutations({ root: document.body, isOwn, onDirty, debounceMs: 5, revealed });
+    document.getElementById('a')?.setAttribute('class', 'open');
+    document.getElementById('a')?.setAttribute('aria-hidden', 'false');
+    document.getElementById('p')?.setAttribute('hidden', '');
+    document.querySelector('et-tr')?.setAttribute('aria-hidden', 'true');
+    await vi.waitFor(() => expect(onDirty).toHaveBeenCalledTimes(1));
+    expect(onDirty.mock.calls[0]?.[0].map((el) => el.id)).toEqual(['a']);
+    expect(revealed.mock.calls.map(([el]) => el.id)).toEqual(['a', 'p']);
+  });
+
+  it('goes on with the new body, and says at once that the outer page changed', async () => {
+    const onOuterChange = vi.fn();
+    const onDirty = vi.fn<(elements: Element[]) => void>();
+    stop = watchMutations({ root: document.body, isOwn, onDirty, debounceMs: 5, onOuterChange });
+    const old = document.body;
+    const body = document.createElement('body');
+    old.append(document.createElement('i'));
+    old.replaceWith(body);
+    await Promise.resolve();
+    await vi.waitFor(() => expect(onOuterChange).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(onDirty).toHaveBeenCalledTimes(1));
+    expect(onDirty.mock.calls[0]?.[0]).toEqual([body]);
+    old.append(document.createElement('b'));
+    await wait();
+    expect(onDirty).toHaveBeenCalledTimes(1);
+    const added = document.createElement('p');
+    body.append(added);
+    await vi.waitFor(() => expect(onDirty).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not count one of our own hosts beside the body as a page change', async () => {
+    const onDirty = watch();
+    const host = document.createElement('div');
+    document.documentElement.append(host);
+    await wait();
+    host.remove();
+    expect(onDirty).not.toHaveBeenCalled();
+  });
+});
+
 describe('routeKeyOf', () => {
   const key = (pathname: string, search = '', hash = '') => routeKeyOf({ pathname, search, hash });
 

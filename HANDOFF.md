@@ -1,4 +1,4 @@
-<!-- handoff: head=8f8e4e2 branch=fix/batch-b-display updated=2026-12-22T20:14:20+08:00 by=claude-opus-5-6 -->
+<!-- handoff: head=670acea branch=fix/batch-b-dynamic updated=2026-12-22T23:04:22+08:00 by=claude-opus-5-6 -->
 # HANDOFF：译屿 / Islet Translate
 
 > 本文给接手的 Agent 或开发者用，按顺序读完即可开工。与其他文档冲突时，以本文和第 2 节「文档地位」表中的权威文档为准。本文只写现状，不写流水账：进度写进 `CHANGELOG.md` 和 [`docs/history.md`](docs/history.md)。
@@ -16,11 +16,11 @@
 - 明确不做：账户、登录、订阅/会员、短码、Coco 等依赖账户的服务端接口（只保留 `AuthState` 恒匿名、`getTier()` 全放行、provider 注册表 3 个扩展点）；网页正文的文章模式；不常驻悬浮球；不兼容其他翻译扩展的私有类名。
 
 ## 2. 当前状态
-- 当前分支：`fix/batch-b-display`，基于 `main`（2e524ae，字幕小修 #124 已合并）。内容是批次 B 的 PR 1（#125，整页翻译的显示问题，方案与实施记录 [`docs/plans/batch-b-fixes.md`](docs/plans/batch-b-fixes.md)）。
-- `main` 已合入的内容（M3c 全部 PR #70–#79、验收补丁 #80、设置页入口 #81、发版 #82、小批 PR① #83、PR② #87、依赖升级 #84–#86、DeepSeek 思考开关 #88、发版 v0.6.0 #89、路线图 #90、M4 总方案 #91、M4-A #92、M4-B #93、M4-C #95、文案修正 #96、设置页重做 #97、对话框统一 #98、M4-D #99、M4-E1 #100、M4-E2 #101、M4-F #102、发版 v0.7.0 #103、依赖升级 #104、输入撤销提示修正 #105、验收结论同步 #106、依赖升级 #107–#108、默认模型更换 #109、palette e2e 用例修正 #110、体积预算分级 #111、M3e PR0 引擎特征表 #112、全量审查文档 #113、M3e PR1 本地引擎 #114、YouTube 字幕实测文档 #115、M3e PR2 一键切换 #116、批次 A 的 PR 1 #117、PR 2 #118、字幕 PR 1 #119、PR 2 #120、浮层宿主修复 #121、字幕 PR 3 #122、小修 #123；v0.7.0 已发布）。
-- 未提交改动：无。`npx biome ci .` 有 1 条原有 CSS 警告。
-- 无关的未跟踪文件，不要一起提交：`.playwright-mcp/`、`docs/reviews/2026-11-30-m4-acceptance-for-codex.md`。
-- 验证状态：截至字幕短尾巴与换人标记的小修，`npm run check` 通过，单测 3279 个（122 个文件）；本机 e2e 145 通过 2 跳过（含 `tests/e2e/hosts.e2e.test.ts` 的 4 个浮层宿主用例；含 `tests/e2e/captions.e2e.test.ts` 的 13 个字幕用例，用仿照 YouTube 的页面，**真实 YouTube 上的上传字幕与自动字幕（英语、日语）、拖进度、换视频、播放器按钮已在用户的日常 Chrome 试过，广告、断网恢复待反馈**；含 `tests/e2e/local.e2e.test.ts` 的 5 个本地引擎用例，用假的 `Translator`；**真实语言包下载与整页翻译已由用户在日常 Chrome 手验通过**，含 `tests/e2e/welcome.e2e.test.ts` 的 7 个欢迎页用例，含 `tests/e2e/polish.e2e.test.ts` 的 4 个润色用例与 `tests/e2e/input.e2e.test.ts` 的 10 个输入翻译用例；含 OpenAI 模拟服务下的 M4-A/B 用例与 `tests/e2e/glossary.e2e.test.ts` 的 5 个术语库用例，含 M4-D 导入导出；e2e 浏览器全局拒绝下载）；CI 必过：**check、dependency-review、analyze、e2e**（`main protection` 规则集：禁强推、禁删除、必须走 PR；需要强推时先临时停用规则集）。
+- 当前分支：`fix/batch-b-dynamic`，基于 `main`（7cd4ce1，批次 B 的 PR 1 #125 已合并）。内容是批次 B 的 PR 2（#126，整页翻译遇到动态页面的问题，方案与实施记录 [`docs/plans/batch-b-fixes.md`](docs/plans/batch-b-fixes.md)）。
+- `main` 已合入的内容（M3c 全部 PR #70–#79、验收补丁 #80、设置页入口 #81、发版 #82、小批 PR① #83、PR② #87、依赖升级 #84–#86、DeepSeek 思考开关 #88、发版 v0.6.0 #89、路线图 #90、M4 总方案 #91、M4-A #92、M4-B #93、M4-C #95、文案修正 #96、设置页重做 #97、对话框统一 #98、M4-D #99、M4-E1 #100、M4-E2 #101、M4-F #102、发版 v0.7.0 #103、依赖升级 #104、输入撤销提示修正 #105、验收结论同步 #106、依赖升级 #107–#108、默认模型更换 #109、palette e2e 用例修正 #110、体积预算分级 #111、M3e PR0 引擎特征表 #112、全量审查文档 #113、M3e PR1 本地引擎 #114、YouTube 字幕实测文档 #115、M3e PR2 一键切换 #116、批次 A 的 PR 1 #117、PR 2 #118、字幕 PR 1 #119、PR 2 #120、浮层宿主修复 #121、字幕 PR 3 #122、小修 #123、#124、批次 B 的 PR 1 #125；v0.7.0 已发布）。
+- 未提交改动：无。`npx biome ci .` 有 7 条原有 CSS 警告。
+- 无关的未跟踪文件，不要一起提交：`.playwright-mcp/`、`docs/reviews/2026-12-07-m4-acceptance-codex.md`（M4 验收清单，被 M4-E1 方案引用，是否入库待用户定）。
+- 验证状态：截至批次 B 的 PR 2，`npm run check` 通过，单测 3354 个（123 个文件）；本机 e2e 158 通过 2 跳过（含 `tests/e2e/dynamic.e2e.test.ts` 的 7 个动态页面用例；含 `tests/e2e/hosts.e2e.test.ts` 的 4 个浮层宿主用例；含 `tests/e2e/captions.e2e.test.ts` 的 13 个字幕用例，用仿照 YouTube 的页面，**真实 YouTube 上的上传字幕与自动字幕（英语、日语）、拖进度、换视频、播放器按钮已在用户的日常 Chrome 试过，广告、断网恢复待反馈**；含 `tests/e2e/local.e2e.test.ts` 的 5 个本地引擎用例，用假的 `Translator`；**真实语言包下载与整页翻译已由用户在日常 Chrome 手验通过**，含 `tests/e2e/welcome.e2e.test.ts` 的 7 个欢迎页用例，含 `tests/e2e/polish.e2e.test.ts` 的 4 个润色用例与 `tests/e2e/input.e2e.test.ts` 的 10 个输入翻译用例；含 OpenAI 模拟服务下的 M4-A/B 用例与 `tests/e2e/glossary.e2e.test.ts` 的 5 个术语库用例，含 M4-D 导入导出；e2e 浏览器全局拒绝下载）；CI 必过：**check、dependency-review、analyze、e2e**（`main protection` 规则集：禁强推、禁删除、必须走 PR；需要强推时先临时停用规则集）。
 - 体积预算：上限、余量与规则以 `scripts/check-size.mjs` 为准（`npm run check:size` 输出余量），本文不再记数字。2026-12-20 用户批准分级：content（注入每个网页）维持 8 KB、从严；四个按需模块与 background 各留约 15%–20% 余量，上限以内不报批、不记账，取代此前「逐项报批」的做法，M3e 新增 provider 也不再单独报批。
 - 已发布版本：v0.2.0（#53）、v0.3.0（#60）、v0.4.0（#68）、v0.5.0（#82）、v0.6.0（#89）、v0.7.0（#103），仅 GitHub Release，暂不上架应用商店；打 `v*` 标签由 `.github/workflows/release.yml` 发布，**打 tag 前先问用户**。
 - 路线图：**M3c 已完成并随 v0.5.0 发布（方案 `docs/plans/m3c.md`）→ 体验债小批必做项已随 v0.6.0 发布（可选项待定）→ M4（术语库、`TranslateOptions`、专有名词保护；已完成并随 v0.7.0 发布）→ M3e Chrome 内置本地引擎（最小版本，已完成，方案 `docs/plans/m3e-local-engine.md`）→ M5（字幕、生词本与词典态）→ M6 → M7 → M8**。小批（用户 2026-11-24 同意，见核实文档第 6、7 节）：必做「LLM 批量逐段提交 + 增量解析」（新增 provider 的前置，已完成，先用 think 写方案过审，两条硬约束：顺序前缀规则、缓存延后写）；可选 Shadow DOM 测量 spike、浮层协调器重构（PR5 合并后）、边扫边注册。批次细节与验收见 `docs/reviews/2026-11-13-final-plan.md`。M3d 已完成（用户决定的拆分见 `docs/plans/m3d.md`），M3b 已完成并含从 M3d 移入的装饰符号剥离、版面安全，手动「不翻译此区域」已移到 M3c。
@@ -46,7 +46,7 @@
    - YouTube 不给自动化浏览器返回字幕正文，正文只能由用户在日常 Chrome 里手验，步骤见方案「验证」。
 2. 体验债小批（核实文档第 6 节执行清单 #5–#8）：必做项 PR①「AI 批量逐段提交」已完成（#83；规则：顺序前缀才提前提交，只缓存经过整批校验的结果）；PR②「长度对照拦截 + 撤回重译」已完成（#87；整批校验失败时发撤回帧，页面撤下并重排，被撤回的段单段成批且永不撤回；不改提示词）；可选 `chore/shadow-dom-survey`（两个常用站待用户指定）、`refactor/overlay-coordinator`、`perf/scan-streaming-register`（带大页面 e2e 与「每段只发一次」断言）。
 3. **全量审查的批次 A**（`docs/reviews/2026-12-20-full-code-review.md` 第 3 节，用户 2026-12-20 定在 M3e 之后先做；方案 `docs/plans/batch-a-fixes.md`）：PR 1（A1，#117）与 PR 2（A2 密钥保存、A4 密码框、A5 Gemini 截断，#118）已完成；A6 不做（Chrome 不允许）；A3 单独出方案，动手前需要用户先放开对 `src/lib/translate/secrets.ts` 的读取规则。其余批次与 M5 的先后待用户定。M3e 已完成，实测用的 Chrome 配置目录待删（先看内容、经用户确认）。内置更多常用 LLM 提供商（用户 2026-11-26 提出）不急。
-   - **批次 B**（整页翻译的正确性，方案 `docs/plans/batch-b-fixes.md`，用户 2026-12-22 批准）：PR 1 显示（B3、B4、B6、B7、B8、B10，#125）已完成；**接下来做 PR 2 动态页面**（B1、B2、B5、B9），分支 `fix/batch-b-dynamic`。
+   - **批次 B**（整页翻译的正确性，方案 `docs/plans/batch-b-fixes.md`，用户 2026-12-22 批准）：PR 1 显示（B3、B4、B6、B7、B8、B10，#125）已完成；PR 2 动态页面（B1、B2、B5、B9，#126）已完成。**下一步**：用户按方案「验证」里的手验过一遍（列表、徽章、大图、弹窗、Turbo 类网站换页），其余批次（C–F）的先后由用户定。
 4. 单行标题也能翻译（文章列表、目录等被网站锁成单行的标题，用户 2026-12-20 提出）：见 [`docs/known-issues.md`](docs/known-issues.md) 第 5 节，需单独出方案，顺序未定。
 5. 仍有效的已知限制与后续项（按住 Ctrl 手势、冷却计时、流式思维链缺口、观察项等）见 [`docs/known-issues.md`](docs/known-issues.md)，动到相关代码前先读。
 

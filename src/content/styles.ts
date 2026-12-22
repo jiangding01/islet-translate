@@ -50,8 +50,13 @@ export function injectStyles(doc: Document): HTMLStyleElement {
   const style = doc.createElement('style');
   style.setAttribute(STYLE_ATTR, '');
   style.textContent = CSS;
-  (doc.head ?? doc.documentElement).append(style);
+  attachStyles(doc, style);
   return style;
+}
+
+/** Puts the stylesheet (back) in: a page that swaps its body may clear the head as well. */
+export function attachStyles(doc: Document, style: HTMLStyleElement): void {
+  if (!style.isConnected) (doc.head ?? doc.documentElement).append(style);
 }
 
 export function removeStyles(style: HTMLStyleElement | undefined): void {

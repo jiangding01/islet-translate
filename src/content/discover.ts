@@ -23,6 +23,8 @@ export interface DiscoverOptions {
   pace?: () => Promise<void> | undefined;
   /** Stops early (session ended). */
   cancelled?: () => boolean;
+  /** An element passed over with all it holds; it may be hidden only for now. */
+  onSkipped?: (el: Element) => void;
 }
 
 const MAX_DEPTH = 512;
@@ -85,6 +87,7 @@ export async function discoverUnits(root: Element, options: DiscoverOptions): Pr
       }
       if (el !== root && isSkipped(el)) {
         if (isDisplayBreak(el, readStyle)) blockish.set(el, true);
+        options.onSkipped?.(el);
         continue;
       }
       stack.push({ ...frame, exiting: true });

@@ -1877,6 +1877,389 @@ describe('page session: rescans keep what did not change', () => {
   });
 });
 
+/** Starts a session and answers whatever comes into range, at once. */
+async function translating(markup: string, extra: Partial<SessionDeps> = {}) {
+  const ctx = setup(markup, undefined, extra);
+  const answered = new Set<Call>();
+  const request = ctx.port.request;
+  ctx.port.request = (...args) => {
+    const handle = request(...args);
+    const call = ctx.port.calls.at(-1) as Call;
+    setTimeout(() => {
+      if (!answered.has(call)) call.answer();
+      answered.add(call);
+    }, 0);
+    return handle;
+  };
+  await ctx.session.start();
+  ctx.show();
+  await wait();
+  return ctx;
+}
+
+/** Source and translations of every paragraph. */
+const copies = () =>
+  [...document.querySelectorAll('p')].map((p) => p.querySelectorAll('et-tr').length);
+
+describe('page session: copies the page makes of translated paragraphs', () => {
+  const CARD = '<div id="card"><p>The card has one sentence.</p></div>';
+
+  it('leaves one translation in a copy, and none anywhere after a stop', async () => {
+    const { session, show, port } = await translating(CARD);
+    expect(copies()).toEqual([1]);
+    const card = document.getElementById('card') as HTMLElement;
+    const copy = card.cloneNode(true) as HTMLElement;
+    copy.id = 'copy';
+    document.body.append(copy);
+    await wait();
+    show();
+    await vi.waitFor(() => expect(copies()).toEqual([1, 1]));
+    await wait();
+    expect(copies()).toEqual([1, 1]);
+    // From memory: the text was asked for once.
+    expect(port.calls).toHaveLength(1);
+    await session.stop();
+    expect(document.querySelector('et-tr')).toBeNull();
+  });
+
+  it('cleans a snapshot that already holds translations before the first scan', async () => {
+    await translating(
+      '<p data-et-only="">A restored page sentence.<et-tr lang="zh-CN">旧译文</et-tr></p>',
+    );
+    expect(translations()).toEqual(['译:A restored page sentence.']);
+    expect(document.querySelector('[data-et-only]')).toBeNull();
+  });
+
+  it('cleans copies in places it never translates, but not in an editor', async () => {
+    const { session } = await translating(
+      `${CARD}<nav id="toc"></nav><div id="ed" contenteditable="true"></div>`,
+    );
+    const html = (document.querySelector('p') as HTMLElement).outerHTML;
+    for (const id of ['toc', 'ed']) {
+      (document.getElementById(id) as HTMLElement).innerHTML = html;
+    }
+    await wait();
+    expect(document.querySelector('#toc et-tr')).toBeNull();
+    expect(document.querySelector('#ed et-tr')).not.toBeNull();
+    await session.stop();
+    expect(document.querySelector('#ed et-tr')).not.toBeNull();
+  });
+
+  it('cleans up copies made after the last rescan when it stops', async () => {
+    const { session } = await translating(CARD, { createMutationWatch: () => () => {} });
+    document.body.append((document.getElementById('card') as HTMLElement).cloneNode(true));
+    expect(copies()).toEqual([1, 1]);
+    await session.stop();
+    expect(copies()).toEqual([0, 0]);
+  });
+
+  it('cleans a copy made while a rescan is under way, before it takes it for its own', async () => {
+    let options: MutationWatchOptions | undefined;
+    let armed = false;
+    // No observer: nothing but the rescan under way gets to see the copy.
+    const { show } = await translating(`${CARD}<section><b>Last</b></section><div id="z"></div>`, {
+      createMutationWatch: (given) => {
+        options = given;
+        return () => {};
+      },
+      createReadStyle: () => (el) => {
+        if (armed && el.id === 'card') {
+          armed = false;
+          const copy = document.querySelector('p')?.cloneNode(true) as Element;
+          document.getElementById('z')?.append(copy);
+        }
+        return readStyle(el);
+      },
+    });
+    armed = true;
+    options?.onDirty([document.body]);
+    await wait();
+    expect(armed).toBe(false);
+    show();
+    await wait();
+    expect(copies()).toEqual([1, 1]);
+  });
+
+  it('takes out an old translation the page puts back with its saved nodes', async () => {
+    const { show } = await translating('<p id="x">Read more here.</p>');
+    const x = document.getElementById('x') as HTMLElement;
+    const saved = [...x.childNodes];
+    x.replaceChildren('Loading the rest.');
+    await wait();
+    x.replaceChildren(...saved);
+    await wait();
+    show();
+    await wait();
+    expect(translations()).toEqual(['译:Read more here.']);
+  });
+
+  it('does not take its own cleaning for a page change', async () => {
+    const { dirtyRounds } = await translating(CARD);
+    document.body.append((document.getElementById('card') as HTMLElement).cloneNode(true));
+    await wait(100);
+    expect(dirtyRounds).toHaveLength(1);
+  });
+});
+
+describe('page session: content shown again', () => {
+  const HIDDEN: [string, string][] = [
+    ['hidden', ''],
+    ['inert', ''],
+    ['aria-hidden', 'true'],
+  ];
+
+  it.each(HIDDEN)('translates what was behind %s at the start', async (name, value) => {
+    const { show, sentTexts } = await translating(
+      `<main ${name}="${value}"><p>Behind the dialog text.</p></main>`,
+    );
+    expect(sentTexts()).toEqual([]);
+    document.querySelector('main')?.removeAttribute(name);
+    await wait();
+    show();
+    await vi.waitFor(() => expect(translations()).toEqual(['译:Behind the dialog text.']));
+  });
+
+  it('waits until nothing hides it any more', async () => {
+    const { show, sentTexts, dirtyRounds } = await translating(
+      '<main inert aria-hidden="true"><p>Behind the dialog text.</p></main>',
+    );
+    const main = document.querySelector('main') as HTMLElement;
+    main.removeAttribute('inert');
+    await wait();
+    expect(dirtyRounds).toEqual([]);
+    main.setAttribute('aria-hidden', 'false');
+    await wait();
+    show();
+    await vi.waitFor(() => expect(sentTexts()).toEqual(['Behind the dialog text.']));
+  });
+
+  it('is not missed when it is shown during the first scan', async () => {
+    let main: Element | undefined;
+    const { show, sentTexts } = await translating(
+      '<main hidden><p>Behind the dialog text.</p></main><section><b>Last</b></section>',
+      {
+        createReadStyle: () => (el) => {
+          // The scan has gone past <main> by the time it asks about <b>.
+          if (el.tagName === 'B' && !main) {
+            main = document.querySelector('main') as HTMLElement;
+            main.removeAttribute('hidden');
+          }
+          return readStyle(el);
+        },
+      },
+    );
+    await wait();
+    show();
+    await vi.waitFor(() => expect(sentTexts()).toContain('Behind the dialog text.'));
+  });
+
+  it('never rescans for a dialog that hides translated text and shows it again', async () => {
+    const { dirtyRounds } = await translating('<main><p>Behind the dialog text.</p></main>');
+    const main = document.querySelector('main') as HTMLElement;
+    for (let round = 0; round < 3; round += 1) {
+      main.setAttribute('aria-hidden', 'true');
+      await wait(20);
+      main.removeAttribute('aria-hidden');
+      await wait(20);
+    }
+    expect(dirtyRounds).toEqual([]);
+    expect(copies()).toEqual([1]);
+  });
+
+  it('looks into it once, however often it is hidden and shown after that', async () => {
+    const { dirtyRounds } = await translating('<main hidden><p>Behind the tab text.</p></main>');
+    const main = document.querySelector('main') as HTMLElement;
+    for (let round = 0; round < 3; round += 1) {
+      main.removeAttribute('hidden');
+      await wait(20);
+      main.setAttribute('hidden', '');
+      await wait(20);
+    }
+    expect(dirtyRounds).toEqual([[main]]);
+  });
+
+  it('leaves a sentence alone whose words take turns', async () => {
+    const { dirtyRounds } = await translating(
+      '<p>We build <span>apps</span><span aria-hidden="true">sites</span> for you.</p>',
+    );
+    const [first, second] = document.querySelectorAll('p > span');
+    const shown = document.querySelector('et-tr');
+    for (let round = 0; round < 4; round += 1) {
+      (round % 2 ? second : first)?.setAttribute('aria-hidden', 'true');
+      (round % 2 ? first : second)?.removeAttribute('aria-hidden');
+      await wait(20);
+    }
+    expect(dirtyRounds).toEqual([]);
+    expect(document.querySelector('et-tr')).toBe(shown);
+  });
+
+  it('leaves alone what is protected as well as hidden', async () => {
+    const { dirtyRounds } = await translating('<nav hidden><p>A menu of the site.</p></nav>');
+    document.querySelector('nav')?.removeAttribute('hidden');
+    await wait();
+    expect(dirtyRounds).toEqual([]);
+  });
+});
+
+describe('page session: the page swaps its body', () => {
+  const swap = (markup: string) => {
+    const body = document.createElement('body');
+    body.innerHTML = markup;
+    document.body.replaceWith(body);
+    return body;
+  };
+
+  it('translates the new one, and what is added to it later', async () => {
+    const { session, show } = await translating('<p>The first page text.</p>');
+    const body = swap('<p>The second page text.</p>');
+    await wait();
+    show();
+    await vi.waitFor(() => expect(translations()).toEqual(['译:The second page text.']));
+    body.insertAdjacentHTML('beforeend', '<p>Added to it later.</p>');
+    await wait();
+    show();
+    await vi.waitFor(() => expect(copies()).toEqual([1, 1]));
+    expect(session.state().translated).toBe(2);
+    await session.stop();
+    expect(document.body.innerHTML).toBe('<p>The second page text.</p><p>Added to it later.</p>');
+  });
+
+  it('follows two swaps in a row, and a body missing for a moment', async () => {
+    const { show } = await translating('<p>The first page text.</p>');
+    swap('<p>The second page text.</p>');
+    swap('<p>The third page text.</p>');
+    await wait();
+    document.body.remove();
+    await wait();
+    const body = document.createElement('body');
+    body.innerHTML = '<p>The fourth page text.</p>';
+    document.documentElement.append(body);
+    await wait();
+    show();
+    await vi.waitFor(() => expect(translations()).toEqual(['译:The fourth page text.']));
+  });
+
+  it('puts its stylesheet back when the swap emptied the head', async () => {
+    await translating('<p>The first page text.</p>');
+    const sheet = document.querySelector('style[data-et]');
+    document.head.replaceChildren();
+    swap('<p>The second page text.</p>');
+    await Promise.resolve();
+    await wait(0);
+    expect(document.querySelector('style[data-et]')).toBe(sheet);
+    await startedSessions[0]?.stop();
+    expect(document.querySelector('style[data-et]')).toBeNull();
+  });
+
+  it('translates the new one when swapped during the first scan', async () => {
+    let swapped = false;
+    const { show } = await translating('<section><b>The first page text.</b></section>', {
+      createReadStyle: () => (el) => {
+        if (el.tagName === 'B' && !swapped) {
+          swapped = true;
+          swap('<p>The second page text.</p>');
+        }
+        return readStyle(el);
+      },
+    });
+    await wait();
+    show();
+    await vi.waitFor(() => expect(translations()).toEqual(['译:The second page text.']));
+  });
+
+  it('does nothing once stopped', async () => {
+    const { session, dirtyRounds } = await translating('<p>The first page text.</p>');
+    await session.stop();
+    swap('<p>The second page text.</p>');
+    await wait();
+    expect(dirtyRounds).toEqual([]);
+    expect(document.querySelector('style[data-et]')).toBeNull();
+  });
+});
+
+describe('page session: the loop guard counts by paragraph', () => {
+  const removeAll = () => {
+    for (const el of document.querySelectorAll('et-tr')) el.remove();
+  };
+
+  it('brings back every paragraph of a refresh, however many say the same', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    await translating('<p>Read more here.</p>'.repeat(6));
+    expect(copies()).toEqual([1, 1, 1, 1, 1, 1]);
+    removeAll();
+    await vi.waitFor(() => expect(copies()).toEqual([1, 1, 1, 1, 1, 1]));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('gives up on the paragraph the page fights over, not on others with its text', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const { show } = await translating(
+      '<p id="x">Read more here.</p><p id="y">Read more here.</p>',
+    );
+    for (let round = 0; round < 3; round += 1) {
+      document.querySelector('#x et-tr')?.remove();
+      await vi.waitFor(() => expect(copies()).toEqual([1, 1]));
+    }
+    document.querySelector('#x et-tr')?.remove();
+    await wait(100);
+    expect(copies()).toEqual([0, 1]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    document.querySelector('#y et-tr')?.remove();
+    await vi.waitFor(() => expect(copies()).toEqual([0, 1]));
+    document.body.insertAdjacentHTML('beforeend', '<p>Read more here.</p>');
+    await wait();
+    show();
+    await vi.waitFor(() => expect(copies()).toEqual([0, 1, 1]));
+  });
+
+  it('counts one round once for a container with the same words several times', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const RUN = 'Read more here.<div>A block between them.</div>';
+    await translating(`<div id="box">${RUN.repeat(5)}</div>`);
+    const count = document.querySelectorAll('et-tr').length;
+    expect(count).toBe(10);
+    removeAll();
+    await vi.waitFor(() => expect(document.querySelectorAll('et-tr')).toHaveLength(count));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('counts different words in one container apart', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    await translating('<div>Before the block.<p>In the block.</p>After the block.</div>');
+    const all = () => document.querySelectorAll('div > et-tr').length;
+    expect(all()).toBe(2);
+    const fight = () => {
+      for (const el of document.querySelectorAll('div > et-tr')) el.remove();
+    };
+    for (let round = 0; round < 3; round += 1) {
+      fight();
+      await vi.waitFor(() => expect(all()).toBe(2));
+    }
+    fight();
+    await wait(100);
+    expect(all()).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('never gives up on a paragraph whose element is replaced each time', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const { show, port } = await translating('<p>The footer of the site.</p>');
+    for (let round = 0; round < 5; round += 1) {
+      document.body.innerHTML = '<p>The footer of the site.</p>';
+      await wait(30);
+      show();
+      await vi.waitFor(() => expect(copies()).toEqual([1]));
+    }
+    expect(port.calls).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
 describe('page session: subscribe', () => {
   it('pushes the current state once per frame and coalesces a burst', async () => {
     const { session, runFrame, queuedFrames } = setup('<p>Subscribe burst text.</p>');
