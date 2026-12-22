@@ -7,6 +7,8 @@ import { handle } from './handle';
 
 export interface MessageSenderLike {
   url?: string;
+  tab?: { id?: number };
+  frameId?: number;
 }
 
 export function forbiddenSenderError(): AppError {
@@ -51,6 +53,33 @@ export function createConfigHandlers(deps: ConfigHandlerDeps) {
       handle(() => {
         guard(sender);
         return deps.repo.reset(paths);
+      })(),
+  };
+}
+
+const YOUTUBE = 'https://www.youtube.com/';
+
+/**
+ * `captions.setEnabled`: the only setting a content script may write (M5), so the switch in the
+ * player can remember. From the top frame of a YouTube tab, and a boolean, or nothing happens.
+ */
+export function createCaptionsHandlers(deps: { repo: Pick<ConfigRepository, 'patch'> }) {
+  return {
+    'captions.setEnabled': (
+      sender: MessageSenderLike | undefined,
+      enabled: unknown,
+    ): Promise<Result<null>> =>
+      handle(async () => {
+        const { url, tab, frameId } = sender ?? {};
+        if (!url?.startsWith(YOUTUBE) || tab?.id === undefined || frameId !== 0) {
+          throw forbiddenSenderError();
+        }
+        if (typeof enabled !== 'boolean') {
+          throw appError('validation', 'validation/invalid-payload', 'Invalid captions switch');
+        }
+        await deps.repo.patch([{ path: 'captions.enabled', value: enabled }]);
+        // The page learns nothing else about the settings.
+        return null;
       })(),
   };
 }

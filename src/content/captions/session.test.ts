@@ -41,6 +41,7 @@ let alive: boolean;
 let runtime: CaptionsRuntime | undefined;
 let pushConfig: (change: (config: ConfigV1) => void) => void;
 const unwatch = vi.fn();
+const setEnabled = vi.fn();
 
 const answer = () => {
   if (state)
@@ -49,6 +50,8 @@ const answer = () => {
 const player = () => document.getElementById('movie_player') as HTMLElement;
 const video = () => document.querySelector('video') as HTMLVideoElement;
 const button = () => document.querySelector('.ytp-subtitles-button') as HTMLElement;
+/** Our switch in the player's controls. */
+const toggle = () => document.querySelector<HTMLElement>('[data-et="captions-button"]');
 
 function setVideo(
   values: Partial<Record<'currentTime' | 'playbackRate' | 'readyState', number>> & {
@@ -95,6 +98,7 @@ async function start(files = [file()]) {
         listeners.add(callback);
         return unwatch;
       },
+      setEnabled,
       alive: () => alive,
     },
     port,
@@ -113,6 +117,7 @@ beforeEach(() => {
   config = createDefaultConfig('zh-CN');
   alive = true;
   unwatch.mockReset();
+  setEnabled.mockReset().mockResolvedValue(undefined);
   document.addEventListener(ASK_EVENT, answer);
 });
 afterEach(() => {
@@ -545,7 +550,13 @@ describe('the end', () => {
     const { port, sent } = fakePort();
     const store = createCaptionsStore();
     runtime = createCaptionsSession({
-      deps: { store, getConfig: async () => config, watchConfig: () => unwatch, alive: () => true },
+      deps: {
+        store,
+        getConfig: async () => config,
+        watchConfig: () => unwatch,
+        setEnabled,
+        alive: () => true,
+      },
       port,
       env: { win: window as Window & typeof globalThis, shadowMode: 'open' },
     });
@@ -559,17 +570,169 @@ describe('the end', () => {
   });
 });
 
+describe('the switch in the player', () => {
+  const click = async () => {
+    toggle()?.click();
+    await settle();
+  };
+
+  it('sits before the CC button and says what a click does', async () => {
+    await start();
+    expect(toggle()?.nextElementSibling).toBe(button());
+    expect(toggle()?.className).toBe('ytp-button');
+    expect(toggle()?.title).toBe('关闭双语字幕');
+    expect(toggle()?.getAttribute('aria-label')).toBe('关闭双语字幕');
+    await click();
+    expect(toggle()?.title).toBe('开启双语字幕');
+    expect(toggle()?.getAttribute('aria-label')).toBe('开启双语字幕');
+  });
+
+  it('turns the captions off at once, stops what is being asked, and saves it', async () => {
+    const { sent } = await start();
+    await click();
+    expect(shown()).toBeUndefined();
+    expect(active()).toBe(false);
+    expect(sent[0]?.cancel).toHaveBeenCalled();
+    expect(setEnabled.mock.calls).toEqual([[false]]);
+    await playTo(6);
+    expect(shown()).toBeUndefined();
+    expect(sent).toHaveLength(1);
+    // The settings follow: nothing more to do.
+    pushConfig((c) => (c.captions.enabled = false));
+    expect(shown()).toBeUndefined();
+    await click();
+    expect(shown()?.[0]).toBe('Two.');
+    expect(sent).toHaveLength(2);
+    expect(setEnabled.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it('is there while the setting is off, and asks for nothing until it is clicked', async () => {
+    config.captions.enabled = false;
+    const { sent } = await start();
+    expect(toggle()?.title).toBe('开启双语字幕');
+    await playTo(6);
+    expect(active()).toBe(false);
+    expect(sent).toEqual([]);
+    await click();
+    expect(shown()?.[0]).toBe('Two.');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('keeps its word when another setting changes, or when it could not be saved', async () => {
+    await start();
+    setEnabled.mockRejectedValue(new Error('no'));
+    await click();
+    pushConfig((c) => (c.ui.theme = 'dark'));
+    await playTo(6);
+    expect(shown()).toBeUndefined();
+    expect(toggle()?.title).toBe('开启双语字幕');
+    // The setting itself, changed elsewhere, overrules it.
+    pushConfig((c) => (c.captions.enabled = false));
+    pushConfig((c) => (c.captions.enabled = true));
+    expect(shown()?.[0]).toBe('Two.');
+    expect(toggle()?.title).toBe('关闭双语字幕');
+  });
+
+  it.each<[string, Partial<State>, string?]>([
+    ['CC off', { on: false }],
+    ['live', { live: true }],
+    ['captions in the target language', { track: { ...EN, lang: 'zh-Hans' } }],
+    ['automatic captions', { track: { ...EN, kind: 'asr' } }],
+    ['an advertisement', {}, 'ad-showing'],
+  ])('is gone with nothing to switch: %s', async (_, change, playerClass = '') => {
+    await start();
+    expect(toggle()).not.toBeNull();
+    Object.assign(state as State, change);
+    player().className = playerClass;
+    await playTo(2);
+    expect(toggle()).toBeNull();
+  });
+
+  it('follows the CC button when the player replaces its controls', async () => {
+    await start();
+    const row = document.createElement('div');
+    row.innerHTML = '<button class="ytp-subtitles-button" aria-pressed="true"></button>';
+    button().remove();
+    player().append(row);
+    await playTo(2);
+    expect(toggle()?.parentNode).toBe(row);
+    expect(document.querySelectorAll('[data-et="captions-button"]')).toHaveLength(1);
+  });
+
+  it('stays put when something else is placed next to CC', async () => {
+    await start();
+    const other = document.createElement('button');
+    button().before(other);
+    await playTo(2);
+    expect(toggle()?.nextElementSibling).toBe(other);
+  });
+
+  it('goes with the CC button, the captions stay', async () => {
+    await start();
+    button().remove();
+    await playTo(2);
+    expect(shown()?.[0]).toBe('One.');
+    expect(toggle()).toBeNull();
+  });
+
+  it('is not turned back by its own clicks being saved', async () => {
+    const { sent } = await start();
+    const saved: (() => void)[] = [];
+    setEnabled.mockImplementation(() => new Promise<void>((done) => saved.push(done)));
+    // Off, on, off, faster than the background saves them.
+    await click();
+    await click();
+    await click();
+    const asked = sent.length;
+    for (const enabled of [false, true, false]) {
+      pushConfig((c) => (c.captions.enabled = enabled));
+      expect(shown()).toBeUndefined();
+      saved.shift()?.();
+      await settle();
+    }
+    expect(sent).toHaveLength(asked);
+    // All saved: the setting counts again.
+    pushConfig((c) => (c.captions.enabled = true));
+    expect(shown()?.[0]).toBe('One.');
+  });
+
+  it('goes with the extension', async () => {
+    await start();
+    alive = false;
+    await click();
+    expect(toggle()).toBeNull();
+    expect(setEnabled).not.toHaveBeenCalled();
+  });
+
+  it('ignores a click made up by the page', async () => {
+    const store = createCaptionsStore();
+    store.put(file());
+    runtime = createCaptionsSession({
+      deps: {
+        store,
+        getConfig: async () => config,
+        watchConfig: () => unwatch,
+        setEnabled,
+        alive: () => true,
+      },
+      port: fakePort().port,
+      env: { win: window as Window & typeof globalThis, shadowMode: 'open' },
+    });
+    await settle();
+    await click();
+    expect(active()).toBe(true);
+    expect(setEnabled).not.toHaveBeenCalled();
+  });
+});
+
 describe('the resident watcher', () => {
   function watch(factory = vi.fn(() => ({ dispose: vi.fn() }))) {
-    const listeners = new Set<(config: ConfigV1) => void>();
     const loadFactory = vi.fn(async () => factory);
     startCaptionsWatch({
       doc: document,
       getConfig: async () => config,
-      watchConfig: (callback) => {
-        listeners.add(callback);
-        return () => listeners.delete(callback);
-      },
+      watchConfig: () => unwatch,
+      setEnabled,
       alive: () => alive,
       loadFactory,
     });
@@ -577,12 +740,7 @@ describe('the resident watcher', () => {
       document.dispatchEvent(new CustomEvent(CAPTIONS_EVENT, { detail: JSON.stringify(message) }));
       await settle();
     };
-    const push = async (enabled: boolean) => {
-      config = { ...config, captions: { enabled } };
-      for (const listener of [...listeners]) listener(config);
-      await settle();
-    };
-    return { factory, loadFactory, listeners, send, push };
+    return { factory, loadFactory, send };
   }
 
   it('loads the runtime once, with the first captions', async () => {
@@ -592,15 +750,12 @@ describe('the resident watcher', () => {
     await t.send(file());
     await t.send(file({ videoId: OTHER }));
     expect(t.factory).toHaveBeenCalledOnce();
-    expect(t.listeners.size).toBe(0);
   });
 
-  it('loads nothing while the setting is off, and at once when it is turned on', async () => {
+  it('loads it with the setting off too: the switch in the player needs it', async () => {
     config.captions.enabled = false;
     const t = watch();
     await t.send(file());
-    expect(t.loadFactory).not.toHaveBeenCalled();
-    await t.push(true);
     expect(t.factory).toHaveBeenCalledOnce();
   });
 

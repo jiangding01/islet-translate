@@ -5,6 +5,7 @@ import { errorText } from '../error-text';
 import { message } from '../i18n';
 import type { CaptionsRuntime, CaptionsRuntimeDeps } from '../runtime-contract';
 import { askPlayer, type CapturedCaptions, captionsKey, textLanguage } from './bridge';
+import { createCaptionsButton } from './button';
 import { type CaptionsPort, createFeed, type Feed } from './feed';
 import { createCaptionsLayer } from './layer';
 import { parseCaptions } from './parse';
@@ -64,8 +65,13 @@ export function createCaptionsSession({
   const now = env.now ?? (() => win.performance.now());
   const trusted = env.trusted ?? ((event) => event.isTrusted);
   const layer = createCaptionsLayer(doc, env.shadowMode);
+  const toggle = createCaptionsButton(doc, onToggle);
 
   let config: ConfigV1 | undefined;
+  /** The setting, or what the switch in the player last said on this page. */
+  let enabled = false;
+  /** Clicks on the switch still being saved. */
+  let saving = 0;
   let player: Element | undefined;
   let video: HTMLVideoElement | undefined;
   let button: Element | undefined;
@@ -226,10 +232,15 @@ export function createCaptionsSession({
 
   const time = (element: HTMLVideoElement) => element.currentTime * 1000;
 
-  function hide() {
+  function hideCaptions() {
     showing = false;
     win.clearTimeout(timer);
     layer.hide();
+  }
+
+  function hide() {
+    hideCaptions();
+    toggle.hide();
   }
 
   /** Runs `show`; if it throws, this file is given up and YouTube's captions come back. */
@@ -252,10 +263,12 @@ export function createCaptionsSession({
       bind();
       inAd = isAd();
       // During an advertisement the clock is the advertisement's, and so may the answers be.
-      if (!settings.captions.enabled) current?.feed?.cancel();
+      if (!enabled) current?.feed?.cancel();
       if (!player || !video || loading || inAd) return hide();
-      const ready = follow();
-      if (!ready || !settings.captions.enabled || !current) return hide();
+      if (!follow() || !current) return hide();
+      if (button) toggle.show(button, enabled);
+      else toggle.hide();
+      if (!enabled) return hideCaptions();
       showing = true;
       render();
       if (showing && !video.paused && !doc.hidden && now() >= settledAt) {
@@ -291,8 +304,26 @@ export function createCaptionsSession({
 
   // ------------------------------------------------------------ life
 
+  function onToggle(event: MouseEvent) {
+    if (disposed || !trusted(event)) return;
+    enabled = !enabled;
+    // Here at once, and in the settings if they can be written.
+    check();
+    if (disposed) return;
+    saving += 1;
+    const saved = () => {
+      saving -= 1;
+    };
+    deps.setEnabled(enabled).then(saved, saved);
+  }
+
   function onConfig(next: ConfigV1) {
     if (disposed) return;
+    // Only a change of the setting itself overrules the switch, and not one that may be an
+    // earlier click coming back: that would undo the later ones, and could ask for more.
+    if (!saving && config?.captions.enabled !== next.captions.enabled) {
+      enabled = next.captions.enabled;
+    }
     const changed = config !== undefined && settingsOf(config) !== settingsOf(next);
     config = next;
     if (changed && current) {
@@ -315,6 +346,7 @@ export function createCaptionsSession({
     win.clearTimeout(timer);
     current?.feed?.dispose();
     layer.dispose();
+    toggle.hide();
     adObserver.disconnect();
     buttonObserver.disconnect();
     for (const type of VIDEO_EVENTS) video?.removeEventListener(type, onVideo);

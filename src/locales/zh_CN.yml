@@ -684,4 +684,6 @@ input:
 
 # YouTube 双语字幕（M5）。$1：原因，errors.* 中的一条
 captions:
+  turnOn: 开启双语字幕
+  turnOff: 关闭双语字幕
   failed: "字幕翻译失败：$1"

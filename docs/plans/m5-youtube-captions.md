@@ -84,7 +84,8 @@
 | `src/content/captions/parse.ts` | JSON3 → 带时间的小段 |
 | `src/content/captions/sentences.ts` | 小段 → 句子 |
 | `src/content/captions/feed.ts` | 决定翻译哪些句子、保存译文、处理失败 |
-| `src/content/captions/layer.ts` | 字幕层、隐藏原生字幕、按钮 |
+| `src/content/captions/layer.ts` | 字幕层、隐藏原生字幕 |
+| `src/content/captions/button.ts` | 播放器里的开关按钮（PR 2） |
 | `src/content/captions/session.ts` | 把上面几块接到播放器事件上 |
 
 只在 `https://www.youtube.com/*` 的顶层页面注入，**不新增权限**（现有内容脚本已覆盖所有网站）。
@@ -193,7 +194,7 @@
 - 设置页「通用 → 译文」末尾加一行开关。
 - 播放器按钮插在 `.ytp-subtitles-button` 前。**只有第 3 节的条件除「设置里开着」外都满足时才出现**，所以 CC 关着、没有字幕、字幕已经是目标语言时都没有按钮。
 - 内容脚本不能写配置，新增一条窄消息 `captions.setEnabled(boolean)`：后台校验发送方是 `https://www.youtube.com/` 的顶层页面且参数是布尔值，只写这一个键。按钮只认 `event.isTrusted` 的点击，页面脚本不能替用户开关。`protocol.ts` 与 `background.ts` 里「配置只接受扩展页面写入」的注释同步改写。
-- 点按钮后**先在当前页面立即生效，再写配置**。写不进去时（例如配置来自更新的版本），这次开关只在当前页面有效，不另外提示。只有配置里 `captions.enabled` 的值**真的变了**，才覆盖当前页面的状态，免得改主题之类的无关变化把刚关掉的字幕又打开。
+- 点按钮后**先在当前页面立即生效，再写配置**。写不进去时（例如配置来自更新的版本），这次开关只在当前页面有效，不另外提示。只有配置里 `captions.enabled` 的值**真的变了**，才覆盖当前页面的状态，免得改主题之类的无关变化把刚关掉的字幕又打开。自己的点击还没写完时，也不采纳这个值的变化：那可能是前一次点击的回声，会把后一次点击翻回去，关掉后还可能多发一次请求。
 - 按钮的 `aria-label` 与 `title` 用同一条文案，随状态变化。
 - PR 1 里，设置关着时不加载运行时；打开后立即加载，不用刷新。PR 2 起，设置关着时也会加载，但只画按钮、不翻译。
 - 关闭后**不再向翻译服务发送任何字幕**；字幕仍暂存在页面内存里，再打开时立即可用。
@@ -242,7 +243,7 @@
 
 **PR 2：播放器里的开关按钮**
 - 第 8 节的按钮与 `captions.setEnabled` 消息。
-- 修改：`messaging/protocol.ts`、`background.ts`、`messaging/sender.ts`（发送方校验）及其单测、`runtime-contract.ts`、`youtube.content.ts`、`captions/{layer,session}.ts`、三份 `locales`、`docs/dom-contract.md`、e2e。
+- 修改：`messaging/protocol.ts`、`background.ts`、`messaging/sender.ts`（发送方校验）及其单测、`runtime-contract.ts`、`youtube.content.ts`、`captions/{button,session,watch}.ts`、三份 `locales`、`docs/dom-contract.md`、e2e。
 - PR 1 合并后已经能用设置页或 CC 关掉，PR 2 是让它更顺手。
 
 **PR 3：自动字幕**
@@ -357,3 +358,19 @@
 检查：`npm run check` 通过，单测 3202 条；整套 e2e 139 条通过、2 条跳过，之后只改了暂存的淘汰顺序与构建检查，重跑了字幕的 11 条。真实 YouTube 上的效果没有自动验证过，以「手验」清单为准。
 
 手验（2026-12-22，用户在日常 Chrome，一个英文上传字幕的视频，Google 引擎）：双语显示、控制栏出现时上移、1.25 倍速菜单打开时的显示、影院模式、全屏都正常。清单里的广告、拖动与换视频、断网恢复、窄窗口还没有反馈。
+
+## PR 2 实施记录（2026-12-22）
+
+按第 8 节实现，补充几点：
+- 按钮单独放在 `button.ts`。它在网页自己的 DOM 里，用 YouTube 的 `ytp-button` 类取得尺寸和间距，不带样式表；里面没有不能让网页看到的内容。
+- 按钮只要和 CC 在同一行就不再挪动，免得与同样插在 CC 旁边的其他扩展互相推来推去。
+- 不加 `aria-pressed`：文案已经随状态变化，两者同时变会让读屏说反。
+- 常驻脚本不再看设置，收到第一份字幕就加载运行时（第 8 节已写明的代价），少了一段等设置打开的逻辑。
+
+在真实 YouTube 上放同样的按钮实测（未登录，只有按钮、没有字幕功能）：图标 24px，与 CC 对齐；窗口宽 560 时原生按钮一个没少；点击不影响播放；按钮有焦点时回车能按下，空格仍由 YouTube 用来播放或暂停。
+
+审查：第 1 轮报 1 条必须修、4 条建议。必须修的那条（网页用 `<label>` 转发点击绕过 `isTrusted`）在真实 Chrome 里不成立，用例保留；建议都已处理，其中快速连点会被自己写入的回声翻回去，已修。第 2 轮只审修复，没有必须修的，1 条测试覆盖的建议已补。
+
+接受的边角情况：点按钮到保存完成的这一瞬间，如果别处也改了同一个设置，本页不会跟着变，再点一次就一致。
+
+检查：`npm run check` 通过，单测 3226 条；整套 e2e 140 条通过、2 条跳过。真实 YouTube 上的完整效果以「手验」清单为准。

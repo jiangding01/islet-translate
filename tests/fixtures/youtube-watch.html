@@ -14,6 +14,8 @@
       .ytp-caption-window-container span { position: absolute; bottom: 20px; left: 40%; background: rgba(8, 8, 8, 0.75); }
       .ytp-chrome-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 59px; z-index: 59; }
       .ytp-autohide .ytp-chrome-bottom { opacity: 0; }
+      .ytp-right-controls { display: flex; justify-content: flex-end; }
+      .ytp-button { width: 48px; height: 48px; padding: 0; border: 0; background: none; color: inherit; }
     </style>
   </head>
   <body>
@@ -21,7 +23,9 @@
       <video muted></video>
       <div class="ytp-caption-window-container"><span>native caption</span></div>
       <div class="ytp-chrome-bottom">
-        <button class="ytp-subtitles-button" aria-pressed="false">CC</button>
+        <div class="ytp-right-controls">
+          <button class="ytp-subtitles-button ytp-button" aria-pressed="false">CC</button>
+        </div>
       </div>
     </div>
     <script>
