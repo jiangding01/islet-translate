@@ -9,7 +9,7 @@ import {
   engineReadiness,
   permissionPattern,
 } from '@/lib/engine-view';
-import type { LocalPacks } from '@/lib/local-translator';
+import { type LocalPacks, readySources } from '@/lib/local-translator';
 import type {
   EngineOption,
   EngineOptions,
@@ -71,6 +71,7 @@ export async function buildEngineOptions(input: EngineOptionsInput): Promise<Eng
         short,
         ready: readiness.reason === undefined,
         ...(note ? { note } : {}),
+        ...(entry.id === 'chrome-local' ? { sources: readySources(packs) } : {}),
         ...(icon ? { icon } : {}),
       };
     }),

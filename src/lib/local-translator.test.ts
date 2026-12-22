@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type Availability,
+  canStandIn,
   type LanguagePair,
   type LocalPacks,
   languagePair,
   localReadiness,
   packSources,
   readLocalPacks,
+  readySources,
   type TranslatorApi,
   translatorApi,
 } from './local-translator';
@@ -96,5 +98,25 @@ describe('localReadiness', () => {
     [{ ...packs, packs: { en: 'downloading' } }, undefined, 'needs-pack'],
   ] as const)('%#', (value, source, expected) => {
     expect(localReadiness(value, source)).toBe(expected);
+  });
+});
+
+describe('standing in for a failed engine', () => {
+  it('lists the languages whose pack is there', () => {
+    const packs = { en: 'available', ja: 'downloading', ko: 'available' } as const;
+    expect(readySources({ supported: true, target: 'zh-CN', packs })).toEqual(['en', 'ko']);
+    expect(readySources(undefined)).toEqual([]);
+  });
+
+  it.each([
+    [['en'], 'en-US', true],
+    [['en'], 'ja', false],
+    // Not a language it reads: its own error would be next.
+    [['en'], 'fr', false],
+    [['en'], undefined, true],
+    [['en'], '', true],
+    [[], undefined, false],
+  ] as const)('%j for %s: %s', (ready, source, expected) => {
+    expect(canStandIn(ready, source)).toBe(expected);
   });
 });

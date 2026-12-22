@@ -6,6 +6,8 @@ import { type Ok, type PageState, prepare } from './support';
 // `Translator` is replaced, in the worker and in the settings page: the real one downloads
 // 80 MB per language pack, and the browsers these tests run on may not have it at all.
 
+type Point = { x: number; y: number };
+
 let h: Harness;
 trackTests(() => h);
 
@@ -191,5 +193,91 @@ describe('on-device engine', () => {
     expect((await local<string[]>('texts')).length).toBeGreaterThan(0);
     expect(h.google.count).toBe(0);
     h.assertNoErrors();
+  });
+
+  describe('when Google is down', () => {
+    const SWITCH = 'Use Chrome on-device this time';
+
+    beforeAll(async () => {
+      await mockWorker(['en>zh']);
+      await chooseEngine('google');
+      const options = await h.extPage('options.html');
+      expect(await options.send('cache.clear')).toMatchObject({ ok: true });
+      await options.close();
+    });
+
+    it('the panel switches the page to the device, paragraphs that failed included', async () => {
+      h.mockGoogle(() => 500);
+      await h.openPage('e2e-article.html');
+      h.resetLogs();
+      await h.tell('page.toggle');
+      await waitFor(async () => (await state()).failed > 0, {
+        message: 'paragraphs to fail',
+        timeout: 30_000,
+      });
+      expect(await state()).not.toHaveProperty('engineError');
+      expect(await local('created')).toEqual([]);
+
+      const url = await h.evaluate<string>('location.href');
+      const tab = { id: h.tabId, url, active: true, windowId: 1 };
+      const popup = await h.extPage('popup.html', {
+        preload: `for (const api of [globalThis.browser, globalThis.chrome]) {
+          if (api?.tabs) api.tabs.query = async () => [${JSON.stringify(tab)}];
+        }`,
+      });
+      try {
+        await waitFor(() => popup.evaluate<boolean>(`!!${BUTTON(SWITCH)}`), {
+          message: 'the panel to offer the on-device engine',
+        });
+        await popup.evaluate(`${BUTTON(SWITCH)}.click()`);
+        await waitFor(
+          async () => {
+            const { failed, translated } = await state();
+            return failed === 0 && translated >= 8;
+          },
+          { message: 'the page to be translated on the device' },
+        );
+      } finally {
+        // The panel closes itself once translation starts.
+        await popup.close();
+      }
+      expect(await h.evaluate(`document.querySelector('#intro et-tr')?.textContent`)).toContain(
+        '【LOCAL】',
+      );
+    });
+
+    it('the selection card switches too', async () => {
+      h.mockGoogle(() => 500);
+      await h.openPage('e2e-article.html');
+      await h.evaluate(`getSelection().selectAllChildren(document.querySelector('#intro'))`);
+      const read = <T>(body: string) => h.shadow<T>('et-selection', `(root) => ${body}`);
+      const centre = (selector: string) =>
+        read<Point | null>(`{
+          const r = root.querySelector('${selector}')?.getBoundingClientRect();
+          return r?.width ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+        }`);
+      await waitFor(
+        async () =>
+          (await h.evaluate<boolean>(`!!document.querySelector('et-selection')`)) &&
+          (await read<string>(`root.querySelector('.r')?.dataset.view`)) === 'dot',
+        { message: 'the selection dot' },
+      );
+      await h.trustedClick((await centre('.zn')) as Point);
+      await waitFor(
+        async () => (await read<string>(`root.querySelector('.ea .ba')?.textContent`)) === SWITCH,
+        { message: 'the card to offer the on-device engine', timeout: 30_000 },
+      );
+      await waitFor(
+        async () => {
+          // The card may still be growing: press until it takes.
+          const at = await centre('.ea .ba');
+          if (at) await h.trustedClick(at);
+          return (await read<string>(`root.querySelector('.bi')?.textContent`)).includes(
+            '【LOCAL】',
+          );
+        },
+        { message: 'the card to show the on-device translation' },
+      );
+    });
   });
 });

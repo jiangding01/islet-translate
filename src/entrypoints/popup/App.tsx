@@ -20,7 +20,7 @@ import { describeError } from '@/lib/error-messages';
 import { appError, fail } from '@/lib/errors';
 import { useHostPermission, useHostPermissions } from '@/lib/host-permission';
 import { LANGUAGES, type LanguageCode, languageName } from '@/lib/languages';
-import type { LocalPacks } from '@/lib/local-translator';
+import { canStandIn, type LocalPacks, readySources } from '@/lib/local-translator';
 import { call } from '@/lib/messaging/handle';
 import {
   type PageState,
@@ -186,7 +186,15 @@ export function App() {
             onStop={async () => report(await session.stop())}
             onMode={async (mode) => report(await session.setMode(mode))}
             onRetry={async () => report(await session.retryFailed())}
-            onGoogle={() => void start('google')}
+            localReady={canStandIn(
+              readySources(packs),
+              config.language.source !== 'auto'
+                ? config.language.source
+                : view.kind === 'foreign' && page?.info.ok
+                  ? page.info.data.language
+                  : undefined,
+            )}
+            onEngine={(engine) => void start(engine)}
             onOpenSettings={openServices}
           />
         )}
@@ -372,7 +380,7 @@ function IdleActions({
       {blocked ? (
         <button type="button" className={styles.primary} onClick={() => onStart('google')}>
           <span className={styles.grow}>
-            {i18n.t('common.useGoogleOnce', [builtinName('google')])}
+            {i18n.t('common.useEngineOnce', [builtinName('google')])}
           </span>
         </button>
       ) : (
@@ -417,7 +425,8 @@ function SessionActions({
   onStop,
   onMode,
   onRetry,
-  onGoogle,
+  localReady,
+  onEngine,
   onOpenSettings,
 }: {
   state: PageState;
@@ -426,7 +435,9 @@ function SessionActions({
   onStop: () => void;
   onMode: (mode: PageMode) => void;
   onRetry: () => void;
-  onGoogle: () => void;
+  /** The on-device engine can translate this page. */
+  localReady: boolean;
+  onEngine: (engine: Engine) => void;
   onOpenSettings: () => void;
 }) {
   // Optimistic: the thumb moves on click, the page follows a frame later.
@@ -435,6 +446,13 @@ function SessionActions({
   const engine = state.engine ?? config.translation.engine;
   const running = state.phase === 'running' && !state.engineError;
   const skipped = state.skipped ?? 0;
+  const localButton = engine === 'google' && localReady && (
+    <button type="button" className={styles.secondary} onClick={() => onEngine('chrome-local')}>
+      <span className={styles.grow}>
+        {i18n.t('common.useEngineOnce', [builtinName('chrome-local')])}
+      </span>
+    </button>
+  );
 
   if (state.engineError) {
     return (
@@ -456,12 +474,13 @@ function SessionActions({
             <span className={styles.grow}>{i18n.t('common.retry')}</span>
           </button>
         ) : (
-          <button type="button" className={styles.primary} onClick={onGoogle}>
+          <button type="button" className={styles.primary} onClick={() => onEngine('google')}>
             <span className={styles.grow}>
-              {i18n.t('common.useGoogleOnce', [builtinName('google')])}
+              {i18n.t('common.useEngineOnce', [builtinName('google')])}
             </span>
           </button>
         )}
+        {localButton}
         <button type="button" className={styles.secondary} onClick={onStop}>
           <span className={styles.grow}>{i18n.t('popup.showOriginal')}</span>
           <Kbd shortcut={shortcut} />
@@ -490,6 +509,7 @@ function SessionActions({
           </button>
         </div>
       )}
+      {state.failed > 0 && localButton}
       {skipped > 0 && (
         <div className={styles.failRow}>
           <span aria-hidden="true" className={styles.dot} />

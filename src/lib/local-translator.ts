@@ -1,4 +1,4 @@
-import type { LanguageCode } from '@/lib/languages';
+import { type LanguageCode, normalizeLanguage } from '@/lib/languages';
 
 // Chrome's built-in on-device translation (the Translator API, desktop Chrome 138 and later):
 // the parts the background engine (translate/providers/chrome-local.ts) and the settings page
@@ -115,4 +115,19 @@ export function localReadiness(
   const states = Object.values(packs.packs);
   if (states.includes('available')) return 'ready';
   return states.length === 0 ? 'checking' : 'needs-pack';
+}
+
+/** The languages whose pack is there: what can be translated right now. */
+export function readySources(packs: LocalPacks | undefined): LanguageCode[] {
+  return packSources(packs?.target ?? 'en').filter((code) => packs?.packs[code] === 'available');
+}
+
+/**
+ * Whether to offer this engine in place of a failed one. Stricter than `localReadiness`: a way
+ * out must not end in another error, so a known language (`source`, any tag) needs its own pack.
+ */
+export function canStandIn(ready: readonly LanguageCode[], source: string | undefined): boolean {
+  if (!source) return ready.length > 0;
+  const code = normalizeLanguage(source);
+  return code !== undefined && ready.includes(code);
 }

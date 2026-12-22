@@ -1,6 +1,6 @@
 # M3e：Chrome 本地翻译（最小版本）
 
-> 状态：用户 2026-12-20 批准（同日经独立审查修订，采纳情况见文末）。PR0（#112）、原型、PR1（#114）完成，下一步 PR2。实测依据 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`。
+> 状态：用户 2026-12-20 批准（同日经独立审查修订，采纳情况见文末）。PR0（#112）、原型、PR1（#114）、PR2（#116）全部完成。实测依据 `docs/reviews/2026-12-20-m3e-local-engine-spike.md`。
 > 既有决定仍有效：可选引擎、不做默认、Google 失败时**不自动**降级，只给一键切换（HANDOFF 第 3 节）。
 
 ## 问题与目标
@@ -134,3 +134,11 @@ background 预计 +1.5–2.5 KB（余 9.78 KB），options 约 +2 KB，selection
 - 第 3 轮（只看第 2 轮的修复）：1 个中等：浏览器没有 `Translator` 接口时，设置页会每 3 秒查询一次、停不下来。已修复并补用例。
 - 用户手验（2026-12-20，日常 Chrome）：从设置页点「准备」英语，经「正在等待 Chrome 下载…」到「已就绪」；设为默认引擎后整页翻译一篇英文博客，段落与链接正常。测试用的 Chrome 没能下载成（见实测记录「补测」），所以自动化仍只用假的 `Translator`。
 - 未验证：关掉设置页后下载是否继续。
+
+## PR2 实施记录（2026-12-22，`feat/m3e-local-fallback`，#116）
+- 位置：判断规则 `src/lib/local-translator.ts` 的 `readySources` / `canStandIn`，卡片与面板共用；卡片 `src/content/selection/card.ts` 的 `standIn`；面板 `src/entrypoints/popup/App.tsx` 的 `SessionActions`。样式与原型一致，没有新增文案，i18n 键 `common.useGoogleOnce` 改名 `common.useEngineOnce`。
+- 「已就绪」按原文语言判断：知道语言时，这种语言的语言包必须已准备好；不知道时，有任意一个即可；法语等不支持的语言不给按钮。比引擎列表的判断严，因为退路不该再通向另一个错误。用户固定了源语言时按固定的判断。面板用网页声明的语言，卡片用识别结果。
+- 引擎列表或语言识别可能比报错晚到，卡片到时只增减这一个按钮，不重画错误区。为此 `engine.options` 给本地引擎多带一个 `sources`（已就绪的语言）。
+- 面板的暂停提示里，Google 仍以「重试」为主按钮，切换按钮放在它下面（原型没画这个状态）。
+- 审查发现并修复：切换引擎后，旧引擎在途请求的普通失败（超时、5xx）会直接把段落标成失败。改为一律用新引擎重发（`src/content/session.ts`），补 2 条回归用例，旧代码上确认失败。
+- 验证：单测、`tests/e2e/local.e2e.test.ts` 新增 2 条（Google 全部 500，面板与卡片切换）。未验证：真实 Chrome 里 Google 出错时切换，自动化用的是假的 `Translator`。

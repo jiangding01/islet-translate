@@ -5,7 +5,7 @@ import { createDefaultConfig } from '@/lib/config/defaults';
 import type { ConfigV1 } from '@/lib/config/types';
 import { withUserMessage } from '@/lib/error-messages';
 import { appError } from '@/lib/errors';
-import type { DetectedLanguages } from '@/lib/languages';
+import type { DetectedLanguages, LanguageCode } from '@/lib/languages';
 import type { Outcome } from '@/lib/messaging/port';
 import type {
   EngineOptions,
@@ -843,11 +843,11 @@ describe('card', () => {
     });
     await t.advance(0);
     expect(t.$('.er')?.textContent).toContain('无法连接页面，请刷新网页后重试');
-    t.click('[data-act="google"]');
+    t.click('.ea [data-id="google"]');
     expect(t.sent.at(-1)?.payload.engine).toBe('google');
     t.sent.at(-1)?.chunk({ id: 's', error: appError('network', 'network/timeout', 'x') });
     // Already Google: only retry.
-    expect(t.$('[data-act="google"]')).toBeNull();
+    expect(t.$('.ea [data-id="google"]')).toBeNull();
     t.click('[data-act="retry"]');
     expect(t.sent.at(-1)?.payload.engine).toBe('google');
   });
@@ -885,13 +885,85 @@ describe('card', () => {
       const t = await failWith('provider/local-unsupported-source');
       expect(t.$('.er')?.textContent).toContain('本地翻译暂不支持这种语言。');
       expect(buttons(t)).toEqual(['这次先用 Google 翻译']);
-      t.click('[data-act="google"]');
+      t.click('.ea [data-id="google"]');
       expect(t.sent.at(-1)?.payload.engine).toBe('google');
     });
 
     it('any other failure can be tried again', async () => {
       const t = await failWith('provider/server-error');
       expect(buttons(t)).toEqual(['重试', '这次先用 Google 翻译']);
+    });
+  });
+
+  describe('the on-device engine in place of a failed Google', () => {
+    const local = (sources: LanguageCode[]): EngineOptions => ({
+      configured: 'google',
+      options: [
+        ...ENGINES.options,
+        { id: 'chrome-local', name: 'Chrome 本地翻译', short: 'C', ready: true, sources },
+      ],
+    });
+    /** `sources`: the packs that are there; undefined for a browser with none at all. */
+    async function failWith(
+      sources: LanguageCode[] | undefined,
+      { language = 'en', reliable = true, fixed }: Record<string, unknown> = {},
+      list: Promise<unknown> = Promise.resolve(),
+    ) {
+      const { p } = page();
+      const t = setup({
+        detection: {
+          isReliable: reliable as boolean,
+          languages: [{ language: language as string, percentage: 98 }],
+        },
+        config: (config) => {
+          config.translation.engine = 'google';
+          if (fixed) config.language.source = fixed as LanguageCode;
+        },
+      });
+      t.deps.listEngines.mockImplementation(async () => {
+        await list;
+        return sources ? local(sources) : { ...ENGINES, configured: 'google' };
+      });
+      t.card.open({ source: SENTENCE, selection: snapshotOf(p) });
+      await t.advance(0);
+      t.sent.at(-1)?.chunk({ id: 's', error: appError('provider', 'provider/server-error', 'x') });
+      await t.advance(0);
+      return t;
+    }
+    const buttons = (t: ReturnType<typeof setup>) =>
+      [...(t.host()?.shadowRoot?.querySelectorAll('.ea button') ?? [])].map((el) => el.textContent);
+    const BOTH = ['重试', '这次先用 Chrome 本地翻译'];
+
+    it('translates on the device after a click, with Google as the way back', async () => {
+      const t = await failWith(['en']);
+      expect(buttons(t)).toEqual(BOTH);
+      t.click('.ea [data-id="chrome-local"]');
+      expect(t.sent).toHaveLength(2);
+      expect(t.sent.at(-1)?.payload.engine).toBe('chrome-local');
+      t.sent.at(-1)?.chunk({ id: 's', error: appError('provider', 'provider/server-error', 'x') });
+      expect(buttons(t)).toEqual(['重试', '这次先用 Google 翻译']);
+    });
+
+    it.each([
+      ['no pack at all', undefined, {}, false],
+      ['another language than the text', ['en'], { language: 'ja' }, false],
+      ['a language it never reads', ['en'], { language: 'fr' }, false],
+      ['an unsure detection', ['en'], { language: 'fr', reliable: false }, true],
+      ['the source language set by the user', ['ja'], { language: 'en', fixed: 'ja' }, true],
+    ] as const)('%s', async (_name, sources, text, offered) => {
+      const t = await failWith(sources && [...sources], text);
+      expect(buttons(t)).toEqual(offered ? BOTH : ['重试']);
+    });
+
+    it('appears once the engine list answers, leaving the retry button alone', async () => {
+      let answer: (value?: unknown) => void = () => {};
+      const t = await failWith(['en'], {}, new Promise((resolve) => (answer = resolve)));
+      expect(buttons(t)).toEqual(['重试']);
+      const retry = t.$('[data-act="retry"]');
+      answer();
+      await t.advance(0);
+      expect(buttons(t)).toEqual(BOTH);
+      expect(t.$('[data-act="retry"]')).toBe(retry);
     });
   });
 
@@ -1761,6 +1833,6 @@ describe('English copy and lang', () => {
       error: withUserMessage(appError('provider', 'provider/server-error', 'x')),
     });
     expect(t.$('[data-act="retry"]')?.textContent).toBe('Retry');
-    expect(t.$('[data-act="google"]')?.textContent).toBe('Use Google Translate this time');
+    expect(t.$('.ea [data-id="google"]')?.textContent).toBe('Use Google Translate this time');
   });
 });

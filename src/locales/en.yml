@@ -126,8 +126,8 @@ common:
   autoDetect: Auto-detect
   modeBilingual: Bilingual
   modeTranslation: Translation only
-  # $1: the Google engine's name (engine.googleName).
-  useGoogleOnce: Use $1 this time
+  # $1: the engine's name (engine.googleName or engine.chromeLocalName).
+  useEngineOnce: Use $1 this time
   retry: Retry
   # $1: the number of paragraphs too long to translate.
   skippedCount:

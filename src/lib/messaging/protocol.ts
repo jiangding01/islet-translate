@@ -85,6 +85,8 @@ export interface EngineOption {
   ready: boolean;
   /** Why the engine is not ready, in the settings page's wording. */
   note?: string;
+  /** `chrome-local` only: the languages whose pack is there. */
+  sources?: LanguageCode[];
 }
 
 export interface EngineOptions {

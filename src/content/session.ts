@@ -625,7 +625,8 @@ export function createPageSession(deps: SessionDeps): PageSession {
           // Held away (or its region left alone) while it was out: nothing to show, nothing
           // to resend, nothing counted.
           if (isExcluded(unit)) return;
-          if (isEngineLevel(chunk.error)) engineFailed(chunk.error, [unit], used);
+          if (used !== engine || isEngineLevel(chunk.error))
+            engineFailed(chunk.error, [unit], used);
           else markFailed(unit, chunk.error);
           return;
         }
@@ -705,7 +706,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
       halt();
       return;
     }
-    if (isEngineLevel(error)) {
+    if (used !== engine || isEngineLevel(error)) {
       engineFailed(error, units, used);
       return;
     }
@@ -746,8 +747,8 @@ export function createPageSession(deps: SessionDeps): PageSession {
   }
 
   /**
-   * An engine-level error pauses the session only if it came from the engine in use:
-   * one from an engine switched away from ("这次先用") just sends those paragraphs again.
+   * An engine-level error pauses the session only if it came from the engine in use: any
+   * error from an engine switched away from ("这次先用") just sends those paragraphs again.
    */
   function engineFailed(error: AppError, units: Unit[], used: Engine | undefined) {
     if (used === engine) {
