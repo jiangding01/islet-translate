@@ -699,4 +699,6 @@ input:
 
 # YouTube captions (M5). $1: the reason, one of errors.*
 captions:
+  turnOn: Turn on bilingual captions
+  turnOff: Turn off bilingual captions
   failed: "Captions not translated: $1"

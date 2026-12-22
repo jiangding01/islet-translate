@@ -190,6 +190,47 @@ describe('YouTube captions', () => {
     await setCaptions(true);
   });
 
+  it('is switched in the player, and stays off after a reload', async () => {
+    const TOGGLE = '[data-et="captions-button"]';
+    const label = () =>
+      h.evaluate<string | null>(`document.querySelector('${TOGGLE}')?.ariaLabel ?? null`);
+    try {
+      await h.openYouTube(byVideo);
+      await h.evaluate(`fake.load('${A}')`);
+      await waitShown('Alpha', 0);
+      expect(await label()).toBe('关闭双语字幕');
+      // A click made up by the page does nothing, nor does one it has a label pass on.
+      await h.evaluate(`(() => {
+        const toggle = document.querySelector('${TOGGLE}');
+        toggle.click();
+        toggle.id = 'planted';
+        const label = Object.assign(document.createElement('label'), { htmlFor: 'planted' });
+        document.body.append(label);
+        label.click();
+        label.remove();
+      })()`);
+      await moment();
+      expect(await nativeVisible()).toBe(false);
+      await h.trustedClick(TOGGLE);
+      await waitNative();
+      expect(await label()).toBe('开启双语字幕');
+
+      await h.openYouTube(byVideo);
+      await h.evaluate(`fake.load('${B}')`);
+      await waitFor(async () => (await label()) === '开启双语字幕', { message: 'the switch, off' });
+      await moment();
+      expect(await nativeVisible()).toBe(true);
+      expect(h.google.texts.filter((text) => text.startsWith('Beta'))).toEqual([]);
+
+      await h.trustedClick(TOGGLE);
+      await waitShown('Beta', 0);
+      await h.evaluate('fake.captions(false)');
+      await waitFor(async () => (await label()) === null, { message: 'the switch to go' });
+    } finally {
+      await setCaptions(true);
+    }
+  });
+
   it('stays with the clock through jumps, and fills in what a jump cancelled', async () => {
     let release = () => {};
     const gate = new Promise<void>((done) => {

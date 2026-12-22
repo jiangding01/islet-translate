@@ -114,8 +114,8 @@ export interface CacheStatsInfo {
  * One-shot messages between contexts. Every reply is a `Result`: handlers are
  * wrapped with `handle()` and senders go through `call()`, so nothing throws
  * across a context boundary. Payloads are not validated: every sender is this
- * extension's own code (config writes are validated by the repository, and
- * accepted from extension pages only).
+ * extension's own code (config writes are validated by the repository, and accepted from
+ * extension pages only, but for the one switch of `captions.setEnabled`).
  */
 export interface ProtocolMap {
   'app.getStatus'(): Result<{ version: string }>;
@@ -154,6 +154,8 @@ export interface ProtocolMap {
    * (`services` only): a new tab on that settings page (the text box's "Settings", M4-E2).
    */
   'options.open'(args?: { page?: 'services' }): Result<null>;
+  /** YouTube's top frame → background: the switch in the player. Writes that one setting. */
+  'captions.setEnabled'(enabled: boolean): Result<null>;
   /** content → background (top frame): the keys actually in effect for the palette's rows. */
   'shortcuts.get'(): Result<PaletteShortcuts>;
   /** extension pages → background: "总是翻译此站". */

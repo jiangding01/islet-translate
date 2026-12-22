@@ -191,6 +191,8 @@ export const CAPTIONS_RUNTIME_KEY = 'islet-translate.captions-runtime';
 export interface CaptionsRuntimeDeps {
   getConfig(): Promise<ConfigV1>;
   watchConfig(callback: (config: ConfigV1) => void): () => void;
+  /** Saves the switch in the player. Settles once done; if it fails, the page keeps its state. */
+  setEnabled(enabled: boolean): Promise<unknown>;
   /** False once the extension is updated or reloaded: time to clean up. */
   alive(): boolean;
   /** Every caption file received so far; new ones arrive through its `onChange`. */

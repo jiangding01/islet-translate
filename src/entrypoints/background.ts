@@ -19,6 +19,7 @@ import {
   TRANSLATE_PORT_NAME,
 } from '@/lib/messaging/protocol';
 import {
+  createCaptionsHandlers,
   createConfigHandlers,
   createGlossaryHandlers,
   forbiddenSenderError,
@@ -48,6 +49,7 @@ export default defineBackground(() => {
     getGlossary: async () => (await glossary.snapshot()).entries,
   });
   const config = createConfigHandlers({ repo, extensionRoot: browser.runtime.getURL('/') });
+  const captions = createCaptionsHandlers({ repo });
   const glossaryHandlers = createGlossaryHandlers({
     repo: glossary,
     extensionRoot: browser.runtime.getURL('/'),
@@ -66,9 +68,13 @@ export default defineBackground(() => {
     'app.getStatus',
     handle(() => ({ version: browser.runtime.getManifest().version })),
   );
-  // Config writes are accepted from extension pages only, never from content scripts.
+  // Config writes are accepted from extension pages only, never from content scripts, but for
+  // the captions switch in YouTube's player.
   onMessage('config.patch', ({ data, sender }) => config['config.patch'](sender, data));
   onMessage('config.reset', ({ data, sender }) => config['config.reset'](sender, data));
+  onMessage('captions.setEnabled', ({ data, sender }) =>
+    captions['captions.setEnabled'](sender, data),
+  );
   onMessage('glossary.change', ({ data, sender }) =>
     glossaryHandlers['glossary.change'](sender, data),
   );

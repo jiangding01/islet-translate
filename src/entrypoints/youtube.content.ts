@@ -4,6 +4,7 @@ import { startCaptionsWatch } from '@/content/captions/watch';
 import { loadRuntime } from '@/content/loader';
 import { CAPTIONS_RUNTIME_KEY, type CaptionsRuntimeFactory } from '@/content/runtime-contract';
 import { readConfig, watchConfig } from '@/lib/config/client';
+import { sendMessage } from '@/lib/messaging/protocol';
 
 // YouTube only, next to the content script of every page: listens for caption files from
 // `document_start` on, as the player's first request can come before the page is idle. The
@@ -17,6 +18,7 @@ export default defineContentScript({
       doc: document,
       getConfig: async () => (await readConfig()).data,
       watchConfig: (callback) => watchConfig((snapshot) => callback(snapshot.data)),
+      setEnabled: (enabled) => sendMessage('captions.setEnabled', enabled),
       // `runtime.id` is unset once the extension is updated or reloaded.
       alive: () => browser.runtime?.id !== undefined,
       loadFactory: () =>

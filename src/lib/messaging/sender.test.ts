@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createConfigHandlers, createGlossaryHandlers, isExtensionPageSender } from './sender';
+import {
+  createCaptionsHandlers,
+  createConfigHandlers,
+  createGlossaryHandlers,
+  isExtensionPageSender,
+} from './sender';
 
 const ROOT = 'chrome-extension://abc/';
 
@@ -51,6 +56,51 @@ describe('config handlers', () => {
       data: { data: 'reset' },
     });
     expect(repo.patch).toHaveBeenCalledWith([]);
+  });
+});
+
+describe('captions.setEnabled (M5)', () => {
+  const WATCH = { url: 'https://www.youtube.com/watch?v=x', tab: { id: 1 }, frameId: 0 };
+  function setup() {
+    const patch = vi.fn(async () => ({ data: 'the whole config' }));
+    return {
+      patch,
+      set: createCaptionsHandlers({ repo: { patch } as never })['captions.setEnabled'],
+    };
+  }
+
+  it('writes that one setting for a YouTube page, and tells it nothing', async () => {
+    const { patch, set } = setup();
+    expect(await set(WATCH, false)).toEqual({ ok: true, data: null });
+    expect(patch.mock.calls).toEqual([[[{ path: 'captions.enabled', value: false }]]]);
+  });
+
+  it.each([
+    ['another site', { ...WATCH, url: 'https://evil.example.com/' }],
+    ['a look-alike host', { ...WATCH, url: 'https://www.youtube.com.evil.example/' }],
+    ['another YouTube host', { ...WATCH, url: 'https://m.youtube.com/watch' }],
+    ['plain http', { ...WATCH, url: 'http://www.youtube.com/watch' }],
+    ['a frame', { ...WATCH, frameId: 3 }],
+    ['no tab', { url: WATCH.url, frameId: 0 }],
+    ['no sender', undefined],
+  ])('refuses %s', async (_, sender) => {
+    const { patch, set } = setup();
+    expect(await set(sender, true)).toMatchObject({
+      ok: false,
+      error: { code: 'validation/forbidden-sender' },
+    });
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('refuses anything but a boolean', async () => {
+    const { patch, set } = setup();
+    for (const value of [undefined, null, 'true', 1, [{ path: 'language.target', value: 'en' }]]) {
+      expect(await set(WATCH, value)).toMatchObject({
+        ok: false,
+        error: { code: 'validation/invalid-payload' },
+      });
+    }
+    expect(patch).not.toHaveBeenCalled();
   });
 });
 
