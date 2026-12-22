@@ -1127,9 +1127,11 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
     close(false);
   };
 
-  // Full screen puts the page's top layer over the palette.
+  /** An element in full screen covers the palette; the whole page in full screen contains it. */
+  const isCovered = () => (doc.fullscreenElement ?? doc.documentElement) !== doc.documentElement;
+
   const onFullscreen = () => {
-    if (doc.fullscreenElement) close(false);
+    if (isCovered()) close(false);
   };
 
   // The halted strip holds no focus: Escape is heard from the page.
@@ -1332,8 +1334,7 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
   // ---- Open and close ----------------------------------------------------------------------
 
   function openPalette() {
-    // Full screen: the page's top layer would cover it (the isle does not show either).
-    if (disposed || open || doc.fullscreenElement) return;
+    if (disposed || open || isCovered()) return;
     saved = saveFocus(doc);
     // A palette still folding away is replaced: a new one is placed for the current page.
     unmount();
