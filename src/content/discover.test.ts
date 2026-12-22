@@ -425,3 +425,85 @@ describe('drawings and formulas', () => {
     },
   );
 });
+
+describe('words that are all out of the flow', () => {
+  const SKIP = '<a href="#main" style="position:absolute">Skip to content</a>';
+  const run = (root: string, text: string) => ({ kind: 'run', root, text });
+
+  it('are found in the element that is, not next to it', async () => {
+    expect(await units(`${SKIP}<main><p>Main text here.</p></main>`)).toEqual([
+      { kind: 'block', root: 'P', text: 'Main text here.' },
+      run('A', 'Skip to content'),
+    ]);
+    expect(await units(SKIP.replace('absolute', 'fixed'))).toEqual([run('A', 'Skip to content')]);
+  });
+
+  it('are one unit per element', async () => {
+    expect(
+      await units(`${SKIP}\n<a href="#s" style="position:absolute">Skip to search</a>`),
+    ).toEqual([run('A', 'Skip to content'), run('A', 'Skip to search')]);
+  });
+
+  it('are found beside pictures and through elements that are in the flow', async () => {
+    const label = '<span style="position:absolute">Open the menu</span>';
+    for (const beside of ['<img alt="Logo">', '<svg><title>Logo</title></svg>', '<br>', ' ']) {
+      expect(await units(`<div><a href="/">${beside}${label}</a></div>`)).toEqual([
+        run('SPAN', 'Open the menu'),
+      ]);
+    }
+  });
+
+  it('are looked for further in until some are in the flow', async () => {
+    const badge = '<span style="position:absolute">Limited offer</span>';
+    expect(await units(`<a href="/x" style="position:absolute">${badge}</a>`)).toEqual([
+      run('SPAN', 'Limited offer'),
+    ]);
+    expect(await units(`<a href="/x" style="position:absolute">Shoes ${badge}</a>`)).toEqual([
+      run('A', 'Shoes Limited offer'),
+    ]);
+  });
+
+  it('are measured one by one, not as one long text', async () => {
+    const long = 'A long hidden description. '.repeat(120);
+    const part = `<span style="position:absolute">${long}</span>`;
+    document.body.innerHTML = `<div>${part}${part}</div>`;
+    const alone = await discoverUnits(document.body, { readStyle });
+    expect(alone.map((unit) => unit.skipped)).toEqual([undefined, undefined]);
+    document.body.innerHTML = `<div>${long}${long}</div>`;
+    const together = await discoverUnits(document.body, { readStyle });
+    expect(together.map((unit) => unit.skipped)).toEqual(['long']);
+  });
+
+  it.each([
+    ['text', 'Choose a size'],
+    ['code', '<code>npm test</code>'],
+    ['a formula', '<math><mi>x</mi></math>'],
+    ['a formula drawn without text', '<mjx-container></mjx-container>'],
+    ['an emoji image', '<span role="img">🎉</span>'],
+  ])('stay in their sentence beside %s', async (_name, beside) => {
+    const found = await units(
+      `<p>${beside} <span style="position:absolute">for the shoes</span></p>`,
+    );
+    expect(found).toMatchObject([{ kind: 'block', root: 'P' }]);
+  });
+
+  it('do not count floats, nor what is skipped', async () => {
+    expect(await units('<div><span style="float:right">Limited offer</span></div>')).toEqual([
+      { kind: 'block', root: 'DIV', text: 'Limited offer' },
+    ]);
+    expect(
+      await units('<div><span style="position:absolute" aria-hidden="true">Decor</span></div>'),
+    ).toEqual([]);
+  });
+
+  it('leave out a translation that is already there, like any other run', async () => {
+    document.body.innerHTML =
+      '<a style="position:absolute">Skip to content<et-tr>x</et-tr></a><div>Words here<et-tr>x</et-tr><p>Block text.</p></div>';
+    const found = await discoverUnits(document.body, { readStyle });
+    const runs = found.filter((unit) => unit.kind === 'run');
+    expect(runs.map((unit) => unit.nodes.map((node) => node.nodeName))).toEqual([
+      ['#text'],
+      ['#text'],
+    ]);
+  });
+});

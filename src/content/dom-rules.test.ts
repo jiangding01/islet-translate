@@ -210,6 +210,26 @@ describe('isSingleLineLocked', () => {
   ] as const)('%s: %s', (_name, kind, style, expected) => {
     expect(isSingleLineLocked({ kind, root }, read(style))).toBe(expected);
   });
+
+  const nowrap = { whiteSpace: 'nowrap' };
+  it.each([
+    ['an absolute link', 'a', { position: 'absolute', ...nowrap }, false],
+    ['a fixed badge', 'span', { position: 'fixed', ...nowrap }, false],
+    [
+      'an absolute link with an ellipsis',
+      'a',
+      { position: 'absolute', textOverflow: 'ellipsis', ...nowrap },
+      true,
+    ],
+    ['an absolute container', 'div', { position: 'absolute', ...nowrap }, true],
+    ['a line of a PDF text layer', 'span', { position: 'absolute', whiteSpace: 'pre' }, true],
+    ['an absolute flex badge', 'span', { position: 'absolute', display: 'flex', ...nowrap }, true],
+    ['a floated span', 'span', { float: 'right', ...nowrap }, true],
+    ['a sticky span', 'span', { position: 'sticky', ...nowrap }, true],
+  ] as const)('a nowrap run in %s: %s %o %s', (_name, tag, style, expected) => {
+    const host = document.createElement(tag);
+    expect(isSingleLineLocked({ kind: 'run', root: host }, read(style))).toBe(expected);
+  });
 });
 
 describe('our interface hosts', () => {

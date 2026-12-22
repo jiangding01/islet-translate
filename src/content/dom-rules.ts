@@ -300,6 +300,11 @@ export interface LayoutStyle {
 
 export type StyleReader = (el: Element) => LayoutStyle | undefined;
 
+/** Taken out of the flow by its position: it takes no room among its siblings. */
+export function isPositioned(style: LayoutStyle | undefined): boolean {
+  return style?.position === 'absolute' || style?.position === 'fixed';
+}
+
 const FLEX_OR_GRID = /^(inline-)?(flex|grid)$/;
 
 /** Tag-only guess when no usable style is known. */
@@ -331,11 +336,9 @@ export function isInlineElement(el: Element, readStyle: StyleReader): boolean {
   // 'none' says nothing about the box it would have (and translation-only mode
   // hides children itself): fall back to the tag, as when no style is known.
   if (!style || !display || display === 'none') return inlineByTag(el);
-  const outOfFlow =
-    style.position === 'absolute' ||
-    style.position === 'fixed' ||
-    (style.float !== undefined && style.float !== 'none');
-  if (outOfFlow) return inlineByTag(el);
+  if (isPositioned(style) || (style.float !== undefined && style.float !== 'none')) {
+    return inlineByTag(el);
+  }
   const parent = el.parentElement;
   const parentDisplay = parent ? readStyle(parent)?.display : undefined;
   if (parentDisplay === 'inline-flex' || parentDisplay === 'inline-grid') return true;
@@ -362,7 +365,9 @@ const NO_WRAP = /^(nowrap|pre)$/;
  * - Appended inline (a run, or a flex / grid root, matching how render decides): `nowrap`
  *   or `pre` locks it.
  * - Any unit: `text-overflow: ellipsis` together with `nowrap` or `pre` (Tailwind `truncate`).
- * A line-clamp does not count (render lifts it), nor does `ellipsis` alone.
+ * A line-clamp does not count (render lifts it), nor does `ellipsis` alone. A positioned
+ * inline element with `nowrap` (a skip link, a badge) is as wide as its words: a run in it
+ * pushes nothing. Not with `pre`: the text layer of a PDF viewer is one such element a line.
  */
 export function isSingleLineLocked(
   unit: { kind: 'block' | 'run'; root: Element },
@@ -370,8 +375,11 @@ export function isSingleLineLocked(
 ): boolean {
   const style = readStyle(unit.root);
   if (!style?.whiteSpace || !NO_WRAP.test(style.whiteSpace)) return false;
-  const appendedInline = unit.kind === 'run' || isFlexOrGrid(unit.root, readStyle);
-  return appendedInline || style.textOverflow === 'ellipsis';
+  if (style.textOverflow === 'ellipsis') return true;
+  if (isFlexOrGrid(unit.root, readStyle)) return true;
+  if (unit.kind === 'block') return false;
+  const fitsItsWords = isPositioned(style) && isInlineElement(unit.root, readStyle);
+  return !fitsItsWords || style.whiteSpace === 'pre';
 }
 
 /** A cached getComputedStyle: one read per element per pass. */
