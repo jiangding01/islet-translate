@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPacer, discoverUnits } from './discover';
 import { isInlineElement, type StyleReader } from './dom-rules';
 import { asMathML, FORMULAS } from './test-utils';
@@ -504,6 +504,122 @@ describe('words that are all out of the flow', () => {
     expect(runs.map((unit) => unit.nodes.map((node) => node.nodeName))).toEqual([
       ['#text'],
       ['#text'],
+    ]);
+  });
+});
+
+describe('names of files and folders in a repository', () => {
+  const setURL = (url: string) =>
+    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(url);
+  let originalHref = '';
+  beforeEach(() => {
+    originalHref = location.href;
+    setURL('https://code.example/a/b');
+  });
+  afterEach(() => {
+    setURL(originalHref);
+  });
+
+  const texts = async (markup: string) => (await units(markup)).map((unit) => unit.text);
+  const link = (name: string, href: string) => `<div><a href="${href}">${name}</a></div>`;
+
+  it('are left out of a file list, and the commit messages beside them are not', async () => {
+    const row = (name: string, kind: string, message: string) =>
+      `<tr><td><div><a href="/a/b/${kind}/main/${name}">${name}</a></div></td><td><a href="/a/b/commit/1">${message}</a></td></tr>`;
+    expect(
+      await texts(
+        `<table>${row('docs', 'tree', 'Explain the setup')}${row('LICENSE', 'blob', 'Add a license')}</table>`,
+      ),
+    ).toEqual(['Explain the setup', 'Add a license']);
+  });
+
+  it.each([
+    ['GitHub', 'docs', '/a/b/tree/main/docs'],
+    ['Codeberg', 'docs', '/a/b/src/branch/main/docs'],
+    ['a tag on Codeberg', 'docs', '/a/b/src/tag/v1/docs'],
+    ['GitLab', 'docs', '/a/b/-/tree/main/docs?ref_type=heads'],
+    ['another host', 'LICENSE', 'https://gitee.example/a/b/blob/master/LICENSE'],
+    ['a folder inside others', 'guide', '/a/b/tree/main/docs/en/guide'],
+    ['folders shown as one', '<span>custom/</span>conf', '/a/b/tree/main/custom/conf'],
+    ['a branch with a slash', 'docs', '/a/b/tree/feat/new-page/docs'],
+    ['a slash at the end', 'docs/', '/a/b/tree/main/docs'],
+    ['a slash at the end of the address', 'docs', '/a/b/tree/main/docs/'],
+    ['spaces', 'Release notes', '/a/b/blob/main/Release%20notes'],
+    ['other scripts', '使用说明', '/a/b/blob/main/%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E'],
+  ])('are known by their link: %s', async (_name, name, href) => {
+    expect(await texts(link(name, href))).toEqual([]);
+  });
+
+  it('are known when the link is around the text, or out of the flow', async () => {
+    const href = '/a/b/tree/main/docs';
+    expect(await texts(`<a href="${href}" style="display:block"><div>docs</div></a>`)).toEqual([]);
+    expect(await texts(`<div><a href="${href}" style="position:absolute">docs</a></div>`)).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    ['another case', link('Docs', '/a/b/tree/main/docs'), 'Docs'],
+    ['a page that is not in a repository', link('docs', '/docs'), 'docs'],
+    ['a branch, not a file', link('main', '/a/b/tree/main'), 'main'],
+    ['a site with its own /src/', link('settings', '/src/app/settings'), 'settings'],
+    ['the end of a longer name', link('guide', '/a/b/tree/main/user-guide'), 'guide'],
+    ['a broken address', link('docs', '/a/b/tree/main/%E4%/docs'), 'docs'],
+    [
+      'a sentence around it',
+      '<p>Read the <a href="/a/b/tree/main/docs">docs</a> first.</p>',
+      'Read the docs first.',
+    ],
+    [
+      'code beside it',
+      '<p><a href="/a/b/tree/main/docs">docs</a> <code>build</code></p>',
+      'docs build',
+    ],
+  ])('are not taken for: %s', async (_name, markup, text) => {
+    expect(await texts(markup)).toEqual([text]);
+  });
+
+  it('do not lend their link to other words of the same parent', async () => {
+    expect(
+      await texts('<div>docs<p>A block between.</p><a href="/a/b/tree/main/docs">docs</a></div>'),
+    ).toEqual(['A block between.', 'docs']);
+  });
+
+  it('are looked for in a form whose field hides its own method', async () => {
+    document.body.innerHTML = '<form><input name="closest">Send it now</form>';
+    // What a browser does for `<input name="closest">`.
+    Object.defineProperty(document.querySelector('form'), 'closest', { value: {} });
+    const found = await discoverUnits(document.body, { readStyle });
+    expect(found.map((unit) => unit.seg.plain.trim())).toEqual(['Send it now']);
+  });
+
+  it.each([
+    ['their profile', 'btea', 'https://github.com/btea'],
+    ['their commits', 'claude', 'https://github.com/a/b/commits?author=claude'],
+    [
+      'the commits of a bot',
+      'renovate[bot]',
+      'https://github.com/a/b/commits?author=renovate%5Bbot%5D',
+    ],
+  ])('leave out the people beside them on GitHub, known by %s', async (_name, name, href) => {
+    expect(await texts(link(name, href))).toEqual([]);
+  });
+
+  it.each([
+    ['a page of another site', 'login', 'https://news.example/login'],
+    ['a page of GitHub', 'Pricing plans', 'https://github.com/pricing'],
+    ['a repository', 'awesome', 'https://github.com/a/awesome'],
+    ['the commits of someone else', 'History', 'https://github.com/a/b/commits?author=btea'],
+    ['a sentence with a name', 'btea opened this', 'https://github.com/btea'],
+  ])('do not leave out other links: %s', async (_name, name, href) => {
+    expect(await texts(link(name, href))).toEqual([name]);
+  });
+
+  it('are known in the title of their own page, and only there', async () => {
+    setURL('https://code.example/a/b/tree/main/docs');
+    expect(await texts('<h1>docs</h1><div>docs</div><h1>About docs</h1>')).toEqual([
+      'docs',
+      'About docs',
     ]);
   });
 });

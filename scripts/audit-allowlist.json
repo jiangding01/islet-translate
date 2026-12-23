@@ -1,4 +1,17 @@
 {
   "$comment": "High or critical advisories the runtime dependency audit lets through (scripts/check-audit.mjs). Each entry names one advisory by ID (never a package), says why it does not reach users, and expires: past that date the audit fails, so renewing is a deliberate change. An entry the audit no longer reports also fails, so remove it once upstream ships a fix.",
-  "advisories": []
+  "advisories": [
+    {
+      "id": "GHSA-42h4-gpjh-8xhf",
+      "package": "domutils",
+      "reason": "Excessive CPU use in removeSubsets() on crafted documents. It comes in only through wxt's linkedom (also under @wxt-dev/i18n), which parses the project's own HTML pages during the build; the extension package contains no domutils code. No fix for domutils 3, which linkedom's htmlparser2 10 needs. Re-check the build output before renewing.",
+      "expires": "2027-01-22"
+    },
+    {
+      "id": "GHSA-67qx-9g9r-35qr",
+      "package": "domutils",
+      "reason": "Memory exhaustion in getFeed() on crafted feeds. It comes in only through wxt's linkedom (also under @wxt-dev/i18n), which parses the project's own HTML pages during the build; the extension package contains no domutils code. No fix for domutils 3, which linkedom's htmlparser2 10 needs. Re-check the build output before renewing.",
+      "expires": "2027-01-22"
+    }
+  ]
 }

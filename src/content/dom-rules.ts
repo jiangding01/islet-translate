@@ -155,6 +155,10 @@ const SITE_SKIPS: readonly (readonly [string, string])[] = [
   ['claude.dev', '.efx-fig'],
   // The player's own captions change every few seconds; ours translate them (content/captions).
   ['www.youtube.com', '.ytp-caption-window-container'],
+  // Changed lines (old page, new page, its hunk headers) and the names of changed files. Not the
+  // new page's `.diff-text-cell`: review comments sit in it. A name's link has a class; a link in
+  // a readme to a heading that starts with "Diff" has the same address, but none.
+  ['github.com', '.blob-code,.diff-text,.diff-text-inner,a[class][href^="#diff-"]'],
 ];
 
 let siteSkipHost: string | undefined;
