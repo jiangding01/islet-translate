@@ -891,6 +891,64 @@ describe('the highlight box', () => {
     expect(p.box().hasAttribute('data-t')).toBe(true);
   });
 
+  it('follows a block the page moves by itself, without gliding, and rests while it holds', () => {
+    layout();
+    hits[CENTER()] = [el('a')];
+    const p = setup();
+    p.start();
+    p.key('ArrowUp');
+    expect(p.box().hasAttribute('data-t')).toBe(true);
+    // Nothing moved: the glide to the new block goes on, and nothing is written.
+    p.box().style.left = '1px';
+    runFrames();
+    runFrames();
+    expect(p.box().hasAttribute('data-t')).toBe(true);
+    expect(p.box().style.left).toBe('1px');
+    // A translation went in above it: no event says so.
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue({
+      left: 10,
+      top: 90,
+      width: 100,
+      height: 20,
+    } as DOMRect);
+    runFrames();
+    expect([p.box().style.left, p.box().style.top]).toEqual(['6px', '86px']);
+    expect(p.box().hasAttribute('data-t')).toBe(false);
+    // Over: no frame is asked for any more.
+    p.key('Escape');
+    runFrames();
+    expect(frames).toHaveLength(0);
+  });
+
+  it('is drawn in a new host too, the page having dropped the last one', () => {
+    layout();
+    hits[CENTER()] = [el('a')];
+    const p = setup();
+    p.start();
+    p.key('Escape');
+    p.host()?.remove();
+    p.start();
+    expect(p.box().style.top).toBe('46px');
+  });
+
+  it('is not drawn around a block the page hides, and returns with it', () => {
+    layout();
+    hits[CENTER()] = [el('a')];
+    const p = setup();
+    p.start();
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValueOnce({
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    } as DOMRect);
+    runFrames();
+    expect(p.box().hidden).toBe(true);
+    runFrames();
+    expect(p.box().hidden).toBe(false);
+    expect(p.box().style.top).toBe('46px');
+  });
+
   it('goes away when the block leaves the page', () => {
     hits[CENTER()] = [el('a')];
     const p = setup();

@@ -546,6 +546,23 @@ describe('region picker (PR4)', () => {
     h.assertNoErrors();
   });
 
+  it('stays around its block when the page puts text in above it', async () => {
+    await h.openPage('e2e-article.html');
+    await startPicking();
+    await hover('#coded');
+    await boxAround('#coded');
+    // No scroll, no resize, no pointer move: only the layout changes, as translations come in.
+    await h.evaluate(`(() => {
+      const added = document.createElement('div');
+      added.style.height = '60px';
+      document.querySelector('#intro').after(added);
+    })()`);
+    await boxAround('#coded');
+    await press({ key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor(async () => !(await isPicking()), { message: 'the picker to end' });
+    h.assertNoErrors();
+  });
+
   it('a click while picking follows no link: it picks the block under it', async () => {
     await h.openPage('e2e-article.html');
     const href = await h.evaluate<string>('location.href');

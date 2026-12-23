@@ -1193,6 +1193,320 @@ describe('card', () => {
     expect(t.host()).toBeNull();
   });
 
+  describe('the page laid out anew', () => {
+    const proto = () => Range.prototype as unknown as Record<string, unknown>;
+    /** The selection's lines, each [left, top, right]. */
+    const lines = (...at: [number, number, number][]) => {
+      proto().getClientRects = () =>
+        at.map(([left, top, right]) => ({
+          left,
+          top,
+          right,
+          bottom: top + 24,
+          width: right - left,
+          height: 24,
+        }));
+    };
+    const zone = (t: ReturnType<typeof setup>) => {
+      const { left, top } = (t.$('.zn') as HTMLElement).style;
+      return { x: Number.parseFloat(left), y: Number.parseFloat(top) };
+    };
+    const card = (t: ReturnType<typeof setup>) => {
+      const match = /translate\(([-\d.]+)px,([-\d.]+)px\)/.exec(t.$('.cw')?.style.transform ?? '');
+      return { x: Number(match?.[1]), y: Number(match?.[2]) };
+    };
+    const size = (width: number) => {
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(width);
+      vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(width);
+      window.dispatchEvent(new Event('resize'));
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it('the dot goes to the new end of the text, not along with the outline', async () => {
+      const { p } = page();
+      const t = setup();
+      await dot(t, snapshotOf(p, 8, 11));
+      t.run();
+      const before = zone(t);
+      // Wrapped: two lines, the last one short. The outline's right edge did not move.
+      lines([100, 200, 300], [100, 224, 160]);
+      window.dispatchEvent(new Event('resize'));
+      t.run();
+      expect(zone(t)).toEqual({ x: before.x - 140, y: before.y + 24 });
+    });
+
+    it('the dot is drawn anew when only the viewport changed: no bar across the page', async () => {
+      const { p } = page();
+      const t = setup();
+      size(1000);
+      lines([100, 200, 300]);
+      await dot(t, snapshotOf(p, 8, 11));
+      t.run();
+      const inset = () =>
+        /inset\([-\d.]+px ([-\d.]+)px [-\d.]+px ([-\d.]+)px/.exec(t.$('.sl')?.style.clipPath ?? '');
+      const width = (at: number) => at - Number(inset()?.[1]) - Number(inset()?.[2]);
+      expect(width(1000)).toBeCloseTo(10);
+      size(1500);
+      t.run();
+      expect(width(1500)).toBeCloseTo(10);
+    });
+
+    it('a dot held at the edge of a narrow window returns to the text in a wide one', async () => {
+      const { p } = page();
+      const t = setup();
+      size(300);
+      lines([100, 200, 299]);
+      await dot(t, { ...snapshotOf(p, 8, 11), anchor: { x: 299, y: 224 } });
+      t.run();
+      const before = zone(t);
+      size(1000);
+      t.run();
+      expect(zone(t).x).toBe(before.x + (299 + 7) - (300 - 12));
+    });
+
+    it('a card scrolled moves by the end of the text; wrapped anew, it is placed anew', async () => {
+      const { p } = page();
+      const t = setup();
+      lines([100, 200, 300], [100, 224, 160]);
+      t.card.open({
+        source: 'map',
+        selection: {
+          ...snapshotOf(p, 8, 11),
+          rect: { left: 100, top: 200, right: 300, bottom: 248 },
+          anchor: { x: 160, y: 248 },
+        },
+      });
+      t.run();
+      expect(card(t)).toEqual({ x: 167, y: 248 });
+      lines([120, 150, 320], [120, 174, 180]);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      expect(card(t)).toEqual({ x: 187, y: 198 });
+      // The last line is longer now, the outline as wide as before plus a line.
+      lines([120, 150, 320], [120, 174, 320], [120, 198, 220]);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      expect(card(t)).toEqual({ x: 227, y: 222 });
+    });
+
+    it('a card whose text now ends near the edge grows to the other side, on scroll or resize', async () => {
+      const { p } = page();
+      for (const type of ['scroll', 'resize']) {
+        const t = setup();
+        size(1000);
+        lines([100, 200, 300]);
+        t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+        t.run();
+        expect(card(t)).toEqual({ x: 307, y: 224 });
+        lines([100, 200, 900]);
+        window.dispatchEvent(new Event(type));
+        t.run();
+        // Its right corner on the dot: to the right there is no room.
+        expect(card(t)).toEqual({ x: 907 - 360, y: 224 });
+        t.card.dispose();
+      }
+    });
+
+    it('a scroll that moves nothing leaves a pointer resting on the dot to open it', async () => {
+      const { p } = page();
+      const t = setup();
+      lines([100, 200, 300]);
+      await dot(t, { ...snapshotOf(p, 8, 11), pointer: { x: 500, y: 400 } });
+      t.run();
+      const at = { clientX: 307, clientY: 224 };
+      window.dispatchEvent(new PointerEvent('pointermove', at));
+      t.$('.zn')?.dispatchEvent(new PointerEvent('pointerenter', at));
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      await t.advance(400);
+      expect(t.view()).toBe('card');
+    });
+
+    it('a selection known only by the pointer keeps its dot at the pointer', async () => {
+      const { p } = page();
+      const t = setup();
+      lines([100, 200, 300]);
+      const pointer = { x: 180, y: 210 };
+      await dot(t, { ...snapshotOf(p, 8, 11), pointer, anchor: pointer });
+      t.run();
+      const before = zone(t);
+      lines([100, 170, 300]);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      expect(zone(t)).toEqual({ x: before.x, y: before.y - 30 });
+    });
+
+    it('unpinned with its selection out of view, the card stays through scroll, resize and isle, and folds in place', async () => {
+      const { p } = page();
+      const t = setup();
+      size(1000);
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      t.run();
+      t.click('[data-act="pin"]');
+      lines([100, -60, 300]);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      t.click('[data-act="pin"]');
+      t.run();
+      const at = card(t);
+      lines([100, -90, 300]);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      await t.advance(200);
+      expect(t.view()).toBe('card');
+      expect(card(t)).toEqual(at);
+      // In view again: it does not jump to it either.
+      lines([100, 400, 300]);
+      window.dispatchEvent(new Event('scroll'));
+      size(1100);
+      t.run();
+      expect(card(t)).toEqual(at);
+      const isle = document.createElement('et-isle');
+      isle.setAttribute('data-et-rect', '1040,200,40,100');
+      cleanups.push(() => isle.remove());
+      document.documentElement.append(isle);
+      await t.advance(0);
+      t.run();
+      expect(card(t)).toEqual(at);
+      // A window too small for where it is takes it along.
+      size(420);
+      t.run();
+      expect(card(t).x).toBe(420 - 8 - 360);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      t.run();
+      const aura = /translate\(([-\d.]+)px,([-\d.]+)px\)/.exec(t.$('.au')?.style.transform ?? '');
+      expect(Number(aura?.[1]) + 12).toBeCloseTo(420 - 8 - 180);
+      expect(Number(aura?.[2]) + 12).toBeCloseTo(at.y + 20);
+    });
+
+    it('a card with no selection: centred again on resize, but not once it was pinned and let go', () => {
+      const t = setup();
+      size(1000);
+      t.card.open({ source: 'map' });
+      t.run();
+      expect(card(t).x).toBe(320);
+      size(1200);
+      t.run();
+      expect(card(t).x).toBe(420);
+      t.click('[data-act="pin"]');
+      t.click('[data-act="pin"]');
+      size(1400);
+      t.run();
+      expect(card(t).x).toBe(420);
+      // The next one starts over.
+      t.card.open({ source: 'maps' });
+      size(1000);
+      t.run();
+      expect(card(t).x).toBe(320);
+    });
+
+    it('pinned or left in place, the card narrows with a window narrower than itself', () => {
+      const t = setup();
+      size(1000);
+      t.card.open({ source: 'map' });
+      t.click('[data-act="pin"]');
+      size(300);
+      t.run();
+      expect(card(t).x).toBe(8);
+      expect((t.$('.cw') as HTMLElement).style.width).toBe('284px');
+      size(1000);
+      t.click('[data-act="pin"]');
+      size(320);
+      t.run();
+      expect(card(t).x).toBe(8);
+      expect((t.$('.cw') as HTMLElement).style.width).toBe('304px');
+    });
+
+    it('a card opened while the last one folds in place folds into its own dot', async () => {
+      const { p } = page();
+      const t = setup();
+      size(1000);
+      t.card.open({ source: 'maps' });
+      t.run();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      t.run(1);
+      lines([100, 200, 300]);
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      t.run();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      t.run();
+      const aura = /translate\(([-\d.]+)px,([-\d.]+)px\)/.exec(t.$('.au')?.style.transform ?? '');
+      expect([Number(aura?.[1]) + 12, Number(aura?.[2]) + 12]).toEqual([307, 224]);
+    });
+
+    it('a window change that leaves the selection out of view folds the card away; it may return', async () => {
+      const { p } = page();
+      const t = setup();
+      size(1000);
+      lines([100, 200, 300]);
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      t.run();
+      lines([100, 5000, 300]);
+      size(500);
+      t.run(1);
+      await t.advance(200);
+      t.run();
+      expect(t.host()).toBeNull();
+      lines([100, 300, 300]);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      expect(t.view()).toBe('dot');
+    });
+
+    it('a scrollbar come or gone (no resize event) redraws the dot at the next scroll', async () => {
+      const { p } = page();
+      const t = setup();
+      size(1000);
+      lines([100, 200, 300]);
+      await dot(t, snapshotOf(p, 8, 11));
+      t.run();
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(985);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      const inset = /inset\([-\d.]+px ([-\d.]+)px [-\d.]+px ([-\d.]+)px/.exec(
+        t.$('.sl')?.style.clipPath ?? '',
+      );
+      expect(985 - Number(inset?.[1]) - Number(inset?.[2])).toBeCloseTo(10);
+    });
+
+    it('left in place, then pinned and let go with its selection in view, it follows again', () => {
+      const { p } = page();
+      const t = setup();
+      size(1000);
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      t.run();
+      t.click('[data-act="pin"]');
+      lines([100, -60, 300]);
+      t.click('[data-act="pin"]');
+      t.click('[data-act="pin"]');
+      lines([100, 200, 300]);
+      t.click('[data-act="pin"]');
+      lines([100, 240, 300]);
+      size(1100);
+      t.run();
+      expect(card(t)).toEqual({ x: 307, y: 264 });
+    });
+
+    it('the next card after one left in place follows its selection again', async () => {
+      const { p, q } = page();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      t.run();
+      t.click('[data-act="pin"]');
+      lines([100, -60, 300]);
+      t.click('[data-act="pin"]');
+      t.run();
+      lines([100, 200, 300]);
+      await dot(t, snapshotOf(q, 0, 8));
+      t.run();
+      const before = zone(t);
+      lines([100, 180, 300]);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      expect(zone(t).y).toBe(before.y - 20);
+    });
+  });
+
   describe('scrolled out and back (parked)', () => {
     const proto = () => Range.prototype as unknown as Record<string, unknown>;
     const at = (top: number) => {
@@ -1651,6 +1965,20 @@ describe('card', () => {
     expect(speak?.getAttribute('aria-label')).toBe('这台设备没有可用的朗读语音');
     mute.click('[data-act="speak"]');
     expect(mute.synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('asks for voices again on the next card when there were none', async () => {
+    const { p, q } = page();
+    const voices: unknown[] = [];
+    const t = setup({ voices });
+    t.card.open({ source: SENTENCE, selection: snapshotOf(p) });
+    await t.advance(1100);
+    expect(t.$('[data-act="speak"]')?.getAttribute('aria-disabled')).toBe('true');
+    // The list came late.
+    voices.push('voice');
+    t.card.open({ source: 'It shows', selection: snapshotOf(q, 0, 8) });
+    await t.advance(0);
+    expect(t.$('[data-act="speak"]')?.getAttribute('aria-disabled')).toBe('false');
   });
 
   it('dispose removes everything, stops speech and closes the port', async () => {

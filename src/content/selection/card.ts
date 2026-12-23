@@ -29,6 +29,7 @@ import {
   type Box,
   CARD_MAX_HEIGHT,
   cardTop,
+  cardWidth,
   clampPinned,
   dotAt,
   estimateHeight,
@@ -98,6 +99,11 @@ interface Current {
   rect: Box;
   /** The last character's bottom right: the dot sits just right of it (see `dotAt`). */
   anchor: { x: number; y: number };
+  /**
+   * The anchor is where the pointer was released: the range only knows a shadow host, so
+   * nothing tells where the text ends, and the anchor just moves along with `rect`.
+   */
+  loose: boolean;
   /**
    * Where the pointer was released (a pointer selection only). Only the hover rule reads
    * it, once, when the dot first shows: a release on the dot does not arm it.
@@ -198,10 +204,16 @@ function readIsleRect(doc: Document): Box | undefined {
   return { left: x, top: y, right: x + w, bottom: y + h };
 }
 
+const hasSize = (rect: DOMRect) => rect.width > 0 || rect.height > 0;
+
+/** Equal but for rounding. */
+const sameSize = (a: Box, b: Box) =>
+  Math.abs(a.right - a.left - (b.right - b.left)) < 1 &&
+  Math.abs(a.bottom - a.top - (b.bottom - b.top)) < 1;
+
 function unionOf(rects: Iterable<DOMRect>): Box | undefined {
   let box: Box | undefined;
   for (const rect of rects) {
-    if (rect.width <= 0 && rect.height <= 0) continue;
     box = box
       ? {
           left: Math.min(box.left, rect.left),
@@ -334,6 +346,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   let frame = 0;
   let lastT = 0;
   let viewport: Size = { w: 1, h: 1 };
+  /** Unpinned with nothing to follow: the card stays where it was let go. */
+  let left = false;
 
   // ---- DOM ---------------------------------------------------------------------------
 
@@ -588,9 +602,13 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
 
   function onIsleMoved() {
     isleFrame = 0;
-    const cur = current;
-    // A pinned or detached card does not sit beside the selection: the isle is not its concern.
-    if (view !== 'card' || closing || pin || !cur || cur.detached) return;
+    // Where it does not sit beside the selection, the isle is not its concern.
+    if (view !== 'card' || closing || pin || !current || staysPut()) return;
+    replace(current);
+  }
+
+  /** The card beside the selection as it is now. */
+  function replace(cur: Current) {
     placement = placeFor(cur.rect);
     sizeCard();
     aim(GROW);
@@ -664,6 +682,13 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     return { w: Math.max(1, w), h: Math.max(1, h) };
   }
 
+  /** The shape is drawn from the viewport's far edges: anew when they moved, even if it did not. */
+  function refit() {
+    const { w, h } = viewport;
+    viewport = readViewport();
+    if (viewport.w !== w || viewport.h !== h) kick();
+  }
+
   /** Light or dark, judged by the page under (x, y) as the isle does; always written. */
   function probe(x: number, y: number) {
     if (!host) return;
@@ -711,6 +736,9 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     return placeCard(box, dotCenter(), natural, viewport, isle);
   }
 
+  /** An open card with no selection to follow: detached, or unpinned with its own out of view. */
+  const staysPut = () => view === 'card' && placement?.side === 'fixed';
+
   function listHeight(): number {
     const measured = els?.list.offsetHeight ?? 0;
     return measured > 0 ? measured : LIST_CHROME + LIST_ROW * (options?.options.length ?? 4);
@@ -752,13 +780,16 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     kick();
   }
 
-  /** Moves the whole shape by (dx, dy) at once (the page scrolled under it). */
-  function shift(dx: number, dy: number) {
-    springs.X.x += dx;
-    springs.X.t += dx;
-    springs.Y.x += dy;
-    springs.Y.t += dy;
+  /** Moves the whole shape to the target's place at once (the page moved under it), if it is off. */
+  function shift(): boolean {
+    const { x, y } = target();
+    if (x === springs.X.t && y === springs.Y.t) return false;
+    springs.X.x += x - springs.X.t;
+    springs.X.t = x;
+    springs.Y.x += y - springs.Y.t;
+    springs.Y.t = y;
     kick();
+    return true;
   }
 
   function setView(next: View, params: typeof GROW, from?: { x: number; y: number }) {
@@ -1353,6 +1384,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       range: snapshot?.range,
       rect,
       anchor,
+      loose: !!pointerAt && pointerAt.x === anchor.x && pointerAt.y === anchor.y,
       pointer: pointerAt,
       detached: !snapshot,
     };
@@ -1404,6 +1436,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     if (!current) return;
     clearTimeout(hoverTimer);
     clearTimeout(foldTimer);
+    foldAt = undefined;
     closing = false;
     const wasGone = view === 'gone';
     mount();
@@ -1414,6 +1447,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     placement = cur.detached ? placeDetached(natural, viewport) : placeFor(cur.rect);
     pin = undefined;
     pinned = false;
+    left = false;
     sourceOpen = false;
     // A new card: "这次用 X" was the last card's.
     engineOverride = undefined;
@@ -1424,7 +1458,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     renderAll();
     translate();
     void loadEngines();
-    if (voices === undefined) {
+    // None yet: the list may have come since.
+    if (!voices) {
       void speech.available().then((ok) => {
         voices = ok;
         renderFooter();
@@ -1457,7 +1492,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       setView('gone', SHRINK);
       return;
     }
-    if (pin || current?.detached) {
+    if (pin || staysPut()) {
       const rect = cardRect();
       foldAt = { x: rect.x + rect.w / 2, y: rect.y + 20 };
     }
@@ -1478,37 +1513,48 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     );
   }
 
-  /** Moves `cur`'s rectangle and dot anchor to `box`; returns how far it moved. */
-  function track(cur: Current, box: Box): { dx: number; dy: number } {
-    const dx = box.right - cur.rect.right;
-    const dy = box.top - cur.rect.top;
-    cur.rect = box;
-    cur.anchor = { x: cur.anchor.x + dx, y: cur.anchor.y + dy };
-    return { dx, dy };
+  /**
+   * Where the selection is now. The anchor is read anew from its last line: text laid out anew
+   * ends elsewhere, however little its outline moved.
+   */
+  function locate({ range, rect: was, anchor, loose }: Current) {
+    const rects = [...(range?.getClientRects?.() ?? [])].filter(hasSize);
+    const rect = unionOf(rects);
+    const last = rects.at(-1);
+    if (!rect || !last) return undefined;
+    return {
+      rect,
+      anchor: loose
+        ? { x: anchor.x + rect.right - was.right, y: anchor.y + rect.top - was.top }
+        : { x: last.right, y: last.bottom },
+    };
   }
 
   /**
-   * The page scrolled: the dot and an unpinned card follow the selection. Out of view,
-   * they fold away and park (not a close: the selection may come back).
+   * The page scrolled, or the window changed under the dot: the dot and an unpinned card follow
+   * the selection. Out of view, they fold away and park (not a close: it may come back).
    */
   function follow() {
     followFrame = 0;
     const cur = current;
-    if (!cur?.range || view === 'gone' || closing || pin) return;
-    const box = unionOf(cur.range.getClientRects?.() ?? []);
-    viewport = readViewport();
-    if (!box || isOutOfView(box, viewport)) {
+    if (!cur?.range || view === 'gone' || closing || pin || staysPut()) return;
+    const at = locate(cur);
+    refit();
+    if (!at || isOutOfView(at.rect, viewport)) {
       close(false);
       park(cur);
       return;
     }
-    if (box.right === cur.rect.right && box.top === cur.rect.top) return;
-    const before = target();
-    const { dx } = track(cur, box);
-    if (placement && placement.side !== 'fixed') placement = { ...placement, x: placement.x + dx };
-    const after = target();
+    const { rect: was, anchor } = cur;
+    Object.assign(cur, at);
+    if (view === 'card' && !sameSize(was, at.rect)) {
+      // Laid out anew, not just moved: the old place beside it may be off the page.
+      replace(cur);
+      return;
+    }
+    if (placement) placement = { ...placement, x: placement.x + at.anchor.x - anchor.x };
+    if (!shift()) return;
     placeZone();
-    shift(after.x - before.x, after.y - before.y);
     // Moved under a resting pointer: Chrome sends pointerenter without the pointer moving.
     // That is no visit; it must be seen leaving first, as when the dot appears.
     if (view === 'dot' && pointer && onDot(pointer)) {
@@ -1540,11 +1586,11 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     if (!cur?.range || cur !== current) return unpark();
     // Still folding: the next scroll looks again.
     if (view !== 'gone') return;
-    const box = unionOf(cur.range.getClientRects?.() ?? []);
+    const at = locate(cur);
     viewport = readViewport();
-    if (!box || isOutOfView(box, viewport)) return;
+    if (!at || isOutOfView(at.rect, viewport)) return;
     unpark();
-    track(cur, box);
+    Object.assign(cur, at);
     // Back in view: the dot only; the card (and its request) waits for the user.
     showDotView();
   }
@@ -1561,14 +1607,16 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       if (placement) placement = { ...placement, maxH: kept.maxH };
     } else {
       pinned = false;
-      const box = current?.range ? unionOf(current.range.getClientRects?.() ?? []) : undefined;
-      if (current && box && !isOutOfView(box, viewport)) {
+      const at = current && locate(current);
+      if (current && at && !isOutOfView(at.rect, viewport)) {
         // Scrolled while pinned: the dot (and so the card's corner) moves with it.
-        track(current, box);
-        placement = placeFor(box);
+        Object.assign(current, at);
+        placement = placeFor(at.rect);
+        left = false;
       } else if (pin && placement) {
         // Nothing left to follow: it stays where it is.
         placement = { ...placement, x: pin.x, y: pin.y, side: 'fixed' };
+        left = true;
       }
       pin = undefined;
     }
@@ -1874,17 +1922,28 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     if (!parkFrame && parked) parkFrame = raf(checkParked);
   };
   const onResize = () => {
-    viewport = readViewport();
-    if (view !== 'card' || closing) return;
-    if (pin && placement) {
-      const kept = clampPinned(pin.x, pin.y, placement.w, viewport);
-      pin = { x: kept.x, y: kept.y };
-      placement = { ...placement, maxH: kept.maxH };
-    } else if (current && !current.detached) {
-      const box = current.range ? unionOf(current.range.getClientRects?.() ?? []) : undefined;
-      if (box) track(current, box);
+    refit();
+    if (view !== 'card') {
+      onScroll();
+      return;
+    }
+    if (placement && (pin || left)) {
+      const { x, y } = pin ?? placement;
+      const w = cardWidth(viewport);
+      const kept = clampPinned(x, y, w, viewport);
+      placement = { ...placement, w, ...kept };
+      if (pin) pin = { x: kept.x, y: kept.y };
+    } else if (!current || current.detached) placement = placeDetached(natural, viewport);
+    else {
+      const at = locate(current);
+      if (at && isOutOfView(at.rect, viewport)) {
+        close(false);
+        park(current);
+        return;
+      }
+      Object.assign(current, at);
       placement = placeFor(current.rect);
-    } else placement = placeDetached(natural, viewport);
+    }
     renderAll();
     aim(GROW);
   };
