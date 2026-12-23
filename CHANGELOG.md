@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+## [0.8.1] - 2026-12-23
+
+### 本版要点
+- 不该翻译的不再翻译：GitHub、GitLab 等网站的文件名、提交编号保持原样；GitHub 的用户名和代码改动行也不再翻译，看代码改动时能省下大量翻译用量。
+- 弹窗里也能划词：在网页的对话框、弹出层里划词，小点和卡片看得见、点得到，按 Esc 先关卡片，不会连网页的对话框一起关掉。
+- 长页面翻译更稳：用较慢的 AI 模型时，后面的段落不再没轮到就超时；切到别的标签页也不会中断；额度用完或限流时马上说明原因。
+- 灵岛和设置页更可靠：有段落没译出时，灵岛的小点会显示叹号；设置没存上时，会一直提示原因并保留输入；对话框的按钮不再落到屏幕外。
+
 ### 修复
 - 代码托管网站的文件列表里，文件名和目录名不再被翻译（以前 `.claude` 会变成「.克劳德」，`docs` 会变成「文档」），GitHub、GitLab、Gitee、Codeberg 都适用；提交说明、README 和评论照常翻译。其他网页上单独成段的文件路径（如 `docs/guide.md`）也保持原样（#131）。
 - 提交编号（如 `034c7fc`）和 GitHub 上带链接的用户名（如 `claude`）不再被翻译（#131）。
@@ -414,7 +422,8 @@
 ### 文档
 - 2026-11-12：整理分模块技术方案 `docs/design/00–15`，把前期逆向研究资料归档。
 
-[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.8.0...HEAD
+[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/jiangding01/islet-translate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jiangding01/islet-translate/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jiangding01/islet-translate/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/jiangding01/islet-translate/compare/v0.5.0...v0.6.0

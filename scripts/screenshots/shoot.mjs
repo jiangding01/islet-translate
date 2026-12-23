@@ -342,6 +342,10 @@ async function main() {
 
     if (shots.has('options')) {
       await viewport(OPTIONS_VIEW);
+      // The README shows Settings in the dark theme, whatever this computer uses.
+      await page.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+      });
       await navigate(`chrome-extension://${extensionId}/options.html`);
       // Section names come from the interface locale's own copy, so match by position.
       const sections = await evaluate(
