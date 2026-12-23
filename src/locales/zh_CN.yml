@@ -58,7 +58,7 @@ errors:
     unauthorized: 密钥无效或没有访问权限。请检查密钥后重试。
     localOriginRejected: 本地服务拒绝了扩展的请求。如果是 Ollama，需要把环境变量 OLLAMA_ORIGINS 设为 chrome-extension://*，再彻底退出并重新打开 Ollama。
     notFound: 接口地址或模型不存在。请检查接口地址和模型名称。
-    quotaExceeded: 该服务的额度已用完。请充值，或换一个翻译服务。
+    quotaExceeded: 该服务的额度已用完。请充值、等额度恢复，或换一个翻译服务。
     serverError: 翻译服务暂时出错。请稍后重试，或换一个翻译服务。
     outputTruncated: 译文超出模型的输出长度，被截断了。请缩小翻译范围，或换一个模型。
     contentBlocked: 这段内容被翻译服务的安全策略拦截，无法翻译。

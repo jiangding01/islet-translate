@@ -216,6 +216,11 @@ export interface TranslateRequest {
    */
   noCache?: true;
   /**
+   * Only wanted now (captions): counts its time limit from the request and fails at once on a
+   * long rate limit, as a `stream` request does; the caller asks again itself.
+   */
+  live?: true;
+  /**
    * `polish` (M4-E2): rewrite the item in its own language with the polish prompt; AI engines
    * only (`config/polish-needs-ai`). Needs `stream`, `noCache` and a single item; no
    * same-language skip, glossary or style.

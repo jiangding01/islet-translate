@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { collect, jsonResponse, makeCtx, mockFetch } from '../test-utils';
+import type { ProviderEvent } from '../types';
 import { createGoogleAdapter } from './google';
 
 const adapter = createGoogleAdapter();
@@ -9,6 +10,12 @@ const call = (fn: ReturnType<typeof mockFetch>, index: number) => {
   const [url, init] = fn.mock.calls[index] as unknown as [string, RequestInit];
   return { url, init };
 };
+
+/** The items by position: those that need no second request come first. */
+const inOrder = (events: ProviderEvent[]) =>
+  events
+    .flatMap((event) => (event.type === 'item' ? [event] : []))
+    .sort((a, b) => a.index - b.index);
 
 describe('google adapter', () => {
   it('exposes mt limits', () => {
@@ -149,8 +156,7 @@ describe('google adapter', () => {
       collect(
         adapter.translate(batch, makeCtx({ fetch: fetchImpl, source: 'auto', target: 'zh-CN' })),
       );
-    const texts = (events: Awaited<ReturnType<typeof runZh>>) =>
-      events.map((e) => (e.type === 'item' ? e.text : ''));
+    const texts = (events: Awaited<ReturnType<typeof runZh>>) => inOrder(events).map((e) => e.text);
 
     it('retries only the echoed item on the single endpoint and takes the better answer', async () => {
       const fn = mockFetch(
@@ -234,8 +240,7 @@ describe('google adapter', () => {
           }),
         ),
       );
-    const texts = (events: Awaited<ReturnType<typeof runZh>>) =>
-      events.map((e) => (e.type === 'item' ? e.text : ''));
+    const texts = (events: Awaited<ReturnType<typeof runZh>>) => inOrder(events).map((e) => e.text);
 
     it('sends the broken items once more as HTML and takes the restored tags', async () => {
       const fn = mockFetch(
@@ -438,5 +443,81 @@ describe('google adapter: glossary term marks (M4-C)', () => {
       { type: 'item', index: 0, text: '<t0>Sonnet</t0> is good' },
       { type: 'item', index: 1, text: '<g0>A</g0> 好' },
     ]);
+  });
+});
+
+describe('google adapter: what needs no second request', () => {
+  const ECHO = 'This whole sentence should have been translated already';
+  const LINKED = 'Read the <t0>full report</t0> today.';
+  const LONG = `${ECHO.repeat(88)} <t0>link</t0>`;
+
+  /** Answers the first request at once and holds the later ones until released. */
+  async function firstItems(batch: string[], answers: string[], later: Response[]) {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return jsonResponse(answers.map((text) => [text, 'en']));
+      await held;
+      const next = later.shift();
+      if (!next) throw new Error('unexpected fetch');
+      return next;
+    }) as unknown as typeof fetch;
+    const events: ProviderEvent[] = [];
+    const done = (async () => {
+      const ctx = makeCtx({ fetch: fetchImpl, source: 'auto', target: 'zh-CN' });
+      for await (const event of adapter.translate(batch, ctx)) events.push(event);
+    })();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const early = [...events];
+    release();
+    await done;
+    return { early, events, calls };
+  }
+  const indices = (events: ProviderEvent[]) =>
+    events.map((event) => (event.type === 'item' ? event.index : -1));
+
+  it('is handed over while the echoes and the lost tags are asked again', async () => {
+    const { early, events, calls } = await firstItems(
+      [ECHO, 'Hello', LINKED, 'World'],
+      [ECHO, '你好', '今天阅读完整报告。', '世界'],
+      [
+        jsonResponse([[['整句已经译好了', ECHO]]]),
+        jsonResponse(['今天阅读<a id="t0">完整报告</a>。']),
+      ],
+    );
+    expect(calls).toBe(3);
+    expect(indices(early)).toEqual([1, 3]);
+    expect(indices(events).sort()).toEqual([0, 1, 2, 3]);
+    expect(inOrder(events).map((event) => event.text)).toEqual([
+      '整句已经译好了',
+      '你好',
+      '今天阅读<t0>完整报告</t0>。',
+      '世界',
+    ]);
+  });
+
+  it('includes no item that may still be repaired, and hands each over once', async () => {
+    // Echoed but too long to ask alone, and its tags are lost: HTML mode may restore it.
+    expect(encodeURIComponent(LONG).length).toBeGreaterThan(6000);
+    const { early, events, calls } = await firstItems(
+      [LONG, 'Hello'],
+      [LONG.replace(/<[^>]+>/g, ''), '你好'],
+      [jsonResponse(['译文 <a id="t0">链接</a>'])],
+    );
+    expect(calls).toBe(2);
+    expect(indices(early)).toEqual([1]);
+    expect(indices(events).sort()).toEqual([0, 1]);
+    expect(inOrder(events)[0]?.text).toBe('译文 <t0>链接</t0>');
+  });
+
+  it('includes an echo too long to ask alone, when it has no tags to repair', async () => {
+    const long = ECHO.repeat(130);
+    const { early, calls } = await firstItems([long, 'Hello'], [long, '你好'], []);
+    expect(calls).toBe(1);
+    expect(indices(early)).toEqual([0, 1]);
   });
 });

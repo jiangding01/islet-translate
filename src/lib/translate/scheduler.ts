@@ -25,7 +25,12 @@ interface KindLimits {
   headerTimeoutMs: number;
   /** LLM streams: idle gap allowed between chunks, counted from the first chunk. */
   idleTimeoutMs: number | undefined;
-  /** Per segment, from submission: covers queueing, retries, splits and fallbacks. */
+  /** Page work: longest wait in line, from submission to the first start. */
+  queueMs: number;
+  /**
+   * Per segment: covers retries, splits and fallbacks. Page work counts from the first start,
+   * so a long queue costs nothing; what someone waits for (Task.awaited) from submission.
+   */
   deadlineMs: number;
 }
 
@@ -35,6 +40,7 @@ export const SCHEDULER_LIMITS: Readonly<Record<Kind, KindLimits>> = {
     intervalMs: 50,
     headerTimeoutMs: 15_000,
     idleTimeoutMs: undefined,
+    queueMs: 30_000,
     deadlineMs: 30_000,
   },
   llm: {
@@ -42,6 +48,9 @@ export const SCHEDULER_LIMITS: Readonly<Record<Kind, KindLimits>> = {
     intervalMs: 200,
     headerTimeoutMs: 25_000,
     idleTimeoutMs: 60_000,
+    // A page keeps up to about 18 batches going, three at a time: the last ones wait for five
+    // rounds of at most `deadlineMs`.
+    queueMs: 900_000,
     deadlineMs: 180_000,
   },
 };
@@ -68,6 +77,8 @@ export const RETRY_JITTER = 0.1;
 export const REVOKED_LIMIT = 500;
 /** Cooldown after a 429 without `retry-after`. */
 export const DEFAULT_COOLDOWN_MS = 2000;
+/** A rate limit that asks for more than this is reported at once to someone who waits. */
+export const MAX_AWAITED_PAUSE_MS = 5000;
 /** Defensive ceiling for any cooldown, whatever the error says. */
 export const MAX_COOLDOWN_MS = MAX_RETRY_AFTER_MS;
 
@@ -103,7 +114,12 @@ export interface ScheduleRequest {
    * caching.
    */
   persist?: (entries: CacheEntry[]) => unknown;
-  /** Shorter segment deadline than the adapter kind's default (connection tests). */
+  /**
+   * Someone waits for the answer: see Task.awaited. Implied by streams and `deadlineMs`; set for
+   * live batches (captions).
+   */
+  awaited?: boolean;
+  /** Shorter deadline than the adapter kind's default, from submission (connection tests). */
   deadlineMs?: number;
   /**
    * Increments of a segment this submission started, coalesced (SCHEDULER_STREAM).
@@ -162,7 +178,12 @@ interface Task {
   persist: ScheduleRequest['persist'];
   /** When it was submitted. */
   since: number;
-  deadline: number;
+  /**
+   * Someone waits for the answer (streams, connection tests, captions): one deadline from submission,
+   * and no sitting out a long rate limit. Told apart from `stream`, which `promote` also sets
+   * on a page job.
+   */
+  awaited: boolean;
   /** Set for interactive (stream) submissions. */
   stream: StreamSink | undefined;
 }
@@ -182,6 +203,9 @@ interface Job {
   probe: boolean;
   epoch: number;
   controller: AbortController | undefined;
+  /** Ran at least once; a half of a split has, with its parent. */
+  started: boolean;
+  deadline: number;
   deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   retryTimer: ReturnType<typeof setTimeout> | undefined;
 }
@@ -298,10 +322,11 @@ function createAttemptFetch(
  * - per-kind concurrency and start interval; a slot is released only after the
  *   attempt's fetches have settled, never early on abort or timeout;
  * - header timeout per fetch, idle timeout for LLM streams, and a per-segment
- *   deadline shared by retries, splits and Google's per-item fallback;
+ *   deadline shared by retries, splits and Google's per-item fallback; page work has a
+ *   separate limit for the time in line before it;
  * - at most one retry of retryable errors (1s × 2^n + 0–10% jitter, or retryAfterMs);
  * - per-cooldown-key pause after a 429 (at most 60s), then one probe at a time
- *   until a probe succeeds;
+ *   until a probe succeeds; what someone waits for fails at once if the pause is long;
  * - round-robin across callers; interactive (stream) jobs go first, alone, skip the
  *   start interval (without moving it for page jobs) and may use the reserved LLM slot;
  * - segment-level dedupe by cache key, subscriptions counted per segment;
@@ -432,6 +457,19 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
     );
   }
 
+  /** Tells those who wait for an answer about a long pause for a rate limit, now. */
+  function refuseHeld() {
+    const time = now();
+    for (const job of [...queues.values()].flat()) {
+      if (!job.task.awaited) continue;
+      const { cooldownUntil, error } = cooldownState(job.task.cooldownKey);
+      const left = cooldownUntil - time;
+      if (error && left > MAX_AWAITED_PAUSE_MS) {
+        settle(job, () => failure({ ...error, retryAfterMs: left }));
+      }
+    }
+  }
+
   function pump() {
     if (pumping) {
       pumpAgain = true;
@@ -441,6 +479,7 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
     try {
       do {
         pumpAgain = false;
+        refuseHeld();
         for (;;) {
           const { job, wakeAt } = pick();
           if (!job) {
@@ -457,7 +496,13 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
 
   // ------------------------------------------------------------ jobs
 
-  function createJob(task: Task, members: Segment[]): Job {
+  function setDeadline(job: Job, deadline: number) {
+    clearTimeout(job.deadlineTimer);
+    job.deadline = deadline;
+    job.deadlineTimer = setTimeout(() => expire(job), Math.max(0, deadline - now()));
+  }
+
+  function createJob(task: Task, members: Segment[], deadline: number, started = false): Job {
     const job: Job = {
       task,
       segments: members,
@@ -466,11 +511,13 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
       probe: false,
       epoch: 0,
       controller: undefined,
+      started,
+      deadline,
       deadlineTimer: undefined,
       retryTimer: undefined,
     };
     for (const segment of members) segment.job = job;
-    job.deadlineTimer = setTimeout(() => expire(job), Math.max(0, task.deadline - now()));
+    setDeadline(job, deadline);
     return job;
   }
 
@@ -510,7 +557,7 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
     for (const segment of job.segments) resolveSegment(segment, outcomeFor(segment));
   }
 
-  /** Segment deadline reached: abort whatever is running and fail every segment. */
+  /** Time is up, in line or running: abort whatever is running and fail every segment. */
   function expire(job: Job) {
     if (job.state === 'done') return;
     if (job.state === 'running') job.controller?.abort();
@@ -541,6 +588,10 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
     if (job.probe) cooldown.probeInFlight = true;
     job.epoch = cooldown.epoch;
     job.state = 'running';
+    if (!job.started) {
+      job.started = true;
+      if (!job.task.awaited) setDeadline(job, now() + SCHEDULER_LIMITS[kind].deadlineMs);
+    }
     void execute(job);
   }
 
@@ -720,8 +771,10 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
     if (error.retryable && job.retries < MAX_RETRIES) {
       const delay =
         error.retryAfterMs ?? RETRY_BASE_MS * 2 ** job.retries * (1 + random() * RETRY_JITTER);
-      if (now() + delay >= job.task.deadline) {
-        // Not enough time left for another attempt: this one's error is the reason.
+      const tooLong =
+        job.task.awaited && error.kind === 'rate-limit' && delay > MAX_AWAITED_PAUSE_MS;
+      if (tooLong || now() + delay >= job.deadline) {
+        // Not enough time left (or patience) for another attempt: this one's error is the reason.
         settle(job, () => failure(error));
         return;
       }
@@ -781,7 +834,7 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
         for (const segment of half) release(segment);
         continue;
       }
-      enqueue(createJob(job.task, half), true);
+      enqueue(createJob(job.task, half, job.deadline, true), true);
     }
   }
 
@@ -808,6 +861,13 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
     if (signal.aborted) {
       return request.segments.map(() => Promise.resolve(failure(abortedError())));
     }
+    const awaited = interactive || request.deadlineMs !== undefined || request.awaited === true;
+    const limits = SCHEDULER_LIMITS[adapter.kind];
+    const deadline =
+      now() +
+      (awaited
+        ? Math.min(request.deadlineMs ?? Number.POSITIVE_INFINITY, limits.deadlineMs)
+        : limits.queueMs);
     const task: Task = {
       caller: request.caller,
       cooldownKey: request.cooldownKey ?? request.engine,
@@ -815,12 +875,7 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
       context: request.context,
       persist: request.persist,
       since: now(),
-      deadline:
-        now() +
-        Math.min(
-          request.deadlineMs ?? Number.POSITIVE_INFINITY,
-          SCHEDULER_LIMITS[adapter.kind].deadlineMs,
-        ),
+      awaited,
       stream: interactive
         ? { signal, onDelta: request.onDelta, onReset: request.onReset }
         : undefined,
@@ -864,11 +919,12 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
         createJob(
           task,
           group.flatMap((index) => rest[index] ?? []),
+          deadline,
         ),
         false,
       );
     }
-    for (const segment of alone.reverse()) enqueue(createJob(task, [segment]), true);
+    for (const segment of alone.reverse()) enqueue(createJob(task, [segment], deadline), true);
 
     const onAbort = () => {
       const error = abortedError();

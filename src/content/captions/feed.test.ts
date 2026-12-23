@@ -45,7 +45,13 @@ describe('what is sent', () => {
     const { feed, sent } = start();
     feed.pump(12 * SEC, 1);
     expect(sent.map((request) => request.ids)).toEqual([ids(2, 14)]);
-    expect(sent[0]?.payload).toMatchObject({ source: 'en', target: 'zh-CN', engine: 'google' });
+    expect(sent[0]?.payload).toMatchObject({
+      source: 'en',
+      target: 'zh-CN',
+      engine: 'google',
+      // A long rate limit is told at once: the feed has its own notice and its own wait.
+      live: true,
+    });
     feed.pump(12 * SEC, 1);
     expect(sent).toHaveLength(1);
   });

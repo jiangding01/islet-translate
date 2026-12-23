@@ -93,6 +93,13 @@ function fitsSingle(text: string): boolean {
   return encodeURIComponent(text).length <= SINGLE_MAX_ENCODED_BYTES;
 }
 
+/** An echo that can be asked again alone. */
+const worthRetry = (source: string, text: string, ctx: ProviderContext): boolean =>
+  isEchoedTranslation(source, text, ctx) && fitsSingle(source);
+
+const lostTags = (source: string, text: string): boolean =>
+  hasTags(source) && !tagsIntact(source, text);
+
 /**
  * translate_a/t sometimes answers 200 with sentences left in the source language.
  * Each such item gets one more try on translate_a/single: its answer replaces the
@@ -103,8 +110,7 @@ async function retryEchoed(batch: string[], texts: string[], ctx: ProviderContex
   const result = [...texts];
   for (const [index, source] of batch.entries()) {
     const text = result[index];
-    if (text === undefined || !fitsSingle(source)) continue;
-    if (!isEchoedTranslation(source, text, ctx)) continue;
+    if (text === undefined || !worthRetry(source, text, ctx)) continue;
     let retried: string;
     try {
       retried = await single(source, ctx);
@@ -132,7 +138,7 @@ async function repairTags(batch: string[], texts: string[], ctx: ProviderContext
   let chars = 0;
   for (const [index, source] of batch.entries()) {
     const text = result[index];
-    if (text === undefined || !hasTags(source) || tagsIntact(source, text)) continue;
+    if (text === undefined || !lostTags(source, text)) continue;
     const html = toHtml(source);
     // One request only: items beyond the size limit keep their first answer.
     if (!html || chars + html.length > LIMITS.maxChars) continue;
@@ -215,8 +221,16 @@ async function* translate(batch: string[], ctx: ProviderContext): AsyncGenerator
   }
   const attempt = await primary(batch, ctx);
   if (attempt.ok) {
+    // Good answers do not wait for the requests that follow for the others.
+    const held = new Set<number>();
+    for (const [index, text] of attempt.texts.entries()) {
+      const source = batch[index] ?? '';
+      if (worthRetry(source, text, ctx) || lostTags(source, text)) held.add(index);
+      else yield { type: 'item', index, text };
+    }
+    if (held.size === 0) return;
     const texts = await repairTags(batch, await retryEchoed(batch, attempt.texts, ctx), ctx);
-    for (const [index, text] of texts.entries()) yield { type: 'item', index, text };
+    for (const index of held) yield { type: 'item', index, text: texts[index] ?? '' };
     return;
   }
   if (!attempt.fallback) throw attempt.error;

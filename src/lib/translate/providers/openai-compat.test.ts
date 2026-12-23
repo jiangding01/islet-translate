@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { normalizeBaseURL } from '@/lib/endpoint';
 import {
   collect,
@@ -147,6 +147,12 @@ describe('openai-compat adapter', () => {
       code: 'provider/local-origin-rejected',
       retryable: false,
     });
+    const cancelled = vi.fn();
+    const refused = new Response(new ReadableStream({ cancel: cancelled }), { status: 403 });
+    await expect(run(mockFetch(refused), local)).rejects.toMatchObject({
+      code: 'provider/local-origin-rejected',
+    });
+    expect(cancelled).toHaveBeenCalled();
     // A remote 403 and a local 401 stay key problems.
     await expect(run(mockFetch(new Response('', { status: 403 })))).rejects.toMatchObject({
       code: 'provider/unauthorized',

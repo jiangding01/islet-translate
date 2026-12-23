@@ -64,7 +64,7 @@ errors:
     unauthorized: The API key is invalid or doesn't have access. Check the key and try again.
     localOriginRejected: The local service blocked the extension's request. For Ollama, set the OLLAMA_ORIGINS environment variable to chrome-extension://*, then quit Ollama completely and reopen it.
     notFound: The API URL or model doesn't exist. Check both and try again.
-    quotaExceeded: This service's quota has run out. Add credit, or switch to another service.
+    quotaExceeded: This service's quota has run out. Add credit, wait for it to reset, or switch to another service.
     serverError: The translation service is having problems. Try again later, or switch to another service.
     outputTruncated: The translation exceeded the model's output limit and was cut off. Translate a smaller part, or switch to another model.
     contentBlocked: The translation service's safety filter blocked this content, so it can't be translated.

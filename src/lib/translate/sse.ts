@@ -1,5 +1,8 @@
-import { isAppError } from '@/lib/errors';
+import { appError, isAppError } from '@/lib/errors';
 import { abortedError, fetchFailedError, timeoutError } from './providers/errors';
+
+/** Ceiling on one event still coming in; a whole answer stays below MAX_LLM_OUTPUT_CHARS. */
+export const MAX_SSE_EVENT_CHARS = 1_000_000;
 
 export interface SseOptions {
   signal?: AbortSignal;
@@ -27,7 +30,7 @@ async function readWithIdle(
 /**
  * Yields the `data` payload of each server-sent event. Handles LF/CR/CRLF,
  * comments, multi-line data and events split across chunks. Cancels the body
- * when the consumer stops early, on abort and on idle timeout.
+ * when the consumer stops early, on abort, on idle timeout and past MAX_SSE_EVENT_CHARS.
  */
 export async function* readSse(
   response: Response,
@@ -39,12 +42,14 @@ export async function* readSse(
   const decoder = new TextDecoder();
   let buffer = '';
   let dataLines: string[] = [];
+  let dataChars = 0;
   let received = false;
 
   function* flushEvent(): Generator<string> {
     if (dataLines.length > 0) {
       const data = dataLines.join('\n');
       dataLines = [];
+      dataChars = 0;
       yield data;
     }
   }
@@ -59,7 +64,10 @@ export async function* readSse(
       const field = colon === -1 ? line : line.slice(0, colon);
       let value = colon === -1 ? '' : line.slice(colon + 1);
       if (value.startsWith(' ')) value = value.slice(1);
-      if (field === 'data') dataLines.push(value);
+      if (field === 'data') {
+        dataLines.push(value);
+        dataChars += value.length;
+      }
     }
   }
 
@@ -82,6 +90,10 @@ export async function* readSse(
       const lines = complete.split(/\r\n|\n|\r/);
       buffer = lines.pop() + buffer.slice(buffer.length - hold);
       for (const line of lines) yield* processLine(line);
+      // Neither retried nor split: more requests would only bring more of the same.
+      if (buffer.length + dataChars > MAX_SSE_EVENT_CHARS) {
+        throw appError('provider', 'provider/server-error', 'Stream event is too long');
+      }
     }
     buffer += decoder.decode();
     for (const line of buffer.split(/\r\n|\n|\r/)) yield* processLine(line);

@@ -1,4 +1,4 @@
-<!-- handoff: head=b52c59d branch=fix/overlay-position updated=2026-12-23T15:15:00+08:00 by=claude-opus-5-6 -->
+<!-- handoff: head=3d03f82 branch=fix/batch-c-requests updated=2026-12-23T16:16+08:00 by=claude-opus-5-6 -->
 # HANDOFF：译屿 / Islet Translate
 
 > 本文给接手的 Agent 或开发者用，按顺序读完即可开工。与其他文档冲突时，以本文和第 2 节「文档地位」表中的权威文档为准。本文只写现状，不写流水账：进度写进 `CHANGELOG.md` 和 [`docs/history.md`](docs/history.md)。
@@ -16,7 +16,7 @@
 - 明确不做：账户、登录、订阅/会员、短码、Coco 等依赖账户的服务端接口（只保留 `AuthState` 恒匿名、`getTier()` 全放行、provider 注册表 3 个扩展点）；网页正文的文章模式；不常驻悬浮球；不兼容其他翻译扩展的私有类名。
 
 ## 2. 当前状态
-- 当前分支：`main`，没有进行中的开发分支。最近完成：批次 D 的 PR 3，小点、卡片和选择框跟上页面变化，朗读可用性会重查（#134）；PR 2，灵岛该收起时收起、被网页删掉能回来、失败有播报和叹号（#133）；PR 1，浮层在网页的对话框、弹出层里看得见、点得到，操作不外漏（#132，方案 [`docs/plans/batch-d-overlays.md`](docs/plans/batch-d-overlays.md)）。之前完成的：代码托管网站的文件名、目录名、提交编号，以及 GitHub 的用户名、代码改动行不再翻译（#131，方案 [`docs/plans/repo-file-names.md`](docs/plans/repo-file-names.md)）。批次 B（#125、#126，方案 [`docs/plans/batch-b-fixes.md`](docs/plans/batch-b-fixes.md)）与隐藏跳转链接、角标的修复（#128，方案 [`docs/plans/out-of-flow-text.md`](docs/plans/out-of-flow-text.md)）都已合并。
+- 当前分支：`main`，没有进行中的开发分支。最近完成：批次 C 的 PR 1，慢模型长页面不再超时、后台不被中途回收、Gemini 额度与限流分开处理（方案 [`docs/plans/batch-c-requests.md`](docs/plans/batch-c-requests.md)）；批次 D 的 PR 3，小点、卡片和选择框跟上页面变化，朗读可用性会重查（#134）；PR 2，灵岛该收起时收起、被网页删掉能回来、失败有播报和叹号（#133）；PR 1，浮层在网页的对话框、弹出层里看得见、点得到，操作不外漏（#132，方案 [`docs/plans/batch-d-overlays.md`](docs/plans/batch-d-overlays.md)）。之前完成的：代码托管网站的文件名、目录名、提交编号，以及 GitHub 的用户名、代码改动行不再翻译（#131，方案 [`docs/plans/repo-file-names.md`](docs/plans/repo-file-names.md)）。批次 B（#125、#126，方案 [`docs/plans/batch-b-fixes.md`](docs/plans/batch-b-fixes.md)）与隐藏跳转链接、角标的修复（#128，方案 [`docs/plans/out-of-flow-text.md`](docs/plans/out-of-flow-text.md)）都已合并。
 - `main` 已合入的内容（M3c 全部 PR #70–#79、验收补丁 #80、设置页入口 #81、发版 #82、小批 PR① #83、PR② #87、依赖升级 #84–#86、DeepSeek 思考开关 #88、发版 v0.6.0 #89、路线图 #90、M4 总方案 #91、M4-A #92、M4-B #93、M4-C #95、文案修正 #96、设置页重做 #97、对话框统一 #98、M4-D #99、M4-E1 #100、M4-E2 #101、M4-F #102、发版 v0.7.0 #103、依赖升级 #104、输入撤销提示修正 #105、验收结论同步 #106、依赖升级 #107–#108、默认模型更换 #109、palette e2e 用例修正 #110、体积预算分级 #111、M3e PR0 引擎特征表 #112、全量审查文档 #113、M3e PR1 本地引擎 #114、YouTube 字幕实测文档 #115、M3e PR2 一键切换 #116、批次 A 的 PR 1 #117、PR 2 #118、字幕 PR 1 #119、PR 2 #120、浮层宿主修复 #121、字幕 PR 3 #122、小修 #123、#124、批次 B 的 PR 1 #125、PR 2 #126、M4 验收记录 #127、脱离文档流修复 #128、发版 v0.8.0 #130、依赖升级 #129、代码托管网站的名字与代码行 #131）。
 - 未提交改动：无。`npx biome ci .` 有 7 条原有 CSS 警告。
 - 无关的未跟踪文件，不要一起提交：`.playwright-mcp/`。
@@ -46,7 +46,7 @@
    - YouTube 不给自动化浏览器返回字幕正文，正文只能由用户在日常 Chrome 里手验，步骤见方案「验证」。
 2. 体验债小批（核实文档第 6 节执行清单 #5–#8）：必做项 PR①「AI 批量逐段提交」已完成（#83；规则：顺序前缀才提前提交，只缓存经过整批校验的结果）；PR②「长度对照拦截 + 撤回重译」已完成（#87；整批校验失败时发撤回帧，页面撤下并重排，被撤回的段单段成批且永不撤回；不改提示词）；可选 `chore/shadow-dom-survey`（两个常用站待用户指定）、`refactor/overlay-coordinator`、`perf/scan-streaming-register`（带大页面 e2e 与「每段只发一次」断言）。
 3. **全量审查的批次 A**（`docs/reviews/2026-12-20-full-code-review.md` 第 3 节，用户 2026-12-20 定在 M3e 之后先做；方案 `docs/plans/batch-a-fixes.md`）：PR 1（A1，#117）与 PR 2（A2 密钥保存、A4 密码框、A5 Gemini 截断，#118）已完成；A6 不做（Chrome 不允许）；A3 单独出方案，动手前需要用户先放开对 `src/lib/translate/secrets.ts` 的读取规则。其余批次与 M5 的先后待用户定。M3e 已完成，实测用的 Chrome 配置目录待删（先看内容、经用户确认）。内置更多常用 LLM 提供商（用户 2026-11-26 提出）不急。
-   - **批次 B**（整页翻译的正确性，方案 `docs/plans/batch-b-fixes.md`，用户 2026-12-22 批准）：PR 1 显示（B3、B4、B6、B7、B8、B10，#125）已完成；PR 2 动态页面（B1、B2、B5、B9，#126）已完成。真实网站手验已通过（2026-12-22：Turbo 官网换页与后退、弹窗、折叠、轮播，GitHub、维基百科、NASA 的「仅看译文」与显示原文）。**批次 D**（页内浮层，方案 `docs/plans/batch-d-overlays.md`，用户 2026-12-23 批准，文案可加）：PR 1 浮层放对地方、操作不外漏（D1、D4、D8、D10，#132）已完成；PR 2 灵岛（D3、D7、D9、D16，#133）已完成；PR 3 位置与朗读（D5、D11、D13、D14，#134）已完成，批次 D 只剩 D12；D12 先要在日常 Chrome 里用在线语音确认，D15 不做。其余批次（C、E、F）的先后由用户定；手验时另发现的「GitHub 文件名、目录名会被翻译」已修（#131，方案 `docs/plans/repo-file-names.md`）。
+   - **批次 B**（整页翻译的正确性，方案 `docs/plans/batch-b-fixes.md`，用户 2026-12-22 批准）：PR 1 显示（B3、B4、B6、B7、B8、B10，#125）已完成；PR 2 动态页面（B1、B2、B5、B9，#126）已完成。真实网站手验已通过（2026-12-22：Turbo 官网换页与后退、弹窗、折叠、轮播，GitHub、维基百科、NASA 的「仅看译文」与显示原文）。**批次 D**（页内浮层，方案 `docs/plans/batch-d-overlays.md`，用户 2026-12-23 批准，文案可加）：PR 1 浮层放对地方、操作不外漏（D1、D4、D8、D10，#132）已完成；PR 2 灵岛（D3、D7、D9、D16，#133）已完成；PR 3 位置与朗读（D5、D11、D13、D14，#134）已完成，批次 D 只剩 D12；D12 先要在日常 Chrome 里用在线语音确认，D15 不做。**批次 C**（翻译请求与后台，方案 `docs/plans/batch-c-requests.md`，用户 2026-12-23 批准）：PR 1 翻译请求（C2、C5、C8、C9、后台保活）已完成；PR 2 缓存与导入（C4、C6、C7，另加 C11 的注释）待做；C10、C12 不做。之后建议做批次 E，再发新版本；手验时另发现的「GitHub 文件名、目录名会被翻译」已修（#131，方案 `docs/plans/repo-file-names.md`）。
 4. 单行标题也能翻译（文章列表、目录等被网站锁成单行的标题，用户 2026-12-20 提出）：见 [`docs/known-issues.md`](docs/known-issues.md) 第 5 节，需单独出方案，顺序未定。
 5. 仍有效的已知限制与后续项（按住 Ctrl 手势、冷却计时、流式思维链缺口、观察项等）见 [`docs/known-issues.md`](docs/known-issues.md)，动到相关代码前先读。
 

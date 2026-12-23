@@ -103,7 +103,10 @@ export default defineBackground(() => {
   );
   // Content scripts carry no copy table: errors leave the Port with `userMessage` attached.
   browser.runtime.onConnect.addListener(
-    createTranslatePortHost(service, TRANSLATE_PORT_NAME, { decorateError: withUserMessage }),
+    createTranslatePortHost(service, TRANSLATE_PORT_NAME, {
+      decorateError: withUserMessage,
+      keepAlive: () => browser.runtime.getPlatformInfo(),
+    }),
   );
 
   // Site memory ("总是翻译此站"): written here only, on behalf of extension pages.

@@ -137,6 +137,9 @@ interface SubmitOptions {
   engine?: string;
   cooldownKey?: string;
   deadlineMs?: number;
+  /** A stream submission: someone is waiting for it. */
+  interactive?: boolean;
+  awaited?: boolean;
 }
 
 function setup(
@@ -170,6 +173,8 @@ function setup(
         persisted.push(...entries);
       },
       deadlineMs: submitOptions.deadlineMs,
+      awaited: submitOptions.awaited,
+      ...(submitOptions.interactive && { onReset: () => undefined }),
     });
     outcomes.forEach((outcome, index) => {
       void outcome.then((result) => {
@@ -576,6 +581,9 @@ describe('scheduler: cooldown hardening', () => {
     await at(5000);
     const { results } = submit(['b', 'c', 'd']);
     await at(35_000);
+    // As the probe's time runs out, c takes its place and gets its own 30 s.
+    expect(results).toEqual([err('network/timeout'), undefined, err('network/timeout')]);
+    await at(65_000);
     expect(results).toEqual(Array(3).fill(err('network/timeout')));
   });
 
@@ -899,6 +907,7 @@ describe('scheduler: lifecycle', () => {
       concurrency: 6,
       intervalMs: 50,
       headerTimeoutMs: 15_000,
+      queueMs: 30_000,
       deadlineMs: 30_000,
     });
     expect(SCHEDULER_LIMITS.llm).toMatchObject({
@@ -906,6 +915,7 @@ describe('scheduler: lifecycle', () => {
       intervalMs: 200,
       headerTimeoutMs: 25_000,
       idleTimeoutMs: 60_000,
+      queueMs: 900_000,
       deadlineMs: 180_000,
     });
   });
@@ -2078,5 +2088,242 @@ describe('an engine that never uses fetch (on-device)', () => {
     net.calls[0]?.echo();
     await vi.waitFor(() => expect(google.results[0]).toMatchObject({ ok: true, text: 'T:g' }));
     expect(results.every((result) => result && !result.ok)).toBe(true);
+  });
+});
+
+// ------------------------------------------------------------ waiting and running
+
+function submitPage(scheduler: Scheduler, texts: string[], options: { adapter: ProviderAdapter }) {
+  const results: (ItemOutcome | undefined)[] = texts.map(() => undefined);
+  scheduler
+    .submit({
+      caller: 'P',
+      signal: new AbortController().signal,
+      engine: 'openai',
+      adapter: options.adapter,
+      context: CONTEXT,
+      segments: texts.map((text) => ({ key: `k:${text}`, text })),
+    })
+    .forEach((outcome, i) => {
+      void outcome.then((result) => {
+        results[i] = result;
+      });
+    });
+  return { results };
+}
+
+describe('scheduler: time in the queue and time running', () => {
+  /** `count` page batches of one segment each. */
+  const page = (scheduler: Scheduler, adapter: ProviderAdapter, count: number) =>
+    submitPage(
+      scheduler,
+      Array.from({ length: count }, (_, i) => `p${i}`),
+      { adapter: { ...adapter, limits: { maxItems: 1, maxChars: 100_000 } } },
+    ).results;
+
+  it('lets a long page of slow batches finish: waiting in line does not count', async () => {
+    const { scheduler } = setup();
+    const { adapter, streams } = streamingAdapter();
+    const results = page(scheduler, adapter, 12);
+    // Three at a time, 50 s each: the last three start after 150 s.
+    for (let wave = 1; wave <= 4; wave += 1) {
+      await at(wave * 51_000);
+      for (const stream of streams) if (!stream.signal.aborted) stream.end();
+      await flush();
+    }
+    await at(240_000);
+    expect(streams).toHaveLength(12);
+    expect(streams.filter((stream) => stream.signal.aborted)).toHaveLength(0);
+    expect(results).toEqual(Array.from({ length: 12 }, (_, i) => ok(`T:p${i}`)));
+  });
+
+  it('counts the running time from the start, not from the submission', async () => {
+    const { scheduler } = setup();
+    const { adapter, streams } = streamingAdapter();
+    const results = page(scheduler, adapter, 4);
+    await at(100_000);
+    streams[0]?.end();
+    await at(101_000);
+    expect(streams).toHaveLength(4);
+    await at(200_000); // the first three are gone; the fourth has run for 100 s
+    expect(streams[3]?.signal.aborted).toBe(false);
+    expect(results[3]).toBeUndefined();
+    await at(279_000);
+    expect(results[3]).toBeUndefined();
+    await at(281_000);
+    expect(results[3]).toEqual(err('network/timeout'));
+    expect(scheduler.inspect()).toMatchObject({ active: { llm: 0 }, queued: 0, segments: 0 });
+  });
+
+  it('gives up on what is still in line after 15 minutes', async () => {
+    const { scheduler } = setup();
+    const { adapter, streams } = streamingAdapter();
+    const results = page(scheduler, adapter, 20); // nothing ever answers
+    await at(890_000);
+    expect(scheduler.inspect().queued).toBe(5);
+    await at(900_000);
+    expect(scheduler.inspect().queued).toBe(0);
+    expect(results.slice(15)).toEqual(Array(5).fill(err('network/timeout')));
+    expect(streams).toHaveLength(15);
+  });
+
+  it('does not restart the clock for a retry or for the halves of a split', async () => {
+    const { scheduler } = setup();
+    const retried = streamingAdapter();
+    const results = page(scheduler, retried.adapter, 1);
+    await at(100_000);
+    retried.streams[0]?.fail(serverError());
+    await at(102_000);
+    expect(retried.streams).toHaveLength(2);
+    await at(180_000);
+    expect(results).toEqual([err('network/timeout')]);
+
+    const halved = streamingAdapter();
+    const { results: pair } = submitPage(scheduler, ['a', 'b'], { adapter: halved.adapter });
+    await at(350_000); // 170 s in
+    halved.streams[0]?.fail(badResponseError());
+    await at(351_000);
+    expect(halved.streams).toHaveLength(3);
+    expect(pair).toEqual([undefined, undefined]);
+    await at(360_000);
+    expect(pair).toEqual([err('network/timeout'), err('network/timeout')]);
+  });
+
+  it('keeps one limit from the submission for a request someone waits for', async () => {
+    const { scheduler } = setup();
+    const { adapter, streams } = streamingAdapter();
+    // Four slots for streams, all taken; the fifth gets one after 100 s.
+    const taken = [1, 2, 3, 4].map((n) => submitStream(scheduler, [`s${n}`], { adapter }));
+    const late = submitStream(scheduler, ['late'], { adapter });
+    await at(100_000);
+    streams[0]?.end();
+    await at(100_100);
+    expect(streams).toHaveLength(5);
+    await at(179_900);
+    expect(late.results).toEqual([undefined]);
+    await at(180_000);
+    expect(late.results).toEqual([err('network/timeout')]);
+    expect(taken[0]?.results).toEqual([ok('T:s1')]);
+  });
+
+  it('keeps one limit from the submission for a connection test', async () => {
+    const { net, submit } = setup();
+    submit(['a', 'b', 'c', 'd', 'e', 'f']); // the six MT slots
+    const test = submit(['t'], { caller: 'T', cooldownKey: 'test:1', deadlineMs: 5000 });
+    await at(4000);
+    net.calls[0]?.echo();
+    await at(4100);
+    expect(net.calls).toHaveLength(7);
+    expect(test.results).toEqual([undefined]);
+    await at(5000);
+    expect(test.results).toEqual([err('network/timeout')]);
+  });
+});
+
+describe('scheduler: a rate limit while someone waits', () => {
+  const LIMITED = err('rate-limit/too-many-requests');
+
+  it('says so at once instead of sitting out a long pause', async () => {
+    const { net, submit } = setup();
+    const mine = submit(['a'], { interactive: true });
+    await at(0);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 10_000 });
+    await at(10);
+    expect(mine.results).toEqual([LIMITED]);
+    // A connection test does not wait either.
+    const test = submit(['t'], { cooldownKey: 'test:1', deadlineMs: 30_000 });
+    await at(100);
+    net.calls[1]?.reply({ status: 429, retryAfterMs: 10_000 });
+    await at(110);
+    expect(test.results).toEqual([LIMITED]);
+  });
+
+  it('says so for a batch that is only wanted now, and keeps its one limit', async () => {
+    const { net, submit } = setup();
+    const captions = submit(['a', 'b'], { adapter: MT4, awaited: true });
+    await at(0);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 50_000 });
+    await at(10);
+    expect(captions.results).toEqual([LIMITED, LIMITED]);
+    const later = submit(['c'], { awaited: true });
+    await at(20);
+    expect(later.results).toEqual([LIMITED]);
+    const { submit: other } = setup();
+    other(['1', '2', '3', '4', '5', '6']);
+    const queued = other(['q'], { awaited: true });
+    await at(30_019);
+    expect(queued.results).toEqual([undefined]);
+    await at(30_020);
+    expect(queued.results).toEqual([err('network/timeout')]);
+  });
+
+  it('still waits out a short pause', async () => {
+    const { net, submit } = setup();
+    const mine = submit(['a'], { interactive: true });
+    await at(0);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 5000 });
+    await at(4900);
+    expect(mine.results).toEqual([undefined]);
+    await at(5100);
+    net.calls[1]?.echo();
+    await at(5200);
+    expect(mine.results).toEqual([ok('T:a')]);
+  });
+
+  it('is told of a pause the page ran into, while the page itself waits and goes on', async () => {
+    const { net, submit } = setup();
+    const page = submit(['p'], { caller: 'P' });
+    await at(0);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 20_000 });
+    await at(1000);
+    const mine = submit(['a'], { interactive: true });
+    await at(1010);
+    expect(mine.results).toEqual([LIMITED]);
+    // What is left of the pause, not all of it: captions time their next try by it.
+    expect(mine.results[0]).toMatchObject({ error: { retryAfterMs: 19_000 } });
+    expect(page.results).toEqual([undefined]);
+    await at(20_100);
+    net.calls[1]?.echo();
+    await at(20_200);
+    expect(page.results).toEqual([ok('T:p')]);
+    // Near the end of a pause it is worth waiting.
+    net.calls.length = 0;
+    submit(['q'], { caller: 'P' });
+    await at(20_300);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 8000 });
+    await at(24_000);
+    const soon = submit(['b'], { interactive: true });
+    await at(24_100);
+    expect(soon.results).toEqual([undefined]);
+  });
+
+  it('tells one already in line when the pause begins', async () => {
+    const { net, submit } = setup();
+    submit(['a', 'b', 'c', 'd', 'e', 'f']); // the six MT slots
+    await at(1000);
+    const mine = submit(['m'], { interactive: true });
+    await at(1100);
+    expect(mine.results).toEqual([undefined]);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 15_000 });
+    await at(1110);
+    expect(mine.results).toEqual([LIMITED]);
+  });
+
+  it('leaves a page batch alone that a stream joined', async () => {
+    const { net, submit } = setup();
+    submit(['x'], { caller: 'P' });
+    await at(0);
+    net.calls[0]?.reply({ status: 429, retryAfterMs: 20_000 });
+    await at(1000);
+    const page = submit(['a', 'b'], { caller: 'P', adapter: MT4 });
+    submit(['a'], { interactive: true });
+    await at(1100);
+    expect(page.results).toEqual([undefined, undefined]);
+    await at(20_100);
+    for (const call of net.calls.slice(1)) call.echo();
+    await at(20_300);
+    for (const call of net.calls.slice(1)) call.echo();
+    await at(20_400);
+    expect(page.results).toEqual([ok('T:a'), ok('T:b')]);
   });
 });
