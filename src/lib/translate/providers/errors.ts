@@ -98,39 +98,95 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
   return Math.min(ms, MAX_RETRY_AFTER_MS);
 }
 
+/** Lets go of a body nobody will read, without waiting for it. */
+export function dropBody(response: Response): void {
+  response.body?.cancel().catch(() => undefined);
+}
+
+/** An error body is read this far at most. */
+export const MAX_ERROR_BODY_BYTES = 65_536;
+
+/** The start of an error body; whatever was read before it broke off. */
 async function readBodyText(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let text = '';
+  let bytes = 0;
   try {
-    return await response.text();
+    while (bytes < MAX_ERROR_BODY_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      text += decoder.decode(value, { stream: true });
+    }
   } catch {
-    return '';
+    // What came before is enough to try.
   }
+  reader.cancel().catch(() => undefined);
+  return text;
 }
 
-function hasQuotaCode(body: string): boolean {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    const error = (parsed as { error?: { code?: unknown; type?: unknown } } | null)?.error;
-    return error?.code === 'insufficient_quota' || error?.type === 'insufficient_quota';
-  } catch {
-    return false;
-  }
+/** Shortest wait taken from an error body: its only retry must not be spent at once. */
+const MIN_BODY_RETRY_MS = 2000;
+
+/** A google.rpc duration: `34s`, `34.07s`, `900ms`. */
+function parseRetryDelay(value: unknown): number | undefined {
+  const match = typeof value === 'string' && /^(\d+(?:\.\d+)?)(ms|s)$/.exec(value);
+  if (!match) return undefined;
+  const ms = Math.round(Number(match[1]) * (match[2] === 's' ? 1000 : 1));
+  return Math.min(Math.max(ms, MIN_BODY_RETRY_MS), MAX_RETRY_AFTER_MS);
 }
 
-/** Maps a non-2xx response to an AppError. Reads the body only to classify it. */
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const field = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+
+/**
+ * What the body of a 429 says: an account or daily quota that is used up, and how long to wait.
+ * OpenAI names the quota in `code` or `type`. Gemini answers a spent daily quota and a
+ * per-minute limit alike, both with a short `retryDelay`; only the `quotaId` tells them apart
+ * (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`; google-gemini/gemini-cli#9248).
+ */
+function readLimit(body: string): { exhausted: boolean; retryAfterMs?: number } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { exhausted: false };
+  }
+  const error = field(Array.isArray(parsed) ? parsed[0] : parsed, 'error');
+  const details = list(field(error, 'details'));
+  const quotaIds = details
+    .flatMap((detail) => list(field(detail, 'violations')))
+    .map((violation) => field(violation, 'quotaId'));
+  return {
+    exhausted:
+      field(error, 'code') === 'insufficient_quota' ||
+      field(error, 'type') === 'insufficient_quota' ||
+      quotaIds.some((id) => typeof id === 'string' && /PerDay|Daily/.test(id)),
+    retryAfterMs: details
+      .map((detail) => parseRetryDelay(field(detail, 'retryDelay')))
+      .find((ms) => ms !== undefined),
+  };
+}
+
+/** Maps a non-2xx response to an AppError. Reads the body only to classify a 429 or a 400. */
 export async function errorFromResponse(response: Response): Promise<AppError> {
   const { status } = response;
+  if (status !== 429 && status !== 400) dropBody(response);
   if (status === 401 || status === 403) {
     return appError('provider', 'provider/unauthorized', `HTTP ${status}`);
   }
   if (status === 404) return appError('provider', 'provider/not-found', 'HTTP 404');
   if (status === 429) {
-    const body = await readBodyText(response);
-    if (hasQuotaCode(body)) {
+    const limit = readLimit(await readBodyText(response));
+    if (limit.exhausted) {
       return appError('provider', 'provider/quota-exceeded', 'Provider quota exhausted');
     }
     return appError('rate-limit', 'rate-limit/too-many-requests', 'HTTP 429', {
       retryable: true,
-      retryAfterMs: parseRetryAfter(response.headers.get('retry-after')),
+      retryAfterMs: parseRetryAfter(response.headers.get('retry-after')) ?? limit.retryAfterMs,
     });
   }
   if (status >= 500) {

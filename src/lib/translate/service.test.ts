@@ -590,6 +590,16 @@ describe('translate service: per-port limit and cooldown scope', () => {
   });
 });
 
+describe('translate service: live requests', () => {
+  it('tells the scheduler that a live request is waited for, and only that one', async () => {
+    const { service, run } = setup();
+    const submit = vi.spyOn(service.scheduler, 'submit');
+    await run({ items: items('Hello'), live: true });
+    await run({ items: items('World') });
+    expect(submit.mock.calls.map((call) => call[0].awaited)).toEqual([true, undefined]);
+  });
+});
+
 describe('translate service: preprocessing and results', () => {
   it('strips zero-width characters before translating', async () => {
     const { run } = setup();
@@ -1108,6 +1118,15 @@ describe('translate service: phonetic', () => {
       fail: (error: Error) => fail(error),
     };
   }
+
+  it('accepts live only as `true`', () => {
+    const one = [{ id: 'a', text: 'word' }];
+    expect(parseTranslateRequest({ items: one, live: true })).toMatchObject({ live: true });
+    expect(parseTranslateRequest({ items: one })).not.toHaveProperty('live');
+    expect(() => parseTranslateRequest({ items: one, live: 1 })).toThrow(
+      expect.objectContaining({ code: 'validation/invalid-payload' }),
+    );
+  });
 
   it('accepts phonetic only as `true`, and drops it for a batch without failing', () => {
     const one = [{ id: 'a', text: 'word' }];

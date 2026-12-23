@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultConfig } from '@/lib/config/defaults';
 import { type AppError, appError } from '@/lib/errors';
 import type { PortLike } from '@/lib/messaging/port';
 import { TRANSLATE_PORT_NAME, type TranslateChunk } from '@/lib/messaging/protocol';
-import { createTranslatePortHost } from './port-host';
+import { createTranslatePortHost, KEEP_ALIVE_MS } from './port-host';
 import { createScheduler } from './scheduler';
 import { createTranslateService } from './service';
 import type { ProviderAdapter } from './types';
@@ -136,5 +136,70 @@ describe('translate port host', () => {
     // Without per-port callers all of "a" would run before any "b".
     expect(started.indexOf('b0')).toBeLessThan(started.indexOf('a3'));
     expect(started.indexOf('a1')).toBeLessThan(started.indexOf('b3'));
+  });
+});
+
+describe('translate port host: keeping the worker alive', () => {
+  afterEach(() => vi.useRealTimers());
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  function open(keepAlive: () => unknown) {
+    const ends: { resolve(): void; reject(error: unknown): void }[] = [];
+    const translate = vi.fn(
+      () =>
+        new Promise<{ total: number; failed: number }>((resolve, reject) => {
+          ends.push({ resolve: () => resolve({ total: 0, failed: 0 }), reject });
+        }),
+    );
+    const host = createTranslatePortHost({ translate }, TRANSLATE_PORT_NAME, { keepAlive });
+    const a = fakePort(TRANSLATE_PORT_NAME);
+    const b = fakePort(TRANSLATE_PORT_NAME);
+    host(a.port);
+    host(b.port);
+    return { a, b, ends };
+  }
+
+  it('calls in more often than the 30 s limit while any request runs, once for all', async () => {
+    vi.useFakeTimers();
+    const keepAlive = vi.fn();
+    const { a, b, ends } = open(keepAlive);
+    await tick(60_000);
+    expect(keepAlive).not.toHaveBeenCalled();
+    expect(KEEP_ALIVE_MS).toBeLessThan(30_000);
+
+    a.send({ t: 'req', id: '1', payload: {} });
+    await tick(5000);
+    b.send({ t: 'req', id: '1', payload: {} });
+    await tick(3 * KEEP_ALIVE_MS - 5000);
+    expect(keepAlive).toHaveBeenCalledTimes(3);
+    ends[0]?.resolve();
+    await tick(KEEP_ALIVE_MS);
+    expect(keepAlive).toHaveBeenCalledTimes(4);
+    // The last one ends, by an error: nothing runs any more.
+    ends[1]?.reject(new Error('gone'));
+    await tick(5 * KEEP_ALIVE_MS);
+    expect(keepAlive).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('starts over for the next request, and does not mind a call that fails', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const { a, ends } = open(() => {
+      calls += 1;
+      if (calls === 1) throw new Error('sync');
+      return Promise.reject(new Error('async'));
+    });
+    a.send({ t: 'req', id: '1', payload: {} });
+    await tick(2 * KEEP_ALIVE_MS);
+    expect(calls).toBe(2);
+    ends[0]?.resolve();
+    await tick(KEEP_ALIVE_MS);
+    a.send({ t: 'req', id: '2', payload: {} });
+    await tick(KEEP_ALIVE_MS);
+    expect(calls).toBe(3);
+    ends[1]?.resolve();
+    await tick(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

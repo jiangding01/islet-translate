@@ -58,7 +58,7 @@ errors:
     unauthorized: 金鑰無效或沒有存取權限。請檢查金鑰後重試。
     localOriginRejected: 本機服務拒絕了擴充功能的請求。如果是 Ollama，需要把環境變數 OLLAMA_ORIGINS 設為 chrome-extension://*，再完全結束並重新開啟 Ollama。
     notFound: API 網址或模型不存在。請檢查 API 網址和模型名稱。
-    quotaExceeded: 該服務的額度已用完。請儲值，或換一個翻譯服務。
+    quotaExceeded: 該服務的額度已用完。請儲值、等額度恢復，或換一個翻譯服務。
     serverError: 翻譯服務暫時發生錯誤。請稍後重試，或換一個翻譯服務。
     outputTruncated: 譯文超出模型的輸出長度，被截斷了。請縮小翻譯範圍，或換一個模型。
     contentBlocked: 這段內容被翻譯服務的安全政策攔截，無法翻譯。

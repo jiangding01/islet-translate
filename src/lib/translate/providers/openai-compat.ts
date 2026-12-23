@@ -13,6 +13,7 @@ import type { ProviderAdapter, ProviderContext, ProviderEvent } from '../types';
 import {
   badResponseError,
   contentBlockedError,
+  dropBody,
   errorFromResponse,
   interruptedError,
   MAX_LLM_OUTPUT_CHARS,
@@ -55,6 +56,7 @@ async function* translate(batch: string[], ctx: ProviderContext): AsyncGenerator
     // Local servers (Ollama) answer 403 to an extension origin they do not allow;
     // that is a setup step, not a bad key.
     if (response.status === 403 && isLocalEndpoint(settings.baseURL)) {
+      dropBody(response);
       throw appError('provider', 'provider/local-origin-rejected', 'HTTP 403 from a local server');
     }
     throw await errorFromResponse(response);

@@ -121,6 +121,7 @@ export function createFeed(options: FeedOptions): Feed {
         source,
         target,
         engine,
+        live: true,
       },
       (chunk) => {
         const index = Number(chunk.id);

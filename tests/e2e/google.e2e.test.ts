@@ -109,6 +109,35 @@ describe('google answers', () => {
     h.assertNoErrors();
   });
 
+  it('shows the other paragraphs while the echoed one is asked again', async () => {
+    let release: (text: string) => void = () => undefined;
+    const held = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    let asked = false;
+    h.mockGoogle((text, request) => {
+      if (!text.includes('fishing boats')) return undefined;
+      if (!request.single) return text;
+      asked = true;
+      return held;
+    });
+    const shown = (id: string) =>
+      h.evaluate<boolean>(
+        `!!document.querySelector('${id} > et-tr:not([data-et-state])')?.textContent.includes('【MOCK】')`,
+      );
+    await h.openPage('e2e-article.html');
+    await h.tell('page.toggle');
+    try {
+      await waitFor(() => shown('#linked'), { message: 'the other paragraphs to be translated' });
+      expect(asked).toBe(true);
+      expect(await shown('#intro')).toBe(false);
+    } finally {
+      release('【MOCK】 the harbour');
+    }
+    await waitFor(() => shown('#intro'), { message: 'the echoed paragraph to follow' });
+    h.assertNoErrors();
+  });
+
   it('pauses on 403 from both endpoints, tells the reader, and recovers after a retry', async () => {
     h.mockGoogle(() => 403);
     await h.openPage('e2e-article.html');

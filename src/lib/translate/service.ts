@@ -188,6 +188,10 @@ export function parseTranslateRequest(payload: unknown): TranslateRequest {
     if (noCache !== true) throw invalidPayloadError();
     request.noCache = true;
   }
+  if (payload.live !== undefined) {
+    if (payload.live !== true) throw invalidPayloadError();
+    request.live = true;
+  }
   if (payload.task !== undefined) {
     // A polish is a text box draft: one streamed item, never cached (M4-E2).
     if (payload.task !== 'polish' || !request.stream || !request.noCache) {
@@ -511,6 +515,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         engine,
         cooldownKey: cooldownKeyFor(engine, settings.baseURL),
         adapter,
+        awaited: request.live,
       };
       const context = {
         source,

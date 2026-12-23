@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readSse } from './sse';
+import { MAX_SSE_EVENT_CHARS, readSse } from './sse';
 import { sseResponse, streamOf } from './test-utils';
 
 async function all(response: Response, idleMs?: number) {
@@ -57,5 +57,35 @@ describe('readSse', () => {
   it('maps a broken stream to a retryable network error', async () => {
     const response = new Response(streamOf(['data: a\n\n'], new Error('reset')));
     await expect(all(response)).rejects.toMatchObject({ code: 'network/fetch-failed' });
+  });
+
+  it.each([
+    ['a line that never ends', 'x'.repeat(50_000)],
+    ['an event that never ends', `data: ${'x'.repeat(50_000)}\n`],
+  ])('gives up on %s, without a retry or a split', async (_name, chunk) => {
+    const seen = { chars: 0, cancelled: false };
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (seen.chars > 5_000_000) controller.close();
+        else {
+          seen.chars += chunk.length;
+          controller.enqueue(new TextEncoder().encode(chunk));
+        }
+      },
+      cancel() {
+        seen.cancelled = true;
+      },
+    });
+    await expect(all(new Response(stream))).rejects.toMatchObject({
+      code: 'provider/server-error',
+      retryable: false,
+    });
+    expect(seen.cancelled).toBe(true);
+    expect(seen.chars).toBeLessThan(MAX_SSE_EVENT_CHARS * 1.2);
+  });
+
+  it('takes any number of events that do end', async () => {
+    const event = `data: ${'x'.repeat(100_000)}\n\n`;
+    expect(await all(sseResponse(Array(30).fill(event)))).toHaveLength(30);
   });
 });
