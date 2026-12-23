@@ -1,6 +1,11 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type CacheOptions, createTranslationCache, openCacheDb } from './cache';
+import {
+  type CacheOptions,
+  createTranslationCache,
+  openCacheDb,
+  type TranslationCache,
+} from './cache';
 
 let dbName = 0;
 const open = (name: string) => () => openCacheDb(name);
@@ -473,4 +478,99 @@ describe('translation cache: clear and stats report failures', () => {
       );
     });
   }
+});
+
+describe('translation cache: failures halfway', () => {
+  it('leaves the new connection alone when work on the old one fails late', async () => {
+    const name = `test-${dbName++}`;
+    await writeRecords(
+      name,
+      Array.from({ length: 7 }, (_, i) => ({ key: `k${i}`, text: 'x', createdAt: 1 })),
+    );
+    const { state, open: openDb } = instrumented(name);
+    const cache = createTranslationCache({
+      open: openDb,
+      now: () => 100 * DAY,
+      readTimeoutMs: 60_000,
+      sweepBatchSize: 5,
+    });
+    // After the first of two batches something else fails and drops the connection; the sweep
+    // goes on with the old one and fails, while the next call already has a new one.
+    let others: Promise<unknown> = Promise.resolve();
+    state.onReadwrite = (done) => {
+      state.onReadwrite = undefined;
+      others = done.then(async () => {
+        state.failNext = 'InvalidStateError';
+        await cache.touch(['k6']);
+        await cache.touch(['k6']);
+      });
+    };
+    await cache.sweepExpired();
+    await others;
+    await cache.touch(['k6']);
+    await cache.touch(['k6']);
+    expect(state.opened).toBe(2);
+  });
+
+  const LATE = 100 * DAY;
+  it.each<[string, (cache: TranslationCache) => Promise<unknown>, number]>([
+    // 8 bytes are stored, the limit below: one more entry and a second transaction evicts.
+    ['put, evicting', (cache) => cache.put([{ key: 'c', text: 'CC' }]), 1],
+    ['getMany', (cache) => cache.getMany(['a', 'b']), 0],
+    ['getMany, dropping what expired', (cache) => cache.getMany(['old']), 1],
+    ['touch', (cache) => cache.touch(['a', 'b']), 0],
+    ['put', (cache) => cache.put([{ key: 'c', text: 'C' }]), 0],
+    ['sweepExpired', (cache) => cache.sweepExpired(), 0],
+    ['sweepExpired, in a batch', (cache) => cache.sweepExpired(), 1],
+    ['clear', (cache) => cache.clear().catch(() => undefined), 0],
+    ['stats', (cache) => cache.stats().catch(() => undefined), 0],
+  ])('leaves no unhandled rejection when a transaction aborts: %s', async (_name, run, skip) => {
+    const name = `test-${dbName++}`;
+    await writeRecords(name, [
+      { key: 'a', text: 'A', createdAt: LATE },
+      { key: 'b', text: 'B', createdAt: LATE },
+      { key: 'old', text: 'O', createdAt: 1 },
+    ]);
+    let left = skip;
+    let aborted = 0;
+    const openDb = async () => {
+      const db = await openCacheDb(name);
+      return new Proxy(db, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (typeof value !== 'function') return value;
+          if (prop !== 'transaction') return value.bind(target);
+          return (...args: Parameters<typeof target.transaction>) => {
+            const tx = target.transaction(...args);
+            if (left === 0) {
+              aborted += 1;
+              queueMicrotask(() => tx.abort());
+            }
+            left -= 1;
+            return tx;
+          };
+        },
+      });
+    };
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const cache = createTranslationCache({
+        open: openDb,
+        now: () => LATE,
+        maxBytes: 8,
+        targetBytes: 5,
+        readTimeoutMs: 60_000,
+      });
+      await run(cache);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(aborted).toBe(1);
+      expect(unhandled).not.toHaveBeenCalled();
+      // It recovers on the next call.
+      await cache.put([{ key: 'z', text: 'Z' }]);
+      expect((await cache.getMany(['z'])).get('z')).toBe('Z');
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
 });

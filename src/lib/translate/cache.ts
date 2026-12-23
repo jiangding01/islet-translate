@@ -1,4 +1,10 @@
-import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb';
+import {
+  type DBSchema,
+  type IDBPDatabase,
+  type IDBPTransaction,
+  openDB,
+  type StoreNames,
+} from 'idb';
 import { appError } from '@/lib/errors';
 
 const DB_NAME = 'islet-translate';
@@ -34,6 +40,21 @@ interface CacheDB extends DBSchema {
 }
 
 type Db = IDBPDatabase<CacheDB>;
+
+/**
+ * Starts a transaction. When a request fails, the task stops there and never gets to `tx.done`,
+ * which rejects as well: the empty catch keeps that from being reported as unhandled. Awaiting
+ * `tx.done` still throws.
+ */
+function begin<Names extends StoreNames<CacheDB>[], Mode extends 'readonly' | 'readwrite'>(
+  db: Db,
+  names: Names,
+  mode: Mode,
+): IDBPTransaction<CacheDB, Names, Mode> {
+  const tx = db.transaction(names, mode);
+  tx.done.catch(() => undefined);
+  return tx;
+}
 
 export interface CacheStats {
   count: number;
@@ -129,15 +150,15 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
     return dbPromise;
   }
 
-  /** Runs a store operation; on failure drops the connection (it reopens next call) and rethrows. */
+  /** Runs a store operation; on failure drops its connection (the next call reopens) and rethrows. */
   async function run<T>(task: (db: Db) => Promise<T>): Promise<T> {
+    const connection = getDb();
     try {
-      return await task(await getDb());
+      return await task(await connection);
     } catch (error) {
-      // Close the connection being dropped, so failures do not pile up open ones.
-      const stale = dbPromise;
-      dbPromise = undefined;
-      stale?.then(
+      // Close it, so failures do not pile up open ones; one opened meanwhile is not to blame.
+      if (dbPromise === connection) dbPromise = undefined;
+      connection.then(
         (db) => db.close(),
         () => undefined,
       );
@@ -167,7 +188,7 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
 
   /** Deletes the records that are still expired; a record rewritten meanwhile is kept. */
   async function removeExpired(db: Db, keys: readonly string[], cutoff: number): Promise<void> {
-    const tx = db.transaction(['translations', 'meta'], 'readwrite');
+    const tx = begin(db, ['translations', 'meta'], 'readwrite');
     const store = tx.objectStore('translations');
     let freed = 0;
     for (const key of keys) {
@@ -186,10 +207,11 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
   async function read(db: Db, keys: readonly string[]): Promise<Map<string, string>> {
     const hits = new Map<string, string>();
     const expired: string[] = [];
-    const tx = db.transaction('translations', 'readonly');
+    const tx = begin(db, ['translations'], 'readonly');
+    const store = tx.objectStore('translations');
     const cutoff = now() - ttlMs;
     for (const key of keys) {
-      const record = await tx.store.get(key);
+      const record = await store.get(key);
       if (!record) continue;
       if (record.createdAt < cutoff) expired.push(key);
       else hits.set(key, record.text);
@@ -205,7 +227,7 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
    * updates the byte total in the same transaction. Returns whether to go on.
    */
   async function evictBatch(db: Db, force: boolean): Promise<boolean> {
-    const tx = db.transaction(['translations', 'meta'], 'readwrite');
+    const tx = begin(db, ['translations', 'meta'], 'readwrite');
     const meta = tx.objectStore('meta');
     let total = (await meta.get(META_TOTAL)) ?? 0;
     let removed = 0;
@@ -259,7 +281,7 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
     stamp: number,
     after: string | undefined,
   ): Promise<{ last: string | undefined; done: boolean }> {
-    const tx = db.transaction(['translations', 'meta'], 'readwrite');
+    const tx = begin(db, ['translations', 'meta'], 'readwrite');
     const meta = tx.objectStore('meta');
     let cursor = await tx
       .objectStore('translations')
@@ -302,7 +324,9 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
   /** Sweeps unless the last completed sweep is under a day old (a future stamp counts as due). */
   function sweepIfDue(): Promise<void> {
     return guarded(async (db) => {
-      const swept = await db.get('meta', META_SWEPT);
+      const tx = begin(db, ['meta'], 'readonly');
+      const swept = await tx.objectStore('meta').get(META_SWEPT);
+      await tx.done;
       const time = now();
       if (swept !== undefined && swept <= time && time - swept < SWEEP_INTERVAL_MS) return;
       await sweepAll(db);
@@ -329,11 +353,12 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
     touch(keys) {
       if (keys.length === 0) return Promise.resolve();
       return guarded(async (db) => {
-        const tx = db.transaction('translations', 'readwrite');
+        const tx = begin(db, ['translations'], 'readwrite');
+        const store = tx.objectStore('translations');
         const stamp = now();
         for (const key of keys) {
-          const record = await tx.store.get(key);
-          if (record) await tx.store.put({ ...record, lastUsedAt: stamp });
+          const record = await store.get(key);
+          if (record) await store.put({ ...record, lastUsedAt: stamp });
         }
         await tx.done;
       }, undefined);
@@ -348,7 +373,7 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
         let total = 0;
         let tx: IDBPTransaction<CacheDB, ('translations' | 'meta')[], 'readwrite'> | undefined;
         try {
-          tx = db.transaction(['translations', 'meta'], 'readwrite');
+          tx = begin(db, ['translations', 'meta'], 'readwrite');
           const store = tx.objectStore('translations');
           const meta = tx.objectStore('meta');
           total = (await meta.get(META_TOTAL)) ?? 0;
@@ -371,7 +396,6 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
             (cause) => errorName(cause) === 'QuotaExceededError',
           );
           if (!quota) throw error;
-          tx?.done.catch(() => undefined);
           // Storage is full: make room once and give up on this write.
           console.warn('[cache] put failed', 'QuotaExceededError');
           await evict(true);
@@ -389,7 +413,7 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
 
     stats() {
       return reported(async (db) => {
-        const tx = db.transaction(['translations', 'meta'], 'readonly');
+        const tx = begin(db, ['translations', 'meta'], 'readonly');
         const [count, totalBytes] = await Promise.all([
           tx.objectStore('translations').count(),
           tx.objectStore('meta').get(META_TOTAL),
@@ -403,7 +427,7 @@ export function createTranslationCache(options: CacheOptions = {}): TranslationC
 
     clear() {
       return reported(async (db) => {
-        const tx = db.transaction(['translations', 'meta'], 'readwrite');
+        const tx = begin(db, ['translations', 'meta'], 'readwrite');
         await Promise.all([tx.objectStore('translations').clear(), tx.objectStore('meta').clear()]);
         await tx.done;
       });
