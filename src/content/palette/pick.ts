@@ -149,6 +149,8 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
   let next: Element | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
+  /** Where the box was last put: written again only when that changed. */
+  let drawn = '';
   /** Bumped on every start, confirm and cancel: a late answer for an older pick says nothing. */
   let serial = 0;
   let saidTimer: ReturnType<typeof setTimeout> | undefined;
@@ -187,6 +189,7 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
     shadow.append(node('div', { class: 'r' }, box, hint, focus, live));
     host = element;
     els = { box, hint, focus, live };
+    drawn = '';
   }
 
   /** Light or dark, judged by the page under the hint bar as the palette does. */
@@ -261,7 +264,7 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
     els.box.toggleAttribute('data-t', moved);
     els.box.toggleAttribute('data-over', over);
     hint(over);
-    place();
+    place(true);
   }
 
   function expand() {
@@ -326,9 +329,21 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
     return false;
   }
 
-  /** Puts the box around the block; a block that left the page takes the box with it. */
-  function place() {
-    frame = 0;
+  /**
+   * On every frame of the pick: a page translated meanwhile keeps moving its blocks, and no
+   * event says so (a ResizeObserver hears of sizes only).
+   */
+  function tick() {
+    if (!active) return;
+    frame = raf(tick);
+    place();
+  }
+
+  /**
+   * Puts the box around the block; a block that left the page takes the box with it. Moved by
+   * the page (scrolled, laid out anew), it goes along at once: only to another block it glides.
+   */
+  function place(glide = false) {
     if (!els || !mounted()) return;
     if (current && !current.isConnected) {
       stack = [];
@@ -337,9 +352,14 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
       return;
     }
     const { box } = els;
-    box.hidden = !current;
-    if (!current) return;
-    const rect = current.getBoundingClientRect();
+    const rect = current?.getBoundingClientRect();
+    // Hidden by the page, the block has no box.
+    box.hidden = !rect?.width && !rect?.height;
+    if (!rect || box.hidden) return;
+    const at = [rect.left, rect.top, rect.width, rect.height].join();
+    if (at === drawn) return;
+    drawn = at;
+    if (!glide) box.removeAttribute('data-t');
     const { style } = box;
     style.left = `${rect.left - OUTSET}px`;
     style.top = `${rect.top - OUTSET}px`;
@@ -363,12 +383,6 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
     if (!isInFrame(doc)) return;
     saved = { element: null };
     end();
-  };
-
-  /** Scrolled, zoomed or resized: the box follows in the next frame, without gliding. */
-  const onScroll = () => {
-    els?.box.removeAttribute('data-t');
-    if (!frame) frame = raf(place);
   };
 
   /**
@@ -446,8 +460,6 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
     win[method]('blur', onBlur);
     doc[method]('fullscreenchange', onFullscreen);
     win[method]('pointermove', onMove as EventListener, { capture: true, passive: true });
-    win[method]('scroll', onScroll, { capture: true, passive: true });
-    win[method]('resize', onScroll);
   }
 
   // ---- Start and end -----------------------------------------------------------------------
@@ -553,6 +565,7 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
         first ??= candidateAt(win.innerWidth / 2, win.innerHeight * at);
       }
       pick(first);
+      tick();
     },
     cancel() {
       end();

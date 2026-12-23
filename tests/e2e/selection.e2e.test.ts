@@ -91,6 +91,50 @@ describe('selection', () => {
     h.assertNoErrors();
   });
 
+  it('keeps the dot at the end of the text, and its size, when the window changes', async () => {
+    const wide = { width: 1280, height: 600 };
+    const place = async () => {
+      const end = await h.evaluate<{ x: number; y: number }>(`(() => {
+        const last = [...getSelection().getRangeAt(0).getClientRects()].at(-1);
+        return { x: last.right, y: last.bottom };
+      })()`);
+      const dot = await dotCentre();
+      return { dx: dot.x - end.x, dy: dot.y - end.y };
+    };
+    /** The drawn shape's width: what is not cut away takes the page's clicks. */
+    const drawn = () =>
+      h.shadow<number>(
+        HOST,
+        `(root) => {
+          const [, right, , left] = root.querySelector('.sl').style.clipPath.match(/-?[\\d.]+(?=px)/g);
+          return root.querySelector('.sl').getBoundingClientRect().width - right - left;
+        }`,
+      );
+    /** 7px right of the last character, on its line's bottom edge; 10px wide. */
+    const inPlace = async () => {
+      const { dx, dy } = await place();
+      return Math.abs(dx - 7) < 1 && Math.abs(dy) < 1 && Math.abs((await drawn()) - 10) < 1;
+    };
+    await h.setViewport(wide.width, wide.height);
+    try {
+      await h.openPage('e2e-article.html');
+      await showDot(
+        '#intro',
+        'the fishing boats leave before sunrise, and the harbour stays silent until',
+      );
+      await waitFor(inPlace, { message: 'the dot at the end of the text' });
+      // The paragraph wraps inside the selection.
+      await h.setViewport(520, wide.height);
+      await waitFor(inPlace, { message: 'the dot in place in a narrow window' });
+      await h.setViewport(wide.width, wide.height);
+      await waitFor(inPlace, { message: 'the dot in place in a wide window' });
+      expect(await view()).toBe('dot');
+      h.assertNoErrors();
+    } finally {
+      await h.clearViewport();
+    }
+  });
+
   it('shows no dot for target-language text or a text field', async () => {
     await h.openPage('e2e-article.html');
     // A dot that can disappear proves the checks ran: first a selection that gets one.
