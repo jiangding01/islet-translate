@@ -71,10 +71,14 @@ const HOST_LABELS = {
 } as const satisfies Record<(typeof HOSTS)[number], string>;
 
 /**
- * Sample translations for the style preview: a translation on a web page, not UI copy.
- * Traditional Chinese when that is the target language, Simplified otherwise.
+ * The style preview's sample in every target language: text on a web page, not UI copy. The
+ * English one is what gets translated, or the Chinese one when the target is English.
  */
-const SAMPLES = {
+const SAMPLES: Record<LanguageCode, { short: string; long: string }> = {
+  en: {
+    short: 'Less, but better.',
+    long: 'Good software works the same way: it stays out of your way until you need it, then it is simply there.',
+  },
   'zh-CN': {
     short: '少，但更好。', // i18n-ignore: sample translation
     long: '好的软件也是如此：在你需要之前，它不挡你的路；需要时，它就在那里。', // i18n-ignore: sample translation
@@ -83,7 +87,15 @@ const SAMPLES = {
     short: '少，但更好。', // i18n-ignore: sample translation
     long: '好的軟體也是如此：在你需要之前，它不擋你的路；需要時，它就在那裡。', // i18n-ignore: sample translation
   },
-} as const;
+  ja: {
+    short: 'より少なく、しかしより良く。', // i18n-ignore: sample translation
+    long: '優れたソフトウェアも同じです。必要になるまでは邪魔をせず、必要なときにはただそこにあります。', // i18n-ignore: sample translation
+  },
+  ko: {
+    short: '더 적게, 그러나 더 좋게.', // i18n-ignore: sample translation
+    long: '좋은 소프트웨어도 마찬가지입니다. 필요하기 전까지는 방해하지 않고, 필요할 때는 바로 그 자리에 있습니다.', // i18n-ignore: sample translation
+  },
+};
 
 /** The real `<et-tr>` with the page stylesheet, so the preview cannot drift from the page. */
 function Translation({
@@ -95,7 +107,7 @@ function Translation({
 }: {
   style: PageStyle;
   dark: boolean;
-  lang: keyof typeof SAMPLES;
+  lang: LanguageCode;
   className?: string;
   children: string;
 }) {
@@ -293,7 +305,8 @@ function TranslationSection({
   const { style, mode, isleDock } = config.page;
   const { showDot } = config.selection;
   const { enabled: captions } = config.captions;
-  const sampleLang = config.language.target === 'zh-TW' ? 'zh-TW' : 'zh-CN';
+  const { target } = config.language;
+  const source = target === 'en' ? 'zh-CN' : 'en';
 
   useEffect(() => {
     const sheet = injectStyles(document);
@@ -354,26 +367,30 @@ function TranslationSection({
                     </span>
                   )}
                 </span>
-                <span className={styles.sample} data-host={host}>
-                  Less, but better.
-                  <Translation style={item} dark={dark} lang={sampleLang}>
-                    {SAMPLES[sampleLang].short}
+                <span className={styles.sample} data-host={host} lang={source}>
+                  {SAMPLES[source].short}
+                  <Translation style={item} dark={dark} lang={target}>
+                    {SAMPLES[target].short}
                   </Translation>
                 </span>
               </label>
             ))}
           </fieldset>
-          <div className={`${styles.sample} ${styles.preview}`} data-host={host} aria-hidden="true">
-            Good software works the same way: it stays out of your way until you need it, then it is
-            simply there.
+          <div
+            className={`${styles.sample} ${styles.preview}`}
+            data-host={host}
+            lang={source}
+            aria-hidden="true"
+          >
+            {SAMPLES[source].long}
             <Translation
               key={style}
               style={style}
               dark={dark}
-              lang={sampleLang}
+              lang={target}
               className={styles.previewIn}
             >
-              {SAMPLES[sampleLang].long}
+              {SAMPLES[target].long}
             </Translation>
           </div>
         </div>

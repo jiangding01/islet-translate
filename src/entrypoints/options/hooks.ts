@@ -27,7 +27,10 @@ export const admin = {
 
 export type SecretStatuses = Partial<Record<SecretProviderId, SecretStatusInfo>>;
 
-/** Key status of every provider; `refresh` after any secrets.set. */
+/**
+ * Key status of every provider, undefined until a read succeeds; `refresh` after any secrets.set.
+ * Read again when the window or the tab is back: another page may have changed a key meanwhile.
+ */
 export function useSecretStatuses(): { statuses: SecretStatuses | undefined; refresh: () => void } {
   const [statuses, setStatuses] = useState<SecretStatuses>();
   const latest = useRef(0);
@@ -43,7 +46,18 @@ export function useSecretStatuses(): { statuses: SecretStatuses | undefined; ref
     };
     attempt(1);
   }, []);
-  useEffect(() => refresh(), [refresh]);
+  useEffect(() => {
+    refresh();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refresh]);
   return { statuses, refresh };
 }
 

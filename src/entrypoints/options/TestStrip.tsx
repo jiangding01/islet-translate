@@ -13,7 +13,7 @@ type TestState =
 
 interface Props {
   run: () => Promise<Result<ProviderTestResult>>;
-  /** Why the test cannot run yet; the button is disabled while set. */
+  /** Why the test cannot run yet (blank: no reason to give); the button is disabled while set. */
   blocked?: string;
   /** Runs once on mount (a freshly added provider). */
   autoRun?: boolean;
@@ -61,7 +61,7 @@ export function TestStrip({ run, blocked, autoRun, resetKey }: Props) {
   const autoRan = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a one-shot run; `start` reads the latest props itself
   useEffect(() => {
-    if (!autoRun || autoRan.current || blocked) return;
+    if (!autoRun || autoRan.current || blocked !== undefined) return;
     autoRan.current = true;
     void start();
   }, [autoRun, blocked]);
@@ -115,8 +115,12 @@ export function TestStrip({ run, blocked, autoRun, resetKey }: Props) {
         <button
           type="button"
           className={styles.testButton}
-          onClick={() => void start()}
-          disabled={blocked !== undefined || state.status === 'loading'}
+          // Not `disabled` while it runs: that would drop the focus.
+          onClick={() => {
+            if (state.status !== 'loading') void start();
+          }}
+          disabled={blocked !== undefined}
+          aria-disabled={state.status === 'loading' || undefined}
         >
           {label}
         </button>

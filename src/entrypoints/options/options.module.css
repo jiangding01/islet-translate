@@ -762,10 +762,12 @@
   flex-shrink: 0;
   transition: background-color var(--et-dur-fast) var(--et-ease-out);
 }
-.testButton:hover:not(:disabled) {
+.testButton:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--et-color-accent-hover);
 }
-.testButton:disabled {
+.testButton:disabled,
+.testButton[aria-disabled="true"] {
+  cursor: default;
   opacity: 0.38;
 }
 .stripTrack {
@@ -933,7 +935,11 @@
 /* Grows from the "添加服务" button (transform-origin set in JS) and shrinks back. */
 .dialog {
   width: min(640px, calc(100vw - 32px));
-  margin: 96px auto auto;
+  --dialog-top: 96px;
+  /* Room left around the dialog: --dialog-top above, 16px below. */
+  --dialog-max: calc(100dvh - var(--dialog-top) - 16px);
+  max-height: var(--dialog-max);
+  margin: var(--dialog-top) auto auto;
   padding: 0;
   border: 0;
   border-radius: var(--et-radius-2xl);
@@ -979,6 +985,20 @@
 .dialogForm {
   display: flex;
   flex-direction: column;
+  max-height: var(--dialog-max);
+}
+/* The fields scroll; the title and the buttons stay in sight. The space above the footer is in
+   here, so the last field's focus ring is not cut. */
+.dialogBody {
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 20px;
+}
+/* A low window, or one zoomed in to 200%: the fields need the space above. */
+@media (max-height: 480px) {
+  .dialog {
+    --dialog-top: 16px;
+  }
 }
 .dialogHeader {
   padding: 20px 20px 4px 24px;
@@ -1039,7 +1059,6 @@
   font-weight: var(--et-fw-medium);
 }
 .dialogFooter {
-  margin-top: 20px;
   padding: 14px 20px 16px 24px;
   border-top: 1px solid var(--et-color-border);
   display: flex;

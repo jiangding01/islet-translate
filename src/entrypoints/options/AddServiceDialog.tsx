@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { i18n } from '#i18n';
 import {
@@ -55,6 +55,12 @@ export function AddServiceDialog({ open, origin, existingIds, onClose, onAdded }
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+
+  // The page keeps the closed dialog: the key must not stay in it. The other fields do, so
+  // nothing blinks while it fades out.
+  useEffect(() => {
+    if (!open) setDraft((current) => (current.key ? { ...current, key: '' } : current));
+  }, [open]);
 
   const preset = PRESETS.find((item) => item.id === draft.preset);
   const endpoint = requiredHostPermission(draft.baseURL);

@@ -12,7 +12,7 @@ import { builtinName, engineEntries } from '@/lib/engine-view';
 import { AddServiceDialog } from './AddServiceDialog';
 import { CacheSection } from './CacheSection';
 import { EngineItem } from './EngineItem';
-import { useSecretStatuses } from './hooks';
+import { useRefocus, useSecretStatuses } from './hooks';
 import { PlusIcon } from './icons';
 import { useLocalPacks } from './local-packs';
 import { useNotice } from './notice';
@@ -26,6 +26,7 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
   const [fresh, setFresh] = useState<CustomProviderId>();
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
 
   const local = useLocalPacks(config.language.target);
   // Shown until the browser is known not to have it: then only when it is the default, so the
@@ -36,6 +37,7 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
   );
   const customIds = Object.keys(config.customProviders);
   const full = customIds.length >= MAX_CUSTOM_PROVIDERS;
+  const refocus = useRefocus(sectionRef, addButton, full);
   const firstCustom = entries.find((entry) => entry.custom)?.id;
 
   async function makeDefault(engine: Engine) {
@@ -55,6 +57,7 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
     // The background deletes the provider's key. The host grant stays: Chrome does not let an
     // extension with content scripts on every site remove one (docs/known-issues.md, 4).
     setExpanded(undefined);
+    refocus(addButton.current);
     notice.saved(
       wasDefault
         ? i18n.t('options.services.deletedFallback', [builtinName('google')])
@@ -64,7 +67,12 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
 
   return (
     <>
-      <section aria-labelledby="engines-title" className={styles.section}>
+      <section
+        ref={sectionRef}
+        tabIndex={-1}
+        aria-labelledby="engines-title"
+        className={`${styles.section} ${styles.quietFocus}`}
+      >
         <div className={styles.sectionHead}>
           <div className={styles.sectionTitleRow}>
             <h2 id="engines-title" className={styles.sectionTitle}>
@@ -107,6 +115,7 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
                 expanded={expanded === entry.id}
                 fresh={fresh === entry.id}
                 secret={takesApiKey(entry.id) ? statuses?.[entry.id] : undefined}
+                secretUnknown={takesApiKey(entry.id) && statuses === undefined}
                 local={entry.id === 'chrome-local' ? local : undefined}
                 onToggle={() => {
                   setExpanded(expanded === entry.id ? undefined : entry.id);
@@ -128,9 +137,13 @@ export function ServicesPage({ config }: { config: ConfigV1 }) {
         open={adding}
         origin={addButton.current}
         existingIds={customIds}
-        onClose={() => setAdding(false)}
+        onClose={() => {
+          setAdding(false);
+          refocus(addButton.current);
+        }}
         onAdded={(id, granted) => {
           setAdding(false);
+          refocus(addButton.current);
           setExpanded(id);
           setFresh(id);
           refresh();

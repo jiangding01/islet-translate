@@ -90,10 +90,8 @@ const many = (count: number) =>
     source: `w${index}`,
   }));
 /** Storage reports a new list, as watchGlossary does after a change. */
-async function stored(entries: unknown[]) {
-  await act(async () =>
-    client.listener?.({ entries: readGlossaryEntries({ entries }), readOnly: false }),
-  );
+async function stored(entries: unknown[], readOnly = false) {
+  await act(async () => client.listener?.({ entries: readGlossaryEntries({ entries }), readOnly }));
 }
 
 async function click(element: Element | null | undefined) {
@@ -206,6 +204,25 @@ describe('GlossaryPage: list', () => {
     expect(button('添加术语')?.disabled).toBe(true);
     expect(host.textContent).toContain('500 / 500');
     expect(host.textContent).toContain('最多 500 条术语。');
+  });
+
+  it('offers no change to a glossary a newer version wrote, and says why', async () => {
+    await render([PR]);
+    await click(byLabel('删除「pull request」'));
+    expect(button('确认删除')).toBeDefined();
+    (button('添加术语') as HTMLButtonElement).focus();
+    await stored([PR], true);
+    const reason = '术语库由更新版本的扩展写入，当前版本不能修改。';
+    for (const item of [
+      button('添加术语'),
+      byLabel('编辑「pull request」'),
+      byLabel('删除「pull request」'),
+    ]) {
+      expect(item?.disabled).toBe(true);
+      expect(item?.title).toBe(reason);
+    }
+    expect(button('确认删除')).toBeUndefined();
+    expect(document.activeElement).toBe(host.querySelector('section'));
   });
 
   it('asks before deleting, in place under the row, and removes on confirmation', async () => {
