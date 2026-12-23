@@ -4925,7 +4925,7 @@ describe('page session: revoked translations', () => {
       await t.session.toggleAt({ x: 1, y: 1 });
       await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
       // Only its loading dot.
-      expect(translations()).toEqual(['']);
+      await vi.waitFor(() => expect(translations()).toEqual(['']));
     });
 
     it('only takes back, never asks again for, a paragraph in a region left alone', async () => {

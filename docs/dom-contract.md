@@ -17,7 +17,7 @@
 | `et-tr [data-et-dup]` | 译文里与原文重复的大图（`<img>`、`<picture>`）及其旁边的换行（`<br>`）。所属 `et-tr` 的父元素没有 `data-et-only` 时不显示（原图就在旁边），导出时删除；父元素有 `data-et-only` 时原图被隐藏，这里的照常显示 |
 | `et-tr[data-et-state]` | 非译文内容，属于插件界面，导出时整个删除。目前有 `data-et-state="error"`（翻译失败占位，文字随界面语言变化，如「未译出 · 重试」）、`data-et-state="loading"`（加载点，无文字，`aria-hidden`）与 `data-et-state="skipped"`（过长未翻译的段末提示，文字随界面语言变化，无按钮） |
 | `et-tr` 上的 `lang` | 译文 `et-tr` 的 `lang` 是目标语言（目标语言代码，如 `zh-CN`）；带 `data-et-state` 的占位是插件界面，其 `lang` 为界面语言 |
-| `et-isle`、`et-selection`、`et-palette`、`et-pick` 元素，以及带 `data-et` 属性的元素 | 插件界面（灵岛、划词卡片、指令台、区域选择框、YouTube 双语字幕及其播放器按钮），除播放器按钮外内容都在 closed shadow DOM 里，克隆后是空元素，导出时可整个删除。`et-palette` 通常是 `<html>` 的直接子元素，网页有模态对话框（`showModal`）打开时会挂在该对话框里。`et-pick` 是区域选择框的宿主（不挡页面：高亮框与提示条都不接收指针），第一次进入区域选择时才出现，挂法与 `et-palette` 相同；选择期间画高亮框和提示条，选择结束后留在页面上复用，只剩一个空的读屏播报区，不显示任何内容 |
+| `et-isle`、`et-selection`、`et-palette`、`et-pick` 元素，以及带 `data-et` 属性的元素 | 插件界面（灵岛、划词卡片、指令台、区域选择框、YouTube 双语字幕及其播放器按钮），除播放器按钮外内容都在 closed shadow DOM 里，克隆后是空元素，导出时可整个删除。`et-palette`、`et-selection` 与输入气泡通常是 `<html>` 的直接子元素；网页有模态对话框（`showModal`）打开时会挂在该对话框里（对话框在 open shadow root 里时也一样），划词或输入框在网页的弹出层（`popover`）、全屏元素里时，`et-selection` 与输入气泡会挂在其中，全屏元素自带 open shadow root 时挂进它的 shadow root。它们与 `et-pick` 都带 `popover="manual"`，显示时处于浏览器的顶层；`et-isle` 始终在 `<html>` 下，不带 `popover`。`et-pick` 是区域选择框的宿主（不挡页面：高亮框与提示条都不接收指针），第一次进入区域选择时才出现，挂法与 `et-palette` 相同；选择期间画高亮框和提示条，选择结束后留在页面上复用，只剩一个空的读屏播报区，不显示任何内容 |
 
 **补充说明**：
 

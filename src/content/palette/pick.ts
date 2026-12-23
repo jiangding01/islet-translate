@@ -13,10 +13,20 @@ import {
 import { createHost } from '../host';
 import { message, type NoArgKey, uiLocale } from '../i18n';
 import { type ProbeEnv, probeTheme } from '../isle/probe';
+import {
+  HOST_CSS,
+  HOST_STYLE,
+  isCovered,
+  isInFrame,
+  isSeen,
+  type Layer,
+  lower,
+  raise,
+} from '../layer';
 import type { RegionKind } from '../runtime-contract';
 import { isOwnNode } from '../selection/watch';
 import { restoreFocus, type SavedFocus } from './focus';
-import { adoptSheet, HOST_STYLE, PICK_CSS } from './styles';
+import { adoptSheet, PICK_CSS } from './styles';
 
 // The region picker (docs/plans/m3c.md, "区域选择器", PR4; Design prototype PaletteM3c boards
 // 5 and 5b), started by the palette's "选择要翻译的区域" (and, PR5, "选择不翻译的区域"): a box
@@ -84,7 +94,7 @@ export interface PickEnv {
 export interface PickerOptions {
   env: PickEnv;
   /** Where the host goes: <html>, or the modal dialog the page has open. */
-  parent(): Element;
+  parent(): Layer;
   /** Keeps the keyup of the key that ended the pick from the page (the palette's guard). */
   guardKeyUp(code: string): void;
   /** The confirmed block: translated or left alone (`page.region`); whether anything changed. */
@@ -161,7 +171,7 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
     for (const [prop, value] of HOST_STYLE) element.style.setProperty(prop, value, 'important');
     element.setAttribute('data-et-theme', 'light');
     element.setAttribute('lang', uiLocale());
-    adoptSheet(win, shadow, `${isleTokens}\n${PICK_CSS}`);
+    adoptSheet(win, shadow, `${isleTokens}\n${HOST_CSS}${PICK_CSS}`);
     const box = node('div', { class: 'bx', hidden: '' });
     const hint = node('div', { class: 'hn', role: 'status', hidden: '' });
     // Holds the focus while picking (not in any tab order); the keys are heard on the window.
@@ -301,17 +311,17 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
   /**
    * Whether the host can still be seen where it belongs, checked on every frame, key and
    * press. A modal dialog opened, or closed (a closed one is no longer `:modal`, so `parent()`
-   * moves on), takes the host along. A host that cannot be seen even so (<html> or the dialog
-   * itself set to `display:none`) ends the pick rather than swallow every input unseen.
+   * moves on), takes the host along. A host that cannot be seen there, or at all (<html> or the
+   * dialog itself set to `display:none`), ends the pick rather than swallow every input unseen.
    */
   function mounted(): boolean {
     if (!els || !host) return false;
     const where = parent();
-    if (host.parentNode !== where) {
-      where.append(host);
-      els.focus.focus({ preventScroll: true });
+    const moved = host.parentNode !== where;
+    if (moved ? raise(host, where) : isSeen(host)) {
+      if (moved) els.focus.focus({ preventScroll: true });
+      return true;
     }
-    if (host.checkVisibility?.() !== false) return true;
     end();
     return false;
   }
@@ -340,6 +350,18 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
   // ---- Events ------------------------------------------------------------------------------
 
   const onHide = () => {
+    end();
+  };
+
+  /** An element in full screen covers the host, or holds it where it may not be rendered. */
+  const onFullscreen = () => {
+    if (isCovered(doc)) end();
+  };
+
+  /** Pressed into a frame: the user went there, and the focus stays there. */
+  const onBlur = () => {
+    if (!isInFrame(doc)) return;
+    saved = { element: null };
     end();
   };
 
@@ -421,6 +443,8 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
     win[method]('keyup', onKey as EventListener, true);
     for (const type of BLOCKED) win[method](type, onPress as EventListener, true);
     win[method]('pagehide', onHide);
+    win[method]('blur', onBlur);
+    doc[method]('fullscreenchange', onFullscreen);
     win[method]('pointermove', onMove as EventListener, { capture: true, passive: true });
     win[method]('scroll', onScroll, { capture: true, passive: true });
     win[method]('resize', onScroll);
@@ -492,6 +516,7 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
       els.focus.blur();
       els.focus.hidden = true;
     }
+    lower(host);
     if (event) guardKeyUp(event.code || event.key);
     restoreFocus(doc, saved);
     saved = { element: null };
@@ -506,8 +531,7 @@ export function createPicker({ env, parent, guardKeyUp, region }: PickerOptions)
       if (!host?.isConnected) mount();
       if (!host || !els) return;
       // Into the modal dialog the page has open, if any: outside it everything is inert.
-      const where = parent();
-      if (host.parentNode !== where) where.append(host);
+      raise(host, parent());
       active = true;
       readStyle = createReadStyle();
       shownOver = undefined;

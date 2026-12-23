@@ -30,3 +30,20 @@ export const FORMULAS: Record<string, string> = {
   'MathJax 2 SVG': `<span class="MathJax_SVG"><svg aria-hidden="true"></svg><span class="MJX_Assistive_MathML"><math>${TEX}</math></span></span>`,
   Wikipedia: `<span class="mwe-math-element"><span style="display:none"><math>${TEX}</math></span><img alt="{\\displaystyle x}"></span>`,
 };
+
+/**
+ * happy-dom has no top layer: from here on `element` matches `selector` (":modal",
+ * ":popover-open", ":fullscreen"), until the returned function is called.
+ */
+export function fakeState(element: Element, selector: string): () => void {
+  const proto = Element.prototype;
+  const { matches } = proto;
+  // A modal dialog is an open one: a closed one is not rendered.
+  if (selector === ':modal') element.setAttribute('open', '');
+  proto.matches = function (this: Element, asked: string) {
+    return (this === element && asked === selector) || matches.call(this, asked);
+  } as typeof matches;
+  return () => {
+    proto.matches = matches;
+  };
+}

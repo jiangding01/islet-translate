@@ -1,6 +1,7 @@
 import isleTokens from '@/styles/tokens-isle.css?inline';
 import { uiLocale } from '../i18n';
 import { type ProbeEnv, probeTheme } from '../isle/probe';
+import { HOST_CSS, HOST_STYLE, keepPresses, layerParent, lower, raise } from '../layer';
 import { SVG_NS } from '../svg-icon';
 import { BUBBLE_CSS } from './styles';
 
@@ -62,20 +63,6 @@ export interface Bubble {
   dispose(): void;
 }
 
-const HOST_STYLE: [string, string][] = [
-  // A page's rules for `div` match this host, which covers the viewport. `all` leaves the text
-  // direction alone.
-  ['all', 'initial'],
-  ['direction', 'ltr'],
-  ['unicode-bidi', 'normal'],
-  ['display', 'block'],
-  ['position', 'fixed'],
-  ['inset', '0'],
-  ['margin', '0'],
-  ['pointer-events', 'none'],
-  ['z-index', '2147483647'],
-  ['contain', 'layout paint style'],
-];
 const GAP = 6;
 const HEIGHT = 32;
 const EDGE = 8;
@@ -129,7 +116,8 @@ export function createBubble(env: BubbleEnv): Bubble {
     // The page's own language must not leak in: it picks fonts and the screen reader's voice.
     element.setAttribute('lang', uiLocale());
     const shadow = element.attachShadow({ mode: env.shadowMode ?? 'closed' });
-    const css = `${isleTokens}\n${BUBBLE_CSS}`;
+    keepPresses(shadow);
+    const css = `${isleTokens}\n${HOST_CSS}${BUBBLE_CSS}`;
     const Sheet = (win as Window & { CSSStyleSheet?: typeof CSSStyleSheet }).CSSStyleSheet;
     let adopted = false;
     try {
@@ -169,16 +157,6 @@ export function createBubble(env: BubbleEnv): Bubble {
     host = element;
     els = { root, capsule, icon, text, hint, button, label, live };
     return els;
-  }
-
-  /** The open modal dialog holding `target`: outside it everything is inert. */
-  function dialogOf(target: Element | undefined): Element | undefined {
-    try {
-      const dialog = target?.closest('dialog');
-      return dialog?.matches(':modal') ? dialog : undefined;
-    } catch {
-      return undefined;
-    }
   }
 
   function setIcon(svg: SVGSVGElement, name: BubbleIcon) {
@@ -270,11 +248,8 @@ export function createBubble(env: BubbleEnv): Bubble {
       if (view.button?.disabled) parts.button.setAttribute('aria-disabled', 'true');
       else parts.button.removeAttribute('aria-disabled');
       parts.live.textContent = view.hint ? `${view.text} ${view.hint}` : view.text;
-      const parent = dialogOf(next) ?? doc.documentElement;
-      // Last, above the page isle and anything else of ours.
-      if (host && (host.parentNode !== parent || parent.lastElementChild !== host)) {
-        parent.append(host);
-      }
+      const parent = layerParent(doc, next);
+      if (host && (!visible || host.parentNode !== parent)) raise(host, parent);
       parts.capsule.hidden = false;
       if (!visible) listen(true);
       visible = true;
@@ -290,6 +265,7 @@ export function createBubble(env: BubbleEnv): Bubble {
       visible = false;
       listen(false);
       els.capsule.hidden = true;
+      lower(host);
       els.live.textContent = '';
       action = undefined;
       anchor = undefined;

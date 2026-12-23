@@ -13,6 +13,7 @@ import type {
 } from '@/lib/messaging/protocol';
 import { IDLE_PAGE_STATE, type PaletteActions, type PaletteRuntime } from '../runtime-contract';
 import type { CardPort } from '../selection/request';
+import { fakeState } from '../test-utils';
 import { createPalette } from './palette';
 
 const ENGINES: EngineOptions = {
@@ -279,12 +280,25 @@ describe('opening', () => {
   it('joins an open modal dialog (outside it everything is inert)', async () => {
     const dialog = document.createElement('dialog');
     document.body.append(dialog);
-    const matches = dialog.matches.bind(dialog);
-    dialog.matches = ((selector: string) =>
-      selector === ':modal' || matches(selector)) as typeof dialog.matches;
+    const restore = fakeState(dialog, ':modal');
     const p = await setup();
     await p.open();
     expect(p.host()?.parentElement).toBe(dialog);
+    restore();
+  });
+
+  it('closes when the focus goes into a frame, and leaves it there', async () => {
+    const p = await setup();
+    await p.open();
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    window.dispatchEvent(new Event('blur'));
+    // Another window or the browser's own UI: it stays open.
+    expect(p.host()?.hasAttribute('data-open')).toBe(true);
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame);
+    window.dispatchEvent(new Event('blur'));
+    active.mockRestore();
+    expect(p.host()?.hasAttribute('data-open') ?? false).toBe(false);
+    expect(document.activeElement?.id).not.toBe('field');
   });
 
   it('slides the shape out of the dock edge and fades the content in', async () => {
@@ -512,6 +526,22 @@ describe('the page around it', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(p.host()?.hasAttribute('data-open')).toBe(false);
   });
+
+  it('Escape on that strip in a modal dialog leaves the dialog open', async () => {
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    const restore = fakeState(dialog, ':modal');
+    const p = await setup({ state: { phase: 'running', halted: true } });
+    await p.open();
+    const press = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(press()).toBe(true);
+    expect(p.host()?.hasAttribute('data-open')).toBe(false);
+    expect(press()).toBe(false);
+    restore();
+  });
 });
 
 describe('review round 1', () => {
@@ -587,14 +617,13 @@ describe('review round 1', () => {
   it('R3: closes with the modal dialog it joined', async () => {
     const dialog = document.createElement('dialog');
     document.body.append(dialog);
-    const matches = dialog.matches.bind(dialog);
-    dialog.matches = ((selector: string) =>
-      selector === ':modal' || matches(selector)) as typeof dialog.matches;
+    const restore = fakeState(dialog, ':modal');
     const p = await setup();
     await p.open();
     expect(p.host()?.parentElement).toBe(dialog);
     dialog.dispatchEvent(new Event('close'));
     expect(p.host()?.hasAttribute('data-open')).toBe(false);
+    restore();
   });
 
   it('R3: a host the page removed counts as closed: the shortcut opens a new one', async () => {

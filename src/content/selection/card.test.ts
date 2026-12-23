@@ -15,6 +15,7 @@ import type {
 } from '@/lib/messaging/protocol';
 import { createGetMessage, loadLocales } from '../../../scripts/i18n-messages.mjs';
 import type { SelectionRuntime, SelectionSnapshot } from '../runtime-contract';
+import { fakeState } from '../test-utils';
 import { type CardEnv, createSelectionCard } from './card';
 import { extractText } from './extract';
 import { normalizeSelectionText } from './open';
@@ -714,11 +715,173 @@ describe('card', () => {
     expect(host.parentElement).toBe(document.documentElement);
     expect(host.style.getPropertyPriority('position')).toBe('important');
     expect(host.hasAttribute('data-open')).toBe(true);
-    const other = document.createElement('et-isle');
-    document.documentElement.append(other);
+    const shown = vi.fn();
+    host.hidePopover = vi.fn();
+    host.showPopover = shown;
     t.card.open({ source: 'paper', selection: snapshotOf(p, 2, 7) });
-    expect(document.documentElement.lastElementChild).toBe(host);
-    other.remove();
+    expect(shown).toHaveBeenCalled();
+  });
+
+  describe('inside a modal dialog of the page', () => {
+    function inDialog() {
+      const { p, q } = page();
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.append(p.parentNode as Node);
+      cleanups.push(fakeState(dialog, ':modal'));
+      return { p, q, dialog };
+    }
+    const pressEscape = () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        cancelable: true,
+      });
+      window.dispatchEvent(event);
+      return event;
+    };
+
+    it('goes into it, and Escape closes the list, then the card, never the dialog', async () => {
+      const { p, dialog } = inDialog();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      expect(t.host()?.parentNode).toBe(dialog);
+      await t.advance(0);
+      t.click('[data-act="engine"]');
+      expect(pressEscape().defaultPrevented).toBe(true);
+      expect(t.view()).toBe('card');
+      expect(pressEscape().defaultPrevented).toBe(true);
+      expect(t.view()).not.toBe('card');
+    });
+
+    it('a dot alone leaves Escape to the page, and so does a card the page removed', async () => {
+      const { p } = inDialog();
+      const t = setup();
+      await dot(t, snapshotOf(p, 8, 11));
+      expect(t.view()).toBe('dot');
+      expect(pressEscape().defaultPrevented).toBe(false);
+      t.card.open({ source: 'paper', selection: snapshotOf(p, 2, 7) });
+      expect(t.view()).toBe('card');
+      (t.host() as HTMLElement).remove();
+      expect(pressEscape().defaultPrevented).toBe(false);
+    });
+
+    it('goes at once when the dialog closes', () => {
+      const { p, dialog } = inDialog();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      dialog.dispatchEvent(new Event('close'));
+      expect(t.host()).toBeNull();
+      expect(t.sent[0]?.cancel).toHaveBeenCalled();
+    });
+
+    it('stays when something inside the dialog says it closed', () => {
+      const { p, dialog } = inDialog();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      const inner = dialog.appendChild(document.createElement('div'));
+      inner.dispatchEvent(new Event('close', { bubbles: true }));
+      const toggled = Object.assign(new Event('toggle', { bubbles: true }), { newState: 'closed' });
+      inner.dispatchEvent(toggled);
+      expect(t.view()).toBe('card');
+    });
+
+    it('a pinned card that went with it leaves the next one to fold where it is', () => {
+      const { p, q, dialog } = inDialog();
+      const shapeX = (t: ReturnType<typeof setup>) => t.$('.sl')?.style.clipPath;
+      const folded = (first: boolean) => {
+        const t = setup();
+        if (first) {
+          t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+          t.run();
+          t.click('[data-act="pin"]');
+          t.run();
+          dialog.dispatchEvent(new Event('close'));
+        }
+        t.card.open({ source: 'It shows', selection: snapshotOf(q, 0, 8) });
+        t.run();
+        t.card.close();
+        t.run();
+        const at = shapeX(t);
+        t.card.dispose();
+        return at;
+      };
+      const alone = folded(false);
+      expect(alone).toMatch(/^inset/);
+      expect(folded(true)).toBe(alone);
+    });
+
+    it('covered by a dialog opened on top, leaves Escape to that one', () => {
+      const { p } = inDialog();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      t.click('[data-act="pin"]');
+      const confirm = document.body.appendChild(document.createElement('dialog'));
+      cleanups.push(fakeState(confirm, ':modal'));
+      confirm.appendChild(document.createElement('button')).focus();
+      expect(pressEscape().defaultPrevented).toBe(false);
+    });
+
+    it('goes at once when the page’s popover around it closes, not when one opens', () => {
+      const { p } = page();
+      cleanups.push(fakeState(p.parentNode as Element, ':popover-open'));
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      expect(t.host()?.parentNode).toBe(p.parentNode);
+      const toggle = (newState: string) =>
+        p.parentNode?.dispatchEvent(Object.assign(new Event('toggle'), { newState }));
+      toggle('open');
+      expect(t.host()).not.toBeNull();
+      toggle('closed');
+      expect(t.host()).toBeNull();
+    });
+
+    it('takes a triple click on the paragraph before it, which ends at its start', () => {
+      const { p, dialog } = inDialog();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      expect(dialog.lastChild).toBe(t.host());
+      const selection = snapshotOf(p);
+      selection.range?.setEnd(t.host() as HTMLElement, 0);
+      t.card.open({ source: SENTENCE, selection });
+      expect(t.sent).toHaveLength(2);
+    });
+
+    it('a pinned card moves into it when opened again from the menu', () => {
+      const { p, q, dialog } = inDialog();
+      const t = setup();
+      t.card.open({ source: 'It shows', selection: snapshotOf(q, 0, 8) });
+      t.click('[data-act="pin"]');
+      document.documentElement.append(t.host() as HTMLElement);
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      expect(t.host()?.parentNode).toBe(dialog);
+    });
+
+    it('a pinned card hidden with it is over: the next selection only gets a dot', async () => {
+      const { p, q } = inDialog();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      t.click('[data-act="pin"]');
+      (t.host() as unknown as { checkVisibility(): boolean }).checkVisibility = () => false;
+      document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      await dot(t, snapshotOf(q, 0, 8));
+      expect(t.view()).toBe('dot');
+      expect(t.sent).toHaveLength(1);
+    });
+
+    it('a pinned card moves into it with a selection made there', async () => {
+      const { p, q, dialog } = inDialog();
+      const t = setup();
+      t.card.open({ source: 'It shows', selection: snapshotOf(q, 0, 8) });
+      // The modal dialog is on top of the page: only text outside it may still be selected.
+      t.click('[data-act="pin"]');
+      document.documentElement.append(t.host() as HTMLElement);
+      document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      await dot(t, snapshotOf(p, 8, 11));
+      expect(t.view()).toBe('card');
+      expect(t.host()?.parentNode).toBe(dialog);
+      expect(t.sent).toHaveLength(2);
+    });
   });
 
   it('writes the theme explicitly: light, or dark on a dark page', () => {
