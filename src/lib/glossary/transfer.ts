@@ -188,44 +188,77 @@ interface DelimitedRow {
 
 type Delimited = { ok: true; rows: DelimitedRow[] } | { ok: false; blocker: Blocker };
 
+const isBlank = (char: string): boolean => char.trim() === '';
+
+/**
+ * Whether the `"` at `open`, which only blanks precede in its cell (`foo, "bar, baz"`), wraps the
+ * cell: it closes on the same line, and only blanks follow until the cell ends. Anything else
+ * (`5, 6" pipe`, `a, "b" c`) is text.
+ */
+function wrapsCell(text: string, open: number, delimiters: string): boolean {
+  let index = open + 1;
+  for (; ; index += 1) {
+    const char = text[index];
+    if (char === undefined || char === '\n' || char === '\r') return false;
+    if (char !== '"') continue;
+    if (text[index + 1] !== '"') break;
+    index += 1;
+  }
+  for (index += 1; ; index += 1) {
+    const char = text[index];
+    if (char === undefined || char === '\n' || char === '\r') return true;
+    if (delimiters.includes(char)) return true;
+    if (!isBlank(char)) return false;
+  }
+}
+
 /**
  * A Tab outside quotes on the first non-empty line makes the text tab-separated. Quotes follow
- * the reader's rule: only a `"` that starts a cell opens a quoted cell.
+ * the reader's rule: a `"` that starts a cell opens a quoted cell, and so does one after blanks
+ * that wraps the cell.
  */
 export function sniffDelimiter(text: string): ',' | '\t' {
   let quoted = false;
   let seen = false;
   let start = true;
+  let blank = false;
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index] as string;
     if (quoted) {
       if (char === '"') {
         if (text[index + 1] === '"') index += 1;
         else quoted = false;
-      }
-    } else if (char === '"' && start) quoted = true;
-    else if (char === '\t') return '\t';
+      } else if (!isBlank(char)) seen = true;
+    } else if (char === '"' && (start || (blank && wrapsCell(text, index, ',\t')))) {
+      quoted = true;
+      start = false;
+      blank = false;
+    } else if (char === '\t') return '\t';
     else if (char === '\n' || char === '\r') {
       if (seen) break;
       start = true;
     } else if (char === ',') start = true;
     else {
+      blank = (start || blank) && isBlank(char);
       start = false;
-      if (char.trim() !== '') seen = true;
+      if (!isBlank(char)) seen = true;
     }
   }
   return ',';
 }
 
 /**
- * An RFC 4180 reader: `""` is a quote inside a quoted cell, a line break inside one becomes a
- * space (lines are still counted). Rows whose cells are all blank are skipped. Stops once
- * `limit` rows are read: the caller only needs to know there are too many.
+ * An RFC 4180 reader that also takes blanks before a quoted cell (see wrapsCell): `""` is a
+ * quote inside a quoted cell, a line break inside one becomes a space (lines are still counted).
+ * Rows whose cells are all blank are skipped. Stops once `limit` rows are read: the caller only
+ * needs to know there are too many.
  */
 export function parseDelimited(text: string, delimiter: string, limit: number): Delimited {
   const rows: DelimitedRow[] = [];
   let cells: string[] = [];
   let cell = '';
+  /** Nothing but blanks in the cell so far, and no quotes. */
+  let blank = true;
   let quoted = false;
   let quoteLine = 0;
   let line = 1;
@@ -235,6 +268,7 @@ export function parseDelimited(text: string, delimiter: string, limit: number): 
     if (cells.some((value) => value.trim() !== '')) rows.push({ line: rowLine, cells });
     cells = [];
     cell = '';
+    blank = true;
   };
   for (let index = 0; index < text.length && rows.length < limit; index += 1) {
     const char = text[index] as string;
@@ -249,18 +283,24 @@ export function parseDelimited(text: string, delimiter: string, limit: number): 
         cell += ' ';
         line += 1;
       } else cell += char;
-    } else if (char === '"' && cell === '') {
+    } else if (char === '"' && (cell === '' || (blank && wrapsCell(text, index, delimiter)))) {
+      if (blank) cell = '';
+      blank = false;
       quoted = true;
       quoteLine = line;
     } else if (char === delimiter) {
       cells.push(cell);
       cell = '';
+      blank = true;
     } else if (char === '\r' || char === '\n') {
       if (char === '\r' && text[index + 1] === '\n') index += 1;
       endRow();
       line += 1;
       rowLine = line;
-    } else cell += char;
+    } else {
+      cell += char;
+      blank &&= isBlank(char);
+    }
   }
   if (quoted) return { ok: false, blocker: { code: 'quote', line: quoteLine } };
   if (rows.length < limit && (cell !== '' || cells.length > 0)) endRow();

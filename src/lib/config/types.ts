@@ -102,6 +102,10 @@ export function engineFamily(engine: Engine): EngineFamily {
   return isBuiltinEngine(engine) ? engine : 'custom';
 }
 
+/**
+ * Before raising it, make both `parse.ts` (background) and `client.ts` (pages) migrate the older
+ * version: until the background has written the new one back, pages would read plain defaults.
+ */
 export const CONFIG_SCHEMA_VERSION = 1;
 export const CONFIG_STORAGE_KEY = 'config';
 

@@ -17,6 +17,7 @@ import { type GlossaryEntry, glossaryBase, MAX_GLOSSARY_ENTRIES } from './types'
 // Glossary import and export (M4-D): decoding, parsing, the preview and the exported files.
 
 const TAB = String.fromCharCode(9);
+const NBSP = String.fromCharCode(160);
 const NUL = String.fromCharCode(0);
 const BOM = String.fromCharCode(0xfeff);
 
@@ -199,6 +200,17 @@ describe('transfer: formats', () => {
     // Only a quote that starts a cell opens one, as in the reader.
     expect(sniffDelimiter(`12" pizza${TAB}12寸披萨`)).toBe(TAB);
     expect(sniffDelimiter(`"a""${TAB}b",c`)).toBe(',');
+    // Blanks before the quote make no difference, as in the reader.
+    expect(sniffDelimiter(`foo, "a${TAB}b"\nd${TAB}e`)).toBe(',');
+    expect(sniffDelimiter(`  "a${TAB}b" ,c`)).toBe(',');
+    expect(sniffDelimiter(`5, 6" pipe${TAB}x`)).toBe(TAB);
+    expect(sniffDelimiter(`a, "b" c${TAB}x`)).toBe(TAB);
+    expect(sniffDelimiter(`a, "b${TAB}x`)).toBe(TAB);
+    expect(sniffDelimiter(`"a" "b${TAB}c"`)).toBe(TAB);
+    // A line of quoted cells only is the first non-empty line all the same.
+    expect(sniffDelimiter(`"a", "b"\nc,d${TAB}`)).toBe(',');
+    expect(sniffDelimiter(`"a","b"\nc,d${TAB}`)).toBe(',');
+    expect(sniffDelimiter(`"", ""\nc${TAB}d`)).toBe(TAB);
     expect(read(`Hello, world${TAB}你好`).rows[0]).toMatchObject({
       source: 'Hello, world',
       target: '你好',
@@ -230,6 +242,76 @@ describe('transfer: the CSV reader', () => {
 
   it('refuses an unclosed quote, naming the line it opens on', () => {
     expect(read('a,b\nc,"d\ne,f').blocker).toEqual({ code: 'quote', line: 2 });
+  });
+
+  const cellsOf = (text: string, delimiter = ',') => {
+    const parsed = parseDelimited(text, delimiter, 100);
+    return parsed.ok ? parsed.rows.map((row) => row.cells) : parsed.blocker;
+  };
+
+  it.each([
+    ['foo, "bar, baz"', [['foo', 'bar, baz']]],
+    ['foo, "hi"', [['foo', 'hi']]],
+    ['  "a, b" , "c"\t,d', [['a, b ', 'c\t', 'd']]],
+    [`foo,${NBSP}"bar, baz"`, [['foo', 'bar, baz']]],
+    ['foo, "say ""a, b"""', [['foo', 'say "a, b"']]],
+    ['foo, ""', [['foo', '']]],
+    ['a\n "b, c"', [['a'], ['b, c']]],
+    [
+      'a, "b, c"\r\nd, "e, f"\n',
+      [
+        ['a', 'b, c'],
+        ['d', 'e, f'],
+      ],
+    ],
+  ])('reads a quoted cell after blanks: %j', (text, expected) => {
+    expect(cellsOf(text)).toEqual(expected);
+  });
+
+  it('reads a quoted cell after blanks between Tabs too', () => {
+    expect(cellsOf(`foo${TAB} "a${TAB}b"${TAB}c`, TAB)).toEqual([['foo', `a${TAB}b`, 'c']]);
+    expect(read('foo, "bar, baz"').rows[0]).toMatchObject({ source: 'foo', target: 'bar, baz' });
+  });
+
+  it.each([
+    ['5, 6" pipe', [['5', ' 6" pipe']]],
+    ['a, "b" c', [['a', ' "b" c']]],
+    ['a, "b', [['a', ' "b']]],
+    // Closed only on a later line: read as it always was, not joined to that line.
+    [
+      'a, "b\nc", d',
+      [
+        ['a', ' "b'],
+        ['c"', ' d'],
+      ],
+    ],
+    ['"" "x"', [[' "x"']]],
+    ['" " "x"', [['  "x"']]],
+  ])('keeps a quote that does not wrap its cell: %j', (text, expected) => {
+    expect(cellsOf(text)).toEqual(expected);
+  });
+
+  it('reads a file of quoted cells whose later line has a stray Tab', () => {
+    const preview = read(`"source", "target"\n"apple", "苹果"\ncherry, 樱桃${TAB}\n`);
+    expect(preview.header).toBe(true);
+    expect(preview.rows.map((row) => [row.source, row.target])).toEqual([
+      ['apple', '苹果'],
+      ['cherry', '樱桃'],
+    ]);
+  });
+
+  it('still joins the lines of a cell that starts with its quote', () => {
+    expect(cellsOf('a,"b\nc",d')).toEqual([['a', 'b c', 'd']]);
+  });
+
+  it('reads 1 MB of quotes after blanks on one line in no time', () => {
+    for (const piece of [', "x', ', ""x', ', """x', ', "a""', ', "a" ']) {
+      const text = piece.repeat(Math.ceil(1_000_000 / piece.length));
+      const start = performance.now();
+      sniffDelimiter(text);
+      parseDelimited(text, ',', 100);
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
   });
 });
 
