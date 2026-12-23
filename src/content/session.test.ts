@@ -1725,6 +1725,22 @@ describe('page session: dynamic content', () => {
       const ctx = await lazyFill('https://example.com/blog');
       expect(ctx.sentTexts()).toContain('Lazy mock-up label.');
     });
+
+    it('does not translate changed lines that GitHub loads later', async () => {
+      setURL('https://github.com/a/b/pull/1/files');
+      const { session, show, sentTexts } = setup(
+        '<div id="feed"><p>Existing comment text.</p><table><tbody id="lines"></tbody></table></div>',
+      );
+      await session.start();
+      const lines = document.getElementById('lines') as HTMLElement;
+      lines.innerHTML =
+        '<tr><td class="blob-code">return the first value</td></tr><tr><td><p>Review comment text.</p></td></tr>';
+      await wait();
+      show();
+      await vi.waitFor(() => expect(sentTexts()).toContain('Review comment text.'));
+      await wait();
+      expect(sentTexts()).not.toContain('return the first value');
+    });
   });
 
   it('keeps one translation when a mixed parent loses its block child', async () => {

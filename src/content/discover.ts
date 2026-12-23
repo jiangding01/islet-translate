@@ -8,7 +8,7 @@ import {
   type StyleReader,
 } from './dom-rules';
 import { isVerbatim, type Segment, segment } from './segment';
-import { classifyText } from './text';
+import { classifyText, collapseWhitespace } from './text';
 
 // Finds translation units: leaf blocks (no block descendants) and inline runs
 // inside mixed blocks. Post-order with an explicit stack (no recursion limits)
@@ -100,11 +100,60 @@ function makeUnits(
   return unit ? [unit] : [];
 }
 
+/** The file or folder an address in a code repository is for (GitHub, GitLab, Gitee, Forgejo). */
+const REPO_FILE = /\/(?:tree|blob|src\/(?:branch|tag|commit))\/[^/]+\/(.+)$/;
+const MAX_NAME_CHARS = 255;
+
+/** Whether `name` is what the address ends in: one or more whole parts of the file's path. */
+function endsInName(pathname: string, name: string): boolean {
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    return false;
+  }
+  const file = REPO_FILE.exec(collapseWhitespace(path).replace(/\/$/, ''))?.[1];
+  return file !== undefined && `/${file}`.endsWith(`/${name}`);
+}
+
+/** Whether a link on GitHub is for the person called `name`: to their profile or their commits. */
+function isPerson({ hostname, pathname, search }: HTMLAnchorElement, name: string): boolean {
+  if (hostname !== 'github.com') return false;
+  return pathname === `/${name}` || new URLSearchParams(search).get('author') === name;
+}
+
+/**
+ * The name of a file, a folder or a person in a repository and nothing else. `docs` or `claude`
+ * reads like any other word: what tells is its link, or, in the title of a folder's page, the
+ * page's address.
+ */
+function isRepoName(root: Element, nodes: readonly Node[], plain: string): boolean {
+  if (plain.length > MAX_NAME_CHARS) return false;
+  const name = collapseWhitespace(plain).trim().replace(/\/$/, '');
+  if (!name) return false;
+  // Not looked for from the root: a run's root also holds the links of other runs.
+  const links = nodes.flatMap((node) =>
+    node instanceof Element ? [node, ...node.querySelectorAll('a')] : [],
+  );
+  // On the prototype, as in `isFormula`: a form's field can be named "closest".
+  const closest = (selector: string) => Element.prototype.closest.call(root, selector);
+  const around = closest('a');
+  if (around) links.push(around);
+  if (
+    links.some(
+      (el) =>
+        el instanceof HTMLAnchorElement && (endsInName(el.pathname, name) || isPerson(el, name)),
+    )
+  )
+    return true;
+  return !!closest('h1') && endsInName(location.pathname, name);
+}
+
 function makeUnit(kind: Unit['kind'], root: Element, nodes: Node[]): Unit | undefined {
   if (nodes.length === 0) return undefined;
   const seg = segment(nodes);
   const verdict = classifyText(seg.prose, seg.text.length);
-  if (verdict === 'noise') return undefined;
+  if (verdict === 'noise' || isRepoName(root, nodes, seg.plain)) return undefined;
   return verdict === 'long'
     ? { kind, root, nodes, seg, skipped: 'long' }
     : { kind, root, nodes, seg };

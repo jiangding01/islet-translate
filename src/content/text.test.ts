@@ -33,6 +33,51 @@ describe('classifyText', () => {
     expect(classifyText('word', MAX_UNIT_CHARS + 1)).toBe('long');
   });
 
+  it('skips the id of a commit, not a word spelled with the same letters', () => {
+    for (const id of ['034c7fc', '6ab93284', '9bf54fbb0d5b51cafc6032c589d466df2a3f1021'])
+      expect(classifyText(id, id.length), id).toBe('noise');
+    for (const text of ['defaced', 'effaced', '3 faced', '034c7fc fixed it', 'b2b'])
+      expect(classifyText(text, text.length), text).toBe('ok');
+  });
+
+  it('skips text that is only a file name or a path', () => {
+    for (const name of [
+      '.claude',
+      '.gitignore',
+      '.oxfmtrc.json',
+      'biome.json',
+      'README.zh-CN.md',
+      'docs/dom-contract.md',
+      'docs/.vitepress/config.ts',
+      './src/main.ts',
+      '/etc/nginx/nginx.conf',
+      'app/(shop)/[id]/page.tsx',
+    ]) {
+      expect(classifyText(name, name.length), name).toBe('noise');
+    }
+    for (const prose of [
+      'docs',
+      'and/or',
+      'TCP/IP',
+      '...continued',
+      '请查看docs/guide.md',
+      'Read docs/guide.md first',
+      'See docs/guide.md.',
+    ]) {
+      expect(classifyText(prose, prose.length), prose).toBe('ok');
+    }
+  });
+
+  it('takes no time over a huge text that looks like a path', () => {
+    const started = performance.now();
+    for (const part of ['a/', 'a.', 'a', 'ab/cd+']) {
+      classifyText(part.repeat(100_000), 100_000);
+      classifyText(`.${part.repeat(100_000)}!`, 100_000);
+    }
+    // A few ms when linear; a pattern that backtracks takes many seconds.
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('skips text that is only a date', () => {
     for (const date of [
       'Nov 09, 2026',

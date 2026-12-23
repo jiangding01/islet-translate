@@ -5,7 +5,12 @@ const NOT_PROSE = [
   /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/, // email
   /^[@#][\p{L}\p{N}_.-]+$/u, // @handle, #tag
   /^[\d\s.,:;%+\-–—/×x()]+[\p{L}%°]{0,4}$/u, // numbers, sizes, times, "12 MB"
-  /^[\w-]+\.(js|ts|tsx|jsx|json|md|py|rs|go|java|css|html|png|jpe?g|gif|svg|pdf|zip|txt|yml|yaml)$/i, // file names
+  /^[\w.@+-]+\.(js|ts|tsx|jsx|json|md|py|rs|go|java|css|html|png|jpe?g|gif|svg|pdf|zip|txt|yml|yaml)$/i, // file names
+  // Paths that end in a file name, dot files. The characters are listed on purpose: `\S` would
+  // take in whole Chinese or Japanese sentences, and backtrack for seconds on a huge text.
+  /^\.{0,2}\/?(?:[\w.@+()[\]-]+\/)+[\w.@+()[\]-]*\.[a-z][a-z0-9]{0,9}$/i,
+  /^\.\w[\w.+@-]*$/,
+  /^(?=[a-f]*\d)[\da-f]{7,40}$/, // the id of a commit; a digit, or it may be a word ("defaced")
   /^[a-z_$][\w$]*(\.[\w$]+)+(\(\))?$/i, // dotted identifiers, calls
   // Dates on their own ("Nov 09, 2026", "28 September 2026", "Sept. 3"): noise when translated.
   /^(?=.*\d)(\d{1,2}\s+)?(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?(\s+\d{1,2}(st|nd|rd|th)?)?,?(\s+\d{4})?$/i,

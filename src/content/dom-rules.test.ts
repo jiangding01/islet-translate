@@ -182,6 +182,43 @@ describe('site skips', () => {
     );
     expect(isProtected(captions)).toBe(expected);
   });
+
+  describe("GitHub's changed lines and the names of changed files", () => {
+    const MARKED = {
+      'a line, old page':
+        '<table><tr><td id="x" class="blob-code blob-code-addition">x</td></tr></table>',
+      'a line, new page':
+        '<table><tr><td><code id="x" class="diff-text addition">x</code></td></tr></table>',
+      'a hunk header, new page':
+        '<table><tr><td><code class="diff-text-cell hunk"><div id="x" class="diff-text-inner">@@</div></code></td></tr></table>',
+      'a file name': '<a id="x" class="Link--primary" href="#diff-37d3">3.10/Dockerfile</a>',
+    };
+
+    it.each([
+      ['https://github.com/a/b/pull/1/files', true],
+      ['https://gist.github.com/a/1', true],
+      ['https://example.com/', false],
+    ])('on %s they are protected: %s', (url, expected) => {
+      setURL(url);
+      for (const [name, markup] of Object.entries(MARKED)) {
+        expect(isProtected(find(markup, '#x')), name).toBe(expected);
+      }
+    });
+
+    it.each([
+      [
+        'a review comment, which sits in the cell of its line',
+        '<table><tr><td class="diff-text-cell"><code class="diff-text">x</code><div class="markdown-body"><p id="x">Why?</p></div></td></tr></table>',
+      ],
+      [
+        'a link to a heading that starts with "Diff"',
+        '<p>See <a id="x" href="#diff-options">diff options</a> below.</p>',
+      ],
+    ])('leaves %s alone', (_name, markup) => {
+      setURL('https://github.com/a/b');
+      expect(protectedAncestor(find(markup, '#x'), document.body)).toBeNull();
+    });
+  });
 });
 
 describe('isSingleLineLocked', () => {
