@@ -31,7 +31,6 @@ interface Props {
 }
 
 const DIALOG_WIDTH = 640;
-const DIALOG_TOP = 96;
 
 /**
  * The native modal dialog shared by the settings pages: focus is trapped and Esc closes it
@@ -57,6 +56,7 @@ export function DialogShell({
   children,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const titleId = useId();
   /** Whether the current press started on the backdrop. */
   const pressedBackdrop = useRef(false);
@@ -71,9 +71,13 @@ export function DialogShell({
         const button = origin.getBoundingClientRect();
         const width = Math.min(DIALOG_WIDTH, window.innerWidth - 32);
         const left = (window.innerWidth - width) / 2;
-        dialog.style.transformOrigin = `${button.left + button.width / 2 - left}px ${button.top + button.height / 2 - DIALOG_TOP}px`;
+        // Closer to the top in a low window (options.module.css).
+        const top = Number.parseFloat(getComputedStyle(dialog).marginTop) || 0;
+        dialog.style.transformOrigin = `${button.left + button.width / 2 - left}px ${button.top + button.height / 2 - top}px`;
       }
       dialog.showModal();
+      // Before the focus, which scrolls its field into view.
+      if (body.current) body.current.scrollTop = 0;
       initialFocus.current?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -147,7 +151,9 @@ export function DialogShell({
           </button>
         </header>
 
-        {children}
+        <div ref={body} className={styles.dialogBody}>
+          {children}
+        </div>
 
         <footer className={styles.dialogFooter}>
           <span className={styles.dialogStatus}>

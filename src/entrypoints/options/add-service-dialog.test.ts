@@ -26,11 +26,11 @@ let root: ReturnType<typeof createRoot> | undefined;
 let host: HTMLElement;
 const onAdded = vi.fn();
 
-function render() {
+function render(open = true) {
   act(() =>
     root?.render(
       createElement(AddServiceDialog, {
-        open: true,
+        open,
         origin: null,
         existingIds: [],
         onClose: vi.fn(),
@@ -114,6 +114,15 @@ describe('AddServiceDialog', () => {
     );
     expect(document.activeElement).toBe(base);
     expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('forgets the key as soon as it closes, and keeps the rest while it fades out', async () => {
+    render();
+    await type(byLabel('API Key'), 'sk-secret');
+    await type(byLabel('模型'), 'qwen3');
+    render(false);
+    expect(byLabel('API Key').value).toBe('');
+    expect(byLabel('模型').value).toBe('qwen3');
   });
 
   it('adds the preset service, asking for access to its address', async () => {

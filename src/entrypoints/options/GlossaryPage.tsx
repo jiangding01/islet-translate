@@ -112,7 +112,7 @@ export function GlossaryPage({ config }: { config: ConfigV1 }) {
   const full = list.length >= MAX_GLOSSARY_ENTRIES;
   const limitText = i18n.t('errors.config.glossaryLimit');
   const readOnlyText = i18n.t('errors.config.glossaryNewerVersion');
-  const refocus = useRefocus(sectionRef, addRef, full);
+  const refocus = useRefocus(sectionRef, addRef, full || readOnly);
 
   const openDialog = (state: DialogState) => {
     setConfirming(undefined);
@@ -178,8 +178,8 @@ export function GlossaryPage({ config }: { config: ConfigV1 }) {
             type="button"
             className={styles.addButton}
             onClick={() => openDialog({ origin: addRef.current })}
-            disabled={full}
-            title={full ? limitText : undefined}
+            disabled={full || readOnly}
+            title={readOnly ? readOnlyText : full ? limitText : undefined}
           >
             <PlusIcon />
             {i18n.t('options.glossary.add')}
@@ -260,6 +260,8 @@ export function GlossaryPage({ config }: { config: ConfigV1 }) {
                       type="button"
                       className={styles.iconButton}
                       aria-label={i18n.t('options.glossary.editAria', [entry.source])}
+                      disabled={readOnly}
+                      title={readOnly ? readOnlyText : undefined}
                       onClick={(event) =>
                         openDialog({ origin: event.currentTarget, editing: entry })
                       }
@@ -271,13 +273,15 @@ export function GlossaryPage({ config }: { config: ConfigV1 }) {
                       type="button"
                       className={styles.iconButton}
                       aria-label={i18n.t('options.glossary.deleteAria', [entry.source])}
-                      aria-expanded={confirming === entry.id}
+                      aria-expanded={!readOnly && confirming === entry.id}
+                      disabled={readOnly}
+                      title={readOnly ? readOnlyText : undefined}
                       onClick={() => setConfirming(confirming === entry.id ? undefined : entry.id)}
                     >
                       <DeleteIcon />
                     </button>
                   </span>
-                  {confirming === entry.id && (
+                  {!readOnly && confirming === entry.id && (
                     <div className={`${styles.appear} ${styles.glossaryConfirm}`}>
                       <span>{i18n.t('options.glossary.deleteNote')}</span>
                       <button

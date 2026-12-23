@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { i18n } from '#i18n';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { DEFAULT_OPENAI_BASE_URL } from '@/lib/config/defaults';
@@ -28,10 +28,12 @@ import {
   hostOf,
   permissionPattern,
 } from '@/lib/engine-view';
-import { appError } from '@/lib/errors';
+import { describeError } from '@/lib/error-messages';
+import { type AppError, appError } from '@/lib/errors';
 import { requestHostPermission, useHostPermission } from '@/lib/host-permission';
 import type { SecretStatusInfo } from '@/lib/messaging/protocol';
 import { providerIconFor } from '@/lib/provider-icons';
+import { moveFocus, useConfirmFocus } from './focus';
 import { admin } from './hooks';
 import { LocalPackList } from './LocalPackList';
 import type { LocalPackView } from './local-packs';
@@ -48,6 +50,8 @@ interface Props {
   /** Just added: highlight once and run a connection test. */
   fresh: boolean;
   secret: SecretStatusInfo | undefined;
+  /** The key statuses are not read yet, so no `secret` says nothing about the key. */
+  secretUnknown: boolean;
   /** `chrome-local` only: its language packs and the downloads this page started. */
   local?: LocalPackView;
   onToggle(): void;
@@ -61,6 +65,14 @@ type TextField = 'name' | 'baseURL' | 'model' | 'extraBody';
 /** Where each engine with a thinking switch stores it. */
 export type ThinkingPath =
   'providers.openai.thinking' | 'providers.deepseek.thinking' | 'providers.gemini.thinking';
+
+/** The end of each text field's element id. */
+const FIELD_IDS: Record<TextField, string> = {
+  name: 'name',
+  baseURL: 'base',
+  model: 'model',
+  extraBody: 'extra',
+};
 
 const THINKING_PATHS: Partial<Record<Engine, ThinkingPath>> = {
   openai: 'providers.openai.thinking',
@@ -108,18 +120,41 @@ export function EngineItem(props: Props) {
   const [editing, setEditing] = useState<TextField>();
   const [baseError, setBaseError] = useState(false);
   const [extraError, setExtraError] = useState(false);
+  /** Per field, the value sent to be saved and not stored yet; `text` once it was refused. */
+  const [unsaved, setUnsaved] = useState<
+    Partial<Record<TextField, { value: string; text?: string } | undefined>>
+  >({});
   const [keyDraft, setKeyDraft] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const baseRef = useRef<HTMLInputElement>(null);
+  const keyRef = useRef<HTMLInputElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  useConfirmFocus(confirmDelete, cancelRef, deleteRef);
 
   // Follow changes made elsewhere (another tab, a reset), except in the field being typed in
-  // and in a field whose draft was refused: that draft is unsaved work its error still
-  // points at, so it stays until it is fixed.
+  // and in a field whose draft is being saved or was refused: that draft is unsaved work, which
+  // its error points at, so it stays until it is saved or fixed.
   const savedKey = JSON.stringify(saved);
+  /** The draft of `field`, as it stands, while it is being saved or after that was refused. */
+  const unstored = (field: TextField) => {
+    const last = unsaved[field];
+    return last?.value === draft[field] ? last : undefined;
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: savedKey captures `saved`; the errors are read as of this render
   useEffect(() => {
+    // Stored, whatever the reply says: a later change made elsewhere is no refusal.
+    setUnsaved((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(
+          ([field, last]) => last && last.value !== saved[field as TextField],
+        ),
+      ),
+    );
     const keep = (field: TextField) =>
       editing === field ||
+      unstored(field) !== undefined ||
       (field === 'baseURL' && baseError) ||
       (field === 'extraBody' && extraError);
     setDraft((current) => ({
@@ -140,6 +175,29 @@ export function EngineItem(props: Props) {
     else notice.failed(result.error);
   }
 
+  /**
+   * Saves a field. A refusal stays under it: the line in the header is gone in seconds. The same
+   * value tried again keeps its message until the reply: taken away on the press that leaves the
+   * field, it would move the button pressed.
+   */
+  async function save(field: TextField, value: string, change: ConfigChange | undefined) {
+    if (value === saved[field] || !change) {
+      setUnsaved((current) => ({ ...current, [field]: undefined }));
+      return;
+    }
+    setUnsaved((current) =>
+      current[field]?.value === value ? current : { ...current, [field]: { value } },
+    );
+    const result = await patch([change]);
+    if (result.ok) notice.saved();
+    else notice.failed(result.error);
+    const settled = result.ok ? undefined : { value, text: refusalText(result.error) };
+    // Stored, or replaced by another value, before this reply: it says nothing about that one.
+    setUnsaved((current) =>
+      current[field]?.value === value ? { ...current, [field]: settled } : current,
+    );
+  }
+
   async function commit(field: TextField) {
     setEditing(undefined);
     if (field === 'extraBody') {
@@ -149,9 +207,7 @@ export function EngineItem(props: Props) {
       setExtraError(!valid);
       if (!valid) return;
       setDraft((current) => ({ ...current, extraBody: text }));
-      if (text === saved.extraBody) return;
-      const change = fieldChange(engine, 'extraBody', text);
-      if (change) await apply(change);
+      await save(field, text, fieldChange(engine, 'extraBody', text));
       return;
     }
     const value = draft[field].trim();
@@ -162,21 +218,18 @@ export function EngineItem(props: Props) {
       if (!valid) return;
       const next = empty ? DEFAULT_OPENAI_BASE_URL : normalizeBaseURL(value);
       setDraft((current) => ({ ...current, baseURL: next }));
-      if (next === saved.baseURL) return;
-      const change = fieldChange(engine, 'baseURL', next);
-      if (change) await apply(change);
+      await save(field, next, fieldChange(engine, 'baseURL', next));
       return;
     }
-    if (value === saved[field]) return;
     if (field === 'name') {
       if (builtin) return;
       const name = value || hostName(saved.baseURL);
       setDraft((current) => ({ ...current, name }));
-      await apply({ path: 'customProviders', key: engine, update: { name } });
+      await save(field, name, { path: 'customProviders', key: engine, update: { name } });
       return;
     }
-    const change = fieldChange(engine, 'model', value);
-    if (change) await apply(change);
+    setDraft((current) => ({ ...current, model: value }));
+    await save(field, value, fieldChange(engine, 'model', value));
   }
 
   async function saveKey(keepDraft = false) {
@@ -206,10 +259,12 @@ export function EngineItem(props: Props) {
     void saveKey(currentTarget.nodeName === 'BUTTON' && document.activeElement === currentTarget);
   }
 
-  async function clearKey() {
+  async function clearKey(button: HTMLElement) {
     if (!takesApiKey(engine)) return;
     const result = await admin.setSecret(engine, null);
     if (result.ok) {
+      // The button goes with the key.
+      moveFocus(button, keyRef.current);
       props.onSecretsChanged();
       notice.saved(i18n.t('options.engine.keyCleared'));
     } else {
@@ -217,12 +272,16 @@ export function EngineItem(props: Props) {
     }
   }
 
-  async function grant() {
+  async function grant(button: HTMLElement) {
     if (!pattern) return;
     const ok = await requestHostPermission(pattern);
-    if (ok) notice.saved(i18n.t('options.engine.granted'));
-    else
+    if (ok) {
+      // The row with the button goes.
+      moveFocus(button, baseRef.current);
+      notice.saved(i18n.t('options.engine.granted'));
+    } else {
       notice.failed(appError('config', 'config/permission-missing', 'Permission was not granted'));
+    }
   }
 
   const keyed = secret?.configured === true;
@@ -238,8 +297,9 @@ export function EngineItem(props: Props) {
     keyDraft: keyDraft.trim() !== '',
   });
   const extraValid = !hasExtra || isExtraBodyValid(draft.extraBody);
+  const keyUnknown = props.secretUnknown && testReadiness.reason === 'needs-key';
   const blocked =
-    testBlockedText(testReadiness.reason) ??
+    (keyUnknown ? '' : testBlockedText(testReadiness.reason)) ??
     (extraValid ? undefined : i18n.t('errors.config.invalidExtraBody'));
   // Key saves are not part of it: a key saved mid-test must not discard that result.
   const testedWith = JSON.stringify([
@@ -252,10 +312,36 @@ export function EngineItem(props: Props) {
   const onDevice = engine === 'chrome-local';
   const sub =
     onDevice && readiness.reason === 'unsupported' ? readiness.problem : rowSubtitle(engine, saved);
-  const status = local?.busy ? i18n.t('engine.status.preparing') : readiness.status;
+  // What is said for want of a key is not said before the keys are known.
+  const awaitsKey =
+    props.secretUnknown &&
+    (readiness.reason === undefined ||
+      readiness.reason === 'needs-key' ||
+      readiness.reason === 'checking-grant');
+  const readyStatus = awaitsKey ? '' : readiness.status;
+  const status = local?.busy ? i18n.t('engine.status.preparing') : readyStatus;
   const [grantBefore, grantAfter] = splitAround(i18n.t('options.engine.grantNeeded', [SPLIT_MARK]));
   const link = builtin ? KEY_LINKS[engine] : undefined;
+  const problem = (name: TextField) => {
+    if (name === 'baseURL' && baseError) return i18n.t('options.engine.baseUrlInvalid');
+    if (name === 'extraBody' && extraError) return i18n.t('errors.config.invalidExtraBody');
+    return unstored(name)?.text;
+  };
+  const fieldId = (name: TextField) => `${panelId}-${FIELD_IDS[name]}`;
+  const fieldError = (name: TextField) => {
+    const text = problem(name);
+    return (
+      text !== undefined && (
+        <span id={`${fieldId(name)}-error`} className={`${styles.appear} ${styles.fieldError}`}>
+          {text}
+        </span>
+      )
+    );
+  };
   const field = (name: TextField) => ({
+    id: fieldId(name),
+    'aria-invalid': problem(name) !== undefined,
+    'aria-describedby': problem(name) !== undefined ? `${fieldId(name)}-error` : undefined,
     value: draft[name],
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
       const { value } = event.target;
@@ -339,43 +425,39 @@ export function EngineItem(props: Props) {
             )}
 
             {!builtin && (
-              <label className={styles.field}>
-                <span className={styles.label}>{i18n.t('options.engine.name')}</span>
-                <input
-                  className={styles.input}
-                  maxLength={CUSTOM_PROVIDER_LIMITS.name}
-                  placeholder={hostName(saved.baseURL)}
-                  {...field('name')}
-                />
-              </label>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor={fieldId('name')}>
+                  {i18n.t('options.engine.name')}
+                </label>
+                <div className={styles.fieldStack}>
+                  <input
+                    className={styles.input}
+                    maxLength={CUSTOM_PROVIDER_LIMITS.name}
+                    placeholder={hostName(saved.baseURL)}
+                    {...field('name')}
+                  />
+                  {fieldError('name')}
+                </div>
+              </div>
             )}
 
             {hasBase && (
               <div className={styles.field}>
-                <label className={styles.label} htmlFor={`${panelId}-base`}>
+                <label className={styles.label} htmlFor={fieldId('baseURL')}>
                   {i18n.t('options.engine.baseUrl')}
                 </label>
                 <div className={styles.fieldStack}>
                   <input
-                    id={`${panelId}-base`}
+                    ref={baseRef}
                     className={`${styles.input} ${styles.mono}`}
                     spellCheck={false}
                     maxLength={CUSTOM_PROVIDER_LIMITS.baseURL}
                     placeholder={
                       engine === 'openai' ? DEFAULT_OPENAI_BASE_URL : 'https://example.com/v1'
                     }
-                    aria-invalid={baseError}
-                    aria-describedby={baseError ? `${panelId}-base-error` : undefined}
                     {...field('baseURL')}
                   />
-                  {baseError && (
-                    <span
-                      id={`${panelId}-base-error`}
-                      className={`${styles.appear} ${styles.fieldError}`}
-                    >
-                      {i18n.t('options.engine.baseUrlInvalid')}
-                    </span>
-                  )}
+                  {fieldError('baseURL')}
                 </div>
               </div>
             )}
@@ -388,6 +470,7 @@ export function EngineItem(props: Props) {
                 <div className={styles.fieldStack}>
                   <div className={styles.inline}>
                     <input
+                      ref={keyRef}
                       id={`${panelId}-key`}
                       className={`${styles.input} ${styles.mono}`}
                       type={showKey ? 'text' : 'password'}
@@ -419,7 +502,7 @@ export function EngineItem(props: Props) {
                       <button
                         type="button"
                         className={styles.ghost}
-                        onClick={() => void clearKey()}
+                        onClick={(event) => void clearKey(event.currentTarget)}
                       >
                         {i18n.t('options.engine.keyClear')}
                       </button>
@@ -450,20 +533,25 @@ export function EngineItem(props: Props) {
             )}
 
             {takesKey && (
-              <label className={styles.field}>
-                <span className={styles.label}>{i18n.t('options.engine.model')}</span>
-                <input
-                  className={`${styles.input} ${styles.mono}`}
-                  spellCheck={false}
-                  maxLength={CUSTOM_PROVIDER_LIMITS.model}
-                  placeholder={
-                    engine === 'gemini'
-                      ? i18n.t('options.engine.modelPlaceholderGemini')
-                      : i18n.t('options.engine.modelPlaceholder')
-                  }
-                  {...field('model')}
-                />
-              </label>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor={fieldId('model')}>
+                  {i18n.t('options.engine.model')}
+                </label>
+                <div className={styles.fieldStack}>
+                  <input
+                    className={`${styles.input} ${styles.mono}`}
+                    spellCheck={false}
+                    maxLength={CUSTOM_PROVIDER_LIMITS.model}
+                    placeholder={
+                      engine === 'gemini'
+                        ? i18n.t('options.engine.modelPlaceholderGemini')
+                        : i18n.t('options.engine.modelPlaceholder')
+                    }
+                    {...field('model')}
+                  />
+                  {fieldError('model')}
+                </div>
+              </div>
             )}
 
             {thinking && thinkingPath && (
@@ -477,19 +565,19 @@ export function EngineItem(props: Props) {
 
             {hasExtra && (
               <div className={styles.field}>
-                <label className={styles.label} htmlFor={`${panelId}-extra`}>
+                <label className={styles.label} htmlFor={fieldId('extraBody')}>
                   {i18n.t('options.engine.extraBody')}
                 </label>
                 <div className={styles.fieldStack}>
                   <textarea
-                    id={`${panelId}-extra`}
+                    id={fieldId('extraBody')}
                     className={`${styles.input} ${styles.mono} ${styles.textarea}`}
                     rows={3}
                     spellCheck={false}
                     maxLength={CUSTOM_PROVIDER_LIMITS.extraBody}
-                    aria-invalid={extraError}
+                    aria-invalid={problem('extraBody') !== undefined}
                     aria-describedby={
-                      extraError
+                      problem('extraBody') !== undefined
                         ? `${panelId}-extra-error ${panelId}-extra-hint`
                         : `${panelId}-extra-hint`
                     }
@@ -502,14 +590,7 @@ export function EngineItem(props: Props) {
                     onFocus={() => setEditing('extraBody')}
                     onBlur={() => void commit('extraBody')}
                   />
-                  {extraError && (
-                    <span
-                      id={`${panelId}-extra-error`}
-                      className={`${styles.appear} ${styles.fieldError}`}
-                    >
-                      {i18n.t('errors.config.invalidExtraBody')}
-                    </span>
-                  )}
+                  {fieldError('extraBody')}
                   <span id={`${panelId}-extra-hint`} className={styles.hint}>
                     {i18n.t('options.engine.extraBodyHint')}
                   </span>
@@ -526,7 +607,11 @@ export function EngineItem(props: Props) {
                     <span className={styles.mono}>{hostOf(saved.baseURL)}</span>
                     {grantAfter}
                   </span>
-                  <button type="button" className={styles.ghostStrong} onClick={() => void grant()}>
+                  <button
+                    type="button"
+                    className={styles.ghostStrong}
+                    onClick={(event) => void grant(event.currentTarget)}
+                  >
                     {i18n.t('options.engine.grantButton')}
                   </button>
                 </div>
@@ -563,6 +648,7 @@ export function EngineItem(props: Props) {
               <span className={styles.spacer} />
               {!builtin && !confirmDelete && (
                 <button
+                  ref={deleteRef}
                   type="button"
                   className={styles.dangerText}
                   onClick={() => setConfirmDelete(true)}
@@ -578,6 +664,7 @@ export function EngineItem(props: Props) {
                       : i18n.t('options.engine.deleteNote')}
                   </span>
                   <button
+                    ref={cancelRef}
                     type="button"
                     className={styles.ghostSmall}
                     onClick={() => setConfirmDelete(false)}
@@ -653,6 +740,10 @@ export function ThinkingRow({
     </div>
   );
 }
+
+/** The same sentence as the header's line. */
+const refusalText = (error: AppError): string =>
+  describeError(error, i18n.t('errors.config.writeFailed'));
 
 function keyPlaceholder(builtin: boolean, secret: SecretStatusInfo | undefined): string {
   if (secret?.configured) {

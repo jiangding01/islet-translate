@@ -108,6 +108,23 @@ describe('DialogShell: opening', () => {
     expect(dialog().open).toBe(false);
   });
 
+  it('scrolls the fields only, from the top each time it opens, before the focus lands', () => {
+    render();
+    const body = dialog().querySelector('header')?.nextElementSibling as HTMLElement;
+    expect(body.contains(field.current)).toBe(true);
+    expect(body.querySelector('footer')).toBeNull();
+    body.scrollTop = 40;
+    render({ open: false });
+    // As the browser does when it closes.
+    field.current?.blur();
+    let atFocus: number | undefined;
+    field.current?.addEventListener('focus', () => {
+      atFocus = body.scrollTop;
+    });
+    render();
+    expect(atFocus).toBe(0);
+  });
+
   it('names the dialog after its title', () => {
     render();
     const id = dialog().getAttribute('aria-labelledby');

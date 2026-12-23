@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultConfig } from '@/lib/config/defaults';
 import type { ConfigV1, Engine } from '@/lib/config/types';
+import { appError, fail, type Result } from '@/lib/errors';
 import { EngineItem } from './EngineItem';
 
 // The engine panel's thinking switch and extra request body (M4-A), with the background
@@ -11,7 +12,7 @@ import { EngineItem } from './EngineItem';
 
 const { patch, test, setSecret } = vi.hoisted(() => ({
   setSecret: vi.fn(async (_engine: string, _value: string | null) => ({ ok: true as const })),
-  patch: vi.fn(async (_changes: unknown[]) => ({ ok: true as const, data: null })),
+  patch: vi.fn(async (_changes: unknown[]): Promise<Result<null>> => ({ ok: true, data: null })),
   test: vi.fn(async (_draft: unknown) => ({
     ok: true as const,
     data: { latencyMs: 5, text: '你好，世界。' },
@@ -51,6 +52,7 @@ function render(engine: Engine, config: ConfigV1) {
     expanded: true,
     fresh: false,
     secret: { configured: true, last4: '1234' },
+    secretUnknown: false,
     onToggle: vi.fn(),
     onMakeDefault: vi.fn(),
     onSecretsChanged: vi.fn(),
@@ -399,5 +401,179 @@ describe('EngineItem: extra request body', () => {
     expect(host.textContent).toContain('你好，世界。');
     await type(textarea() as HTMLTextAreaElement, '{"a": 1}');
     expect(host.textContent).not.toContain('你好，世界。');
+  });
+});
+
+describe('EngineItem: a save that fails', () => {
+  const FAILED = '保存失败，请重试。';
+  const down = () => fail(appError('config', 'config/write-failed', 'down'));
+  const input = (label: string) => {
+    const found = [...host.querySelectorAll('label')].find((item) => item.textContent === label);
+    return host.querySelector<HTMLInputElement>(`[id="${found?.htmlFor}"]`) as HTMLInputElement;
+  };
+  const withModel = (model: string, name = 'A') =>
+    configWith((config) => {
+      config.customProviders[CUSTOM] = { name, baseURL: 'https://llm.example.com/v1', model };
+    });
+  const expectFailed = (element: HTMLElement, text = FAILED) => {
+    expect(element.getAttribute('aria-invalid')).toBe('true');
+    expect(descriptions(element)).toContain(text);
+  };
+  const expectFine = (element: HTMLElement) => {
+    expect(element.getAttribute('aria-invalid')).not.toBe('true');
+    expect(host.textContent).not.toContain(FAILED);
+  };
+
+  it.each([
+    ['名称', 'B'],
+    ['Base URL', 'https://other.example.com/v1'],
+    ['模型', 'gpt-5'],
+  ])('keeps the draft of %s and says so under it, until it is saved', async (label, value) => {
+    render(CUSTOM, configWith());
+    patch.mockResolvedValueOnce(down());
+    await type(input(label), value);
+    await blur(input(label));
+    expect(input(label).value).toBe(value);
+    expectFailed(input(label));
+    // Left again as it is: tried again.
+    await type(input(label), value);
+    await blur(input(label));
+    expect(patch).toHaveBeenCalledTimes(2);
+    expectFine(input(label));
+  });
+
+  it('covers the extra body, next to its hint', async () => {
+    render('openai', configWith());
+    const field = textarea() as HTMLTextAreaElement;
+    patch.mockResolvedValueOnce(down());
+    await type(field, '{"a": 1}');
+    await blur(field);
+    expect(field.value).toBe('{"a": 1}');
+    expect(descriptions(field)).toEqual([FAILED, expect.stringContaining('不要在这里填写密钥')]);
+  });
+
+  it('gives the reason when trying again would not help', async () => {
+    render(CUSTOM, configWith());
+    patch.mockResolvedValueOnce(fail(appError('config', 'config/newer-version', 'newer')));
+    await type(input('模型'), 'gpt-5');
+    await blur(input('模型'));
+    expect(input('模型').getAttribute('aria-invalid')).toBe('true');
+    expect(descriptions(input('模型'))[0]).toContain('更新版本');
+  });
+
+  it('is said for a model pasted with blanks around it', async () => {
+    render(CUSTOM, configWith());
+    patch.mockResolvedValueOnce(down());
+    await type(input('模型'), ' gpt-5 ');
+    await blur(input('模型'));
+    expect(input('模型').value).toBe('gpt-5');
+    expectFailed(input('模型'));
+  });
+
+  it('goes while typing, and a late refusal does not mark what was typed since', async () => {
+    render(CUSTOM, configWith());
+    let refuse: (result: Result<null>) => void = () => undefined;
+    patch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+    );
+    await type(input('模型'), 'gpt-5');
+    await blur(input('模型'));
+    await type(input('模型'), 'gpt-5.1');
+    await act(async () => refuse(down()));
+    expectFine(input('模型'));
+  });
+
+  it('keeps the draft and the message while it is tried again and another field is saved', async () => {
+    render(CUSTOM, withModel('q'));
+    patch.mockResolvedValueOnce(down());
+    await type(input('模型'), 'gpt-5');
+    await blur(input('模型'));
+    let refuse: (result: Result<null>) => void = () => undefined;
+    patch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+    );
+    await type(input('模型'), 'gpt-5');
+    await blur(input('模型'));
+    expectFailed(input('模型'));
+    render(CUSTOM, withModel('q', 'Renamed'));
+    expect(input('模型').value).toBe('gpt-5');
+    await act(async () => refuse(down()));
+    expect(input('模型').value).toBe('gpt-5');
+    expectFailed(input('模型'));
+  });
+
+  /** Leaves the model field with `value`; the reply is up to the test. */
+  async function submitModel(value: string) {
+    let reply: (result: Result<null>) => void = () => undefined;
+    patch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          reply = resolve;
+        }),
+    );
+    await type(input('模型'), value);
+    await blur(input('模型'));
+    return (result: Result<null>) => act(async () => reply(result));
+  }
+
+  it('follows changes from elsewhere again after a save', async () => {
+    render(CUSTOM, withModel('q'));
+    const reply = await submitModel('gpt-5');
+    await reply({ ok: true, data: null });
+    render(CUSTOM, withModel('gpt-5'));
+    expect(input('模型').value).toBe('gpt-5');
+    render(CUSTOM, withModel('from-another-tab'));
+    expect(input('模型').value).toBe('from-another-tab');
+  });
+
+  it('keeps the draft while it is first being saved and another field changes', async () => {
+    render(CUSTOM, withModel('q'));
+    const reply = await submitModel('gpt-5');
+    render(CUSTOM, withModel('q', 'Renamed'));
+    expect(input('模型').value).toBe('gpt-5');
+    expectFine(input('模型'));
+    await reply(down());
+    expect(input('模型').value).toBe('gpt-5');
+    expectFailed(input('模型'));
+  });
+
+  it('is not said when the value was stored before the refusal came', async () => {
+    render(CUSTOM, withModel('q'));
+    const reply = await submitModel('gpt-5');
+    render(CUSTOM, withModel('gpt-5'));
+    await reply(down());
+    render(CUSTOM, withModel('from-another-tab'));
+    expect(input('模型').value).toBe('from-another-tab');
+    expectFine(input('模型'));
+  });
+
+  it('is not said of a value typed again whose refusal came after another one was saved', async () => {
+    render(CUSTOM, withModel('q'));
+    const first = await submitModel('gpt-5');
+    const second = await submitModel('gpt-6');
+    render(CUSTOM, withModel('gpt-6'));
+    await second({ ok: true, data: null });
+    await first(down());
+    await type(input('模型'), 'gpt-5');
+    expectFine(input('模型'));
+  });
+
+  it('is forgotten once the value is stored: a later change from elsewhere shows', async () => {
+    render(CUSTOM, withModel('q'));
+    patch.mockResolvedValueOnce(down());
+    await type(input('模型'), 'gpt-5');
+    await blur(input('模型'));
+    // Refused, but stored all the same (the reply was lost).
+    render(CUSTOM, withModel('gpt-5'));
+    expectFine(input('模型'));
+    render(CUSTOM, withModel('from-another-tab'));
+    expect(input('模型').value).toBe('from-another-tab');
+    expectFine(input('模型'));
   });
 });

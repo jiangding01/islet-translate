@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { i18n } from '#i18n';
 import type { CacheStatsInfo } from '@/lib/messaging/protocol';
 import { uiLocale } from '@/lib/ui-locale';
+import { useConfirmFocus } from './focus';
 import { admin } from './hooks';
 import { useNotice } from './notice';
 import styles from './options.module.css';
@@ -27,6 +28,10 @@ export function CacheSection() {
   const [stats, setStats] = useState<CacheStatsInfo | 'failed'>();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
+  useConfirmFocus(confirming, cancelRef, clearRef, sectionRef);
 
   useEffect(() => {
     let live = true;
@@ -52,7 +57,12 @@ export function CacheSection() {
   const summary = stats ? cacheSummary(stats) : i18n.t('options.cache.counting');
 
   return (
-    <section aria-labelledby="cache-title" className={styles.cache}>
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      aria-labelledby="cache-title"
+      className={`${styles.cache} ${styles.quietFocus}`}
+    >
       <div>
         <h2 id="cache-title" className={styles.sectionTitle}>
           {i18n.t('options.cache.title')}
@@ -63,6 +73,7 @@ export function CacheSection() {
         <div className={`${styles.appear} ${styles.inline}`}>
           <span className={styles.hint}>{i18n.t('options.cache.clearHint')}</span>
           <button
+            ref={cancelRef}
             type="button"
             className={styles.ghostSmall}
             onClick={() => setConfirming(false)}
@@ -81,6 +92,7 @@ export function CacheSection() {
         </div>
       ) : (
         <button
+          ref={clearRef}
           type="button"
           className={styles.ghostSmall}
           onClick={() => setConfirming(true)}
