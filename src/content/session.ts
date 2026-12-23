@@ -1213,6 +1213,8 @@ export function createPageSession(deps: SessionDeps): PageSession {
         revealed,
         onOuterChange: () => {
           if (sheet) attachStyles(doc, sheet);
+          // The isle may be among what went: it looks when told.
+          notify();
         },
         onDirty: (elements) => {
           leaveRoute();

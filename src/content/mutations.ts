@@ -45,6 +45,7 @@ export function watchMutations(options: MutationWatchOptions): () => void {
   const now = options.now ?? (() => Date.now());
   const dirty = new Set<Element>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
   let broadLevel = 0;
   let lastBroad = Number.NEGATIVE_INFINITY;
   let lastRoute = options.routeKey?.();
@@ -119,6 +120,8 @@ export function watchMutations(options: MutationWatchOptions): () => void {
     }
     if (outer) {
       options.onOuterChange?.();
+      // Told of it, the session may have ended for good.
+      if (stopped) return;
       // None for a moment while the page swaps it: the next change brings it.
       const body: Element | null = doc.body;
       if (body && body !== root) {
@@ -133,6 +136,7 @@ export function watchMutations(options: MutationWatchOptions): () => void {
   });
   observe();
   return () => {
+    stopped = true;
     observer.disconnect();
     if (timer !== undefined) clearTimeout(timer);
     dirty.clear();

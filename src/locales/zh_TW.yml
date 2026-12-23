@@ -122,6 +122,10 @@ common:
   # $1：引擎的名稱（engine.googleName 或 engine.chromeLocalName）。
   useEngineOnce: 這次先用 $1
   retry: 重試
+  # $1：沒有譯出的段數。
+  failedCount:
+    1: $1 段沒有譯出
+    n: $1 段沒有譯出
   # $1：過長而沒有翻譯的段數。
   skippedCount:
     1: $1 段過長，未翻譯
@@ -168,10 +172,6 @@ popup:
   showOriginal: 顯示原文
   stopShowOriginal: 停止並顯示原文
   progress: 正在翻譯眼前的段落，往下讀時繼續
-  # $1：沒有譯出的段數。
-  failedCount:
-    1: $1 段沒有譯出
-    n: $1 段沒有譯出
   displayMode: 顯示方式
   defaultEngine: 預設引擎
 

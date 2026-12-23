@@ -68,6 +68,10 @@ async function translateArticle() {
     message: 'the first screen to be translated',
   });
   await waitFor(async () => (await state()).phase === 'done', { message: 'the page to settle' });
+  // Done once every answer is in: the last ones are drawn a frame later.
+  await waitFor(async () => (await translation('#linked')) && (await translation('#coded')), {
+    message: 'the last translations to be drawn',
+  });
 }
 
 describe('Google', () => {

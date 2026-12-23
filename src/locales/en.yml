@@ -129,6 +129,10 @@ common:
   # $1: the engine's name (engine.googleName or engine.chromeLocalName).
   useEngineOnce: Use $1 this time
   retry: Retry
+  # $1: the number of paragraphs not translated.
+  failedCount:
+    1: $1 paragraph not translated
+    n: $1 paragraphs not translated
   # $1: the number of paragraphs too long to translate.
   skippedCount:
     1: $1 paragraph too long to translate
@@ -175,10 +179,6 @@ popup:
   showOriginal: Show original
   stopShowOriginal: Stop and show original
   progress: Translating what's on screen; more as you scroll
-  # $1: the number of paragraphs not translated.
-  failedCount:
-    1: $1 paragraph not translated
-    n: $1 paragraphs not translated
   displayMode: Display mode
   defaultEngine: Default engine
 

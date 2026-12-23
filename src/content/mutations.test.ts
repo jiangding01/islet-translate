@@ -168,6 +168,22 @@ describe('routeKeyOf', () => {
   });
 });
 
+describe('watchMutations: stopped from inside', () => {
+  it('does not take up the new body when told of it is what stopped it', async () => {
+    const onDirty = vi.fn();
+    const onOuterChange = vi.fn(() => stop?.());
+    stop = watchMutations({ root: document.body, isOwn, onDirty, debounceMs: 5, onOuterChange });
+    document.body.replaceWith(document.createElement('body'));
+    await vi.waitFor(() => expect(onOuterChange).toHaveBeenCalledTimes(1));
+    document.body.append(document.createElement('p'));
+    document.documentElement.append(document.createElement('div'));
+    await new Promise((done) => setTimeout(done, 30));
+    document.documentElement.lastElementChild?.remove();
+    expect(onDirty).not.toHaveBeenCalled();
+    expect(onOuterChange).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('watchMutations: route changes and the whole-page cooldown', () => {
   /** A manual observer, fake timers and a fake clock the watcher reads as well. */
   function manual(routeKey?: () => string) {
