@@ -786,6 +786,59 @@ describe('focus and ending', () => {
     expect(document.activeElement).toBe(el('field'));
   });
 
+  it('ends when the host cannot be put in the dialog, instead of moving on every frame', () => {
+    hits[CENTER()] = [el('a')];
+    const p = setup();
+    p.start();
+    const host = p.host() as HTMLElement & { checkVisibility(): boolean };
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    host.checkVisibility = () => host.parentNode !== dialog;
+    parentEl = dialog;
+    window.dispatchEvent(new Event('scroll'));
+    runFrames();
+    expect(p.picking()).toBe(false);
+  });
+
+  it('leaves the top layer when the pick ends', () => {
+    hits[CENTER()] = [el('a')];
+    const p = setup();
+    p.start();
+    const hide = vi.fn();
+    (p.host() as HTMLElement).hidePopover = hide;
+    p.key('Escape');
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends when an element goes full screen', () => {
+    hits[CENTER()] = [el('a')];
+    const p = setup();
+    p.start();
+    const full = (value: Element | null) =>
+      Object.defineProperty(document, 'fullscreenElement', { value, configurable: true });
+    full(document.documentElement);
+    document.dispatchEvent(new Event('fullscreenchange'));
+    expect(p.picking()).toBe(true);
+    full(el('sec'));
+    document.dispatchEvent(new Event('fullscreenchange'));
+    full(null);
+    expect(p.picking()).toBe(false);
+  });
+
+  it('ends when the focus goes into a frame, without taking it back', () => {
+    hits[CENTER()] = [el('a')];
+    const p = setup();
+    p.start();
+    window.dispatchEvent(new Event('blur'));
+    expect(p.picking()).toBe(true);
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame);
+    const focus = vi.spyOn(el('field') as HTMLElement, 'focus');
+    window.dispatchEvent(new Event('blur'));
+    active.mockRestore();
+    expect(p.picking()).toBe(false);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it('a press finds its host unseen: the pick ends and the press goes to the page', () => {
     hits[CENTER()] = [el('a')];
     const p = setup();

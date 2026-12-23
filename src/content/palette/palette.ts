@@ -20,6 +20,17 @@ import { createHost } from '../host';
 import { message, type NoArgKey, uiLocale } from '../i18n';
 import { type ProbeEnv, probeTheme } from '../isle/probe';
 import { createSpring, LIST, retarget, SHRINK, snap, step } from '../isle/spring';
+import {
+  HOST_CSS,
+  HOST_STYLE,
+  isCovered,
+  isInFrame,
+  isSeen,
+  keepPresses,
+  type Layer,
+  layerParent,
+  raise,
+} from '../layer';
 import { isActive } from '../page-state';
 import { IDLE_PAGE_STATE, type PaletteRuntime, type PaletteRuntimeDeps } from '../runtime-contract';
 import {
@@ -43,7 +54,7 @@ import {
   normalizeQuery,
   type PaletteContext,
 } from './registry';
-import { adoptSheet, HOST_STYLE, PALETTE_CSS } from './styles';
+import { adoptSheet, PALETTE_CSS } from './styles';
 
 // The command palette (docs/plans/m3c.md, PR1; Design prototype board PaletteM3c): its own
 // host `ET-PALETTE`, pulled out of the isle's edge; beside the isle when it shows (PR6: its
@@ -283,7 +294,7 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
   let lastT = 0;
   let fadeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The modal dialog the host joined, if any: its closing closes the palette. */
-  let joined: Element | undefined;
+  let joined: Layer | undefined;
   /** The key (its `code`) whose keydown is closing the palette right now, if any. */
   let closingKey: string | undefined;
   /** Removes the pending keyup guard (swallowKeyUp), if any. */
@@ -310,7 +321,7 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
       shadowMode: env.shadowMode,
       isTrusted: trusted,
     },
-    parent: () => modalDialog() ?? doc.documentElement,
+    parent: () => layerParent(doc),
     guardKeyUp: swallowKeyUp,
     region: (kind, root) => deps.page.region(kind, root),
   });
@@ -350,30 +361,13 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
     return svg;
   }
 
-  /**
-   * The top-most modal dialog: everything outside it is inert, so the host goes inside it
-   * (docs/plans/m3c.md, weakest assumption 2). Undefined when none is open.
-   */
-  function modalDialog(): Element | undefined {
-    try {
-      const dialogs = doc.querySelectorAll('dialog');
-      for (let i = dialogs.length - 1; i >= 0; i -= 1) {
-        const dialog = dialogs[i];
-        if (dialog?.matches(':modal')) return dialog;
-      }
-    } catch {
-      // `:modal` unsupported: no dialog to join.
-    }
-    return undefined;
-  }
-
   function mount() {
     const { element, shadow: shadowRoot } = createHost(doc, PALETTE_TAG, env.shadowMode);
     for (const [prop, value] of HOST_STYLE) element.style.setProperty(prop, value, 'important');
     element.setAttribute('data-et-theme', 'light');
     // The page's own language must not leak in: it picks fonts and the screen reader's voice.
     element.setAttribute('lang', uiLocale());
-    adoptSheet(win, shadowRoot, `${isleTokens}\n${PALETTE_CSS}`);
+    adoptSheet(win, shadowRoot, `${isleTokens}\n${HOST_CSS}${PALETTE_CSS}`);
     const label = message('palette.label');
     const lead = node(
       'span',
@@ -414,6 +408,7 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
     const root = node('div', { class: 'r' }, shadow, shape, live);
     shadowRoot.append(root);
     for (const type of ISOLATED) shadowRoot.addEventListener(type, isolate);
+    keepPresses(shadowRoot);
     input.addEventListener('keydown', onKey);
     input.addEventListener('input', onInput);
     shape.addEventListener('pointerdown', keepFocus);
@@ -424,8 +419,10 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
     text.addEventListener('scroll', onTextScroll);
     text.addEventListener('keydown', onTextKey);
     if (reduced()) root.setAttribute('data-rm', '');
-    joined = modalDialog();
-    (joined ?? doc.documentElement).append(element);
+    // Into the modal dialog the page has open, if any (docs/plans/m3c.md, weakest assumption 2).
+    const parent = layerParent(doc);
+    raise(element, parent);
+    joined = parent === doc.documentElement ? undefined : parent;
     joined?.addEventListener('close', onDialogClose);
     host = element;
     els = {
@@ -1123,20 +1120,30 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
     if (open && els && els.shadowRoot.activeElement !== els.input) close(false);
   }
 
-  const onDialogClose = () => {
-    close(false);
+  const onDialogClose = (event: Event) => {
+    // Not a bubbling event of that name from a component inside.
+    if (event.target === joined) close(false);
   };
 
-  /** An element in full screen covers the palette; the whole page in full screen contains it. */
-  const isCovered = () => (doc.fullscreenElement ?? doc.documentElement) !== doc.documentElement;
-
   const onFullscreen = () => {
-    if (isCovered()) close(false);
+    if (isCovered(doc)) close(false);
+  };
+
+  /** Pressed into a frame: no `focusin` comes from there. */
+  const onBlur = () => {
+    if (isInFrame(doc)) close(false);
   };
 
   // The halted strip holds no focus: Escape is heard from the page.
   const onWindowKey = (event: KeyboardEvent) => {
-    if (halted && event.key === 'Escape' && trusted(event)) close(false);
+    if (!halted || event.key !== 'Escape' || !trusted(event)) return;
+    if (joined) {
+      // The same Escape would close the page's dialog too.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      swallowKeyUp(event.code || event.key);
+    }
+    close(false);
   };
 
   const onResize = () => {
@@ -1149,6 +1156,7 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
     win[method]('focusin', onFocusIn, true);
     win[method]('keydown', onWindowKey as EventListener, true);
     win[method]('resize', onResize);
+    win[method]('blur', onBlur);
     doc[method]('fullscreenchange', onFullscreen);
     watchIsle(on);
   }
@@ -1334,7 +1342,7 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
   // ---- Open and close ----------------------------------------------------------------------
 
   function openPalette() {
-    if (disposed || open || isCovered()) return;
+    if (disposed || open || isCovered(doc)) return;
     saved = saveFocus(doc);
     // A palette still folding away is replaced: a new one is placed for the current page.
     unmount();
@@ -1416,7 +1424,7 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
       picker.cancel();
       // A host the page removed, or hid with the dialog it sat in, is not open whatever the
       // flag says: the shortcut opens a new palette instead of closing an invisible one.
-      if (open && host?.isConnected && host.checkVisibility?.() !== false) close();
+      if (open && isSeen(host)) close();
       else {
         // Focus in the browser's own UI (address bar, devtools): keys would never reach the
         // palette, so it stays shut, like the selection card's shortcut.

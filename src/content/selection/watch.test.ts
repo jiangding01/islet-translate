@@ -417,6 +417,21 @@ describe('cheap filters', () => {
     expect(t.onCandidate).not.toHaveBeenCalled();
   });
 
+  it('keeps a triple click on the last paragraph before our host, ending at its start', async () => {
+    const t = start();
+    const text = para('Hello world, again');
+    const host = document.createElement('et-selection');
+    document.body.append(host);
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(host, 0);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    await release();
+    host.remove();
+    expect(t.onCandidate).toHaveBeenCalledTimes(1);
+  });
+
   it('skips a selection with no box (nothing to anchor the dot to)', async () => {
     const t = start();
     const proto = Range.prototype as unknown as Record<string, unknown>;

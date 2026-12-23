@@ -92,16 +92,6 @@ svg{display:block;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.5;s
 @media print{.r{display:none}}
 `;
 
-/** Both hosts' inline styles: not hidden by the page's own rules, nor by `[data-et-only] > *`. */
-export const HOST_STYLE: readonly [string, string][] = [
-  ['position', 'fixed'],
-  ['inset', '0'],
-  ['pointer-events', 'none'],
-  ['z-index', '2147483647'],
-  ['contain', 'layout paint style'],
-  ['display', 'block'],
-];
-
 /**
  * Gives a shadow root its stylesheet: a constructed sheet (the page's CSP does not apply), or
  * a <style> element where that is not available.

@@ -245,7 +245,10 @@ export function createSelectionWatch(deps: SelectionWatchDeps): SelectionWatch {
     const range = selection.getRangeAt(0);
     const composed = composedRange(selection, range);
     if (isEditableContext(doc, composed ?? range)) return reject();
-    if (isOwnNode(range.startContainer) || isOwnNode(range.endContainer)) return reject();
+    // A triple click on the last paragraph before a host of ours ends at the host's start.
+    if (isOwnNode(range.startContainer) || (range.endOffset && isOwnNode(range.endContainer))) {
+      return reject();
+    }
     if (estimateLength(doc, range, ESTIMATE_LIMIT) > ESTIMATE_LIMIT) return reject();
     const snapshot = snapshotOf(selection, range, pointer, composed);
     if (!snapshot || snapshot.source.length < MIN_LENGTH || snapshot.source.length > MAX_LENGTH) {

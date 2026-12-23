@@ -11,6 +11,7 @@ import { ISLE_TAG, PALETTE_TAG, SELECTION_TAG } from '../dom-rules';
 import { errorText } from '../error-text';
 import { createHost } from '../host';
 import { message, type NoArgKey, pluralMessage, uiLocale } from '../i18n';
+import { isSeen, keepPresses } from '../layer';
 import { hasRetry, isActive } from '../page-state';
 import type { PageRuntimeDeps } from '../runtime-contract';
 import type { PageSession } from '../session';
@@ -837,6 +838,7 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
     // The page's own language must not leak in: it picks fonts and the screen reader's voice.
     element.setAttribute('lang', uiLocale());
     adoptStyles(shadow);
+    keepPresses(shadow);
     host = element;
     els = build(shadow);
     if (reduce) els.root.setAttribute('data-rm', '');
@@ -1088,10 +1090,8 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
   const isOpen = () => view === 'isle' || view === 'list';
   /** Live: the fallback for a palette in a modal dialog, without a query per call. */
   const palettes = doc.getElementsByTagName(PALETTE_TAG.toLowerCase());
-  const showing = (palette: Element) =>
-    palette.hasAttribute('data-open') &&
-    palette.isConnected &&
-    palette.checkVisibility?.() !== false;
+  const cards = doc.getElementsByTagName(SELECTION_TAG.toLowerCase());
+  const showing = (host: Element) => host.hasAttribute('data-open') && isSeen(host);
   /**
    * The palette is open and showing: its host under <html>, or in the modal dialog it joined
    * (so a page's own `et-palette`, or one hidden with its dialog, never holds the isle open).
@@ -1377,10 +1377,7 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
     // Only closes; the page still sees the key (no preventDefault).
     if (event.key !== 'Escape' || !isOpen() || !trusted(event)) return;
     // The selection card or the palette above closes first: one Escape closes only the top layer.
-    for (const child of doc.documentElement.children) {
-      if (child.nodeName === SELECTION_TAG && child.hasAttribute('data-open')) return;
-    }
-    if (paletteOpen()) return;
+    if ([...cards].some(showing) || paletteOpen()) return;
     if (view === 'list') setView('isle');
     else close();
   };

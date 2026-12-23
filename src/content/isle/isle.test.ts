@@ -756,6 +756,26 @@ describe('selection card layering', () => {
       dialog.remove();
     }
   });
+  it('leaves Escape to a card in a dialog, and takes it once the card is hidden with it', async () => {
+    const t = await setup();
+    await t.start();
+    await t.hoverDot();
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    const card = dialog.appendChild(document.createElement('et-selection'));
+    card.setAttribute('data-open', '');
+    const pressEscape = () =>
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+    try {
+      pressEscape();
+      expect(t.root().getAttribute('data-view')).toBe('isle');
+      card.checkVisibility = () => false;
+      pressEscape();
+      expect(t.root().getAttribute('data-view')).not.toBe('isle');
+    } finally {
+      dialog.remove();
+    }
+  });
   it('publishes the toolbar’s rectangle on the host once still, for the card to keep clear of', async () => {
     const rectAttr = (t: Awaited<ReturnType<typeof setup>>) =>
       t.host()?.getAttribute('data-et-rect')?.split(',').map(Number);

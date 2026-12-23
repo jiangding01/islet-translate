@@ -16,12 +16,14 @@ import { createHost } from '../host';
 import { message, type NoArgKey, uiLocale } from '../i18n';
 import { type ProbeEnv, probeTheme } from '../isle/probe';
 import { createSpring, GROW, retarget, SHRINK, snap, step } from '../isle/spring';
+import { HOST_CSS, HOST_STYLE, isOnTop, isSeen, keepPresses, layerParent, raise } from '../layer';
 import type {
   SelectionRuntime,
   SelectionRuntimeDeps,
   SelectionSnapshot,
 } from '../runtime-contract';
 import { engineMark, SVG_NS, showMark } from '../svg-icon';
+import { swallowKey } from '../swallow-key';
 import { extractText } from './extract';
 import {
   type Box,
@@ -107,16 +109,6 @@ interface Current {
 }
 
 type Status = 'loading' | 'partial' | 'done' | 'error' | 'too-long';
-
-const HOST_STYLE: [string, string][] = [
-  // Said outright: some pages hide elements that are not defined, as ours never are.
-  ['display', 'block'],
-  ['position', 'fixed'],
-  ['inset', '0'],
-  ['pointer-events', 'none'],
-  ['z-index', '2147483647'],
-  ['contain', 'layout paint style'],
-];
 
 /** Shorter selections are not worth a card (the bootstrap's own minimum). */
 const MIN_SOURCE_LENGTH = 2;
@@ -346,6 +338,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   // ---- DOM ---------------------------------------------------------------------------
 
   let host: HTMLElement | undefined;
+  /** The page's dialog, popover or full-screen element the host is in, if any. */
+  let container: Element | undefined;
   type Els = ReturnType<typeof build>;
   let els: Els | undefined;
   let observer: ResizeObserver | undefined;
@@ -516,7 +510,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   }
 
   function adoptStyles(shadow: ShadowRoot) {
-    const css = `${isleTokens}\n${CARD_CSS}`;
+    const css = `${isleTokens}\n${HOST_CSS}${CARD_CSS}`;
     const Sheet = (win as Window & { CSSStyleSheet?: typeof CSSStyleSheet }).CSSStyleSheet;
     try {
       if (Sheet && 'adoptedStyleSheets' in shadow) {
@@ -543,10 +537,10 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     // The page's own language must not leak in: it picks fonts and the screen reader's voice.
     element.setAttribute('lang', uiLocale());
     adoptStyles(shadow);
+    keepPresses(shadow);
     host = element;
     els = build(shadow);
     if (reduce) els.root.setAttribute('data-rm', '');
-    doc.documentElement.append(element);
     viewport = readViewport();
     for (const key of KEYS) snap(springs[key], 0);
     opacity = 0;
@@ -605,6 +599,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   function unmount() {
     unwatchIsle();
     unlisten();
+    leaveContainer();
     // Moves while unmounted (the drag that made the next selection) were not seen.
     pointer = undefined;
     observer?.disconnect();
@@ -618,9 +613,48 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     els = undefined;
   }
 
-  /** Every card open puts the host last, above the page isle (plan 4.3 rule 3). */
-  function raise() {
-    if (host && doc.documentElement.lastElementChild !== host) doc.documentElement.append(host);
+  /**
+   * Above the page and the isle (plan 4.3 rule 3), wherever the selection is: in a modal
+   * dialog, a popover or an element in full screen, the host goes inside it.
+   */
+  function show() {
+    if (!host) return;
+    leaveContainer();
+    const parent = layerParent(doc, current?.range?.startContainer);
+    if (!raise(host, parent) || parent === doc.documentElement) return;
+    container = (parent as ShadowRoot).host ?? parent;
+    container.addEventListener('close', onContainerClose);
+    container.addEventListener('toggle', onContainerToggle);
+  }
+
+  function leaveContainer() {
+    container?.removeEventListener('close', onContainerClose);
+    container?.removeEventListener('toggle', onContainerToggle);
+    container = undefined;
+  }
+
+  // The container's own events: a component inside may send bubbling ones of the same name.
+  const onContainerClose = (event: Event) => {
+    if (event.target === container) drop();
+  };
+  const onContainerToggle = (event: Event) => {
+    if ((event as ToggleEvent).newState === 'closed') onContainerClose(event);
+  };
+
+  /** The page took the dot or the card away with what held it: nothing is left to fold. */
+  function drop() {
+    if (view === 'gone' && !host) return;
+    close(false);
+    clearTimeout(foldTimer);
+    closing = false;
+    foldAt = undefined;
+    view = 'gone';
+    unmount();
+  }
+
+  /** Before anything new shows: a card the page hid (pinned, even) must not come back. */
+  function dropUnseen() {
+    if (host && !isSeen(host)) drop();
   }
 
   function readViewport(): Size {
@@ -1280,6 +1314,9 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   /** A selection inside the card itself (its text is selectable): never a new selection. */
   function isOwn(range: Range | undefined): boolean {
     if (!range || !host?.isConnected) return false;
+    // A triple click on the last paragraph before the host ends at the host's start.
+    if (range.endContainer === host && !range.endOffset && range.startContainer !== host)
+      return false;
     try {
       return range.intersectsNode(host);
     } catch {
@@ -1342,6 +1379,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     clearTimeout(foldTimer);
     foldAt = undefined;
     mount();
+    show();
     viewport = readViewport();
     const center = dotCenter();
     probe(center.x, center.y);
@@ -1369,7 +1407,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     closing = false;
     const wasGone = view === 'gone';
     mount();
-    raise();
+    show();
     viewport = readViewport();
     const cur = current;
     natural = estimateHeight(cur.source.length);
@@ -1815,8 +1853,17 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     gestureAt = now();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    // Only closes; the page still sees the key (no preventDefault).
+    // Only closes; the page still sees the key, unless it would close what holds the card too.
     if (event.key !== 'Escape' || !trusted(event) || view === 'gone' || closing) return;
+    if (!isSeen(host)) {
+      drop();
+      return;
+    }
+    if (container && view === 'card' && host && isOnTop(host)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      swallowKey(win, event.code || event.key);
+    }
     if (listOpen) setList(false);
     else close();
   };
@@ -1943,6 +1990,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   return {
     showDot(snapshot) {
       if (disposed || quiet() || isOwn(snapshot.range)) return;
+      dropUnseen();
       // Judged now: `selectionchange` also fires for a page script moving the selection.
       const gesture = now() - gestureAt <= GESTURE_MS;
       const source = sourceOf(snapshot);
@@ -1967,6 +2015,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
         await configRead;
         const result = await detect(source);
         if (token !== detectToken || disposed) return;
+        dropUnseen();
         const to = targetLanguage();
         // Plan 4.4 rule 2: already the target language, no dot.
         if (to && isTargetLanguage(source, result, to)) {
@@ -1982,6 +2031,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
           current.detected = result;
           force = false;
           sourceOpen = false;
+          show();
           renderAll();
           translate();
           return;
@@ -2002,6 +2052,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     open({ source: given, selection }) {
       // The card's own text (its translation is selectable): never translated again.
       if (disposed || isOwn(selection?.range)) return;
+      dropUnseen();
       detectToken += 1;
       const source = selection ? sourceOf(selection) : given;
       dismissed = undefined;
@@ -2014,6 +2065,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
           force = true;
           sourceOpen = false;
           detectFor(current);
+          show();
           renderAll();
           translate();
           return;
