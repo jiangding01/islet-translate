@@ -2155,6 +2155,20 @@ describe('page session: the page swaps its body', () => {
     await vi.waitFor(() => expect(translations()).toEqual(['译:The fourth page text.']));
   });
 
+  it('tells its subscribers, though nothing it counts changed (the isle may be gone)', async () => {
+    const { session, runFrame } = await translating('<p>The first page text.</p>');
+    const listener = vi.fn();
+    session.subscribe(listener);
+    runFrame();
+    listener.mockClear();
+    const other = document.createElement('div');
+    document.documentElement.append(other);
+    await wait(0);
+    runFrame();
+    other.remove();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('puts its stylesheet back when the swap emptied the head', async () => {
     await translating('<p>The first page text.</p>');
     const sheet = document.querySelector('style[data-et]');

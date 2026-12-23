@@ -42,7 +42,7 @@ export function pausedReason(error: AppError): string {
 
 /** "N paragraphs not translated", the count formatted for the UI language. */
 export function failedText(count: number): string {
-  return i18n.t('popup.failedCount', count, [count.toLocaleString(uiLocale())]);
+  return i18n.t('common.failedCount', count, [count.toLocaleString(uiLocale())]);
 }
 
 /** "N paragraphs too long to translate", the count formatted for the UI language. */

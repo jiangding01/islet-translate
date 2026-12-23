@@ -115,6 +115,10 @@ const MODE_PITCH = 30;
 /** The open isle tolerates the pointer this far outside its shape. */
 const OPEN_PAD = 8;
 const RESIZE_SETTLE_MS = 100;
+/** Hold a page of their own: once the pointer is in one, this page hears nothing of it. */
+const FRAMES = /^(I?FRAME|OBJECT|EMBED)$/i;
+/** Times per translation the isle comes back: a page removing it each time would never stop. */
+const MAX_RETURNS = 3;
 /** Reduced motion keeps only a short opacity change. */
 const REDUCED_FADE_MS = 120;
 /** Bottom dock hover tip: wait before the first one shows… */
@@ -159,6 +163,8 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
   let loading: Promise<void> | undefined;
   let modeIndex = 0;
   let announcedDone = false;
+  let announcedFailed = false;
+  let returns = 0;
   let announceFrame = 0;
   let destroyed = false;
 
@@ -302,7 +308,24 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
     );
     const shadowLayer = node('div', { class: 'sh' });
     const line = node('div', { class: 'ln' });
-    const tint = node('span', { class: 'tn' });
+    const tint = node(
+      'span',
+      { class: 'tn' },
+      // Shown while something failed: the coral alone is hard to tell from the amber.
+      svg(
+        { class: 'ex', width: '10', height: '10', viewBox: '0 0 10 10' },
+        [
+          'path',
+          {
+            d: 'M5 2.3v3',
+            stroke: 'currentColor',
+            'stroke-width': '1.5',
+            'stroke-linecap': 'round',
+          },
+        ],
+        ['circle', { cx: '5', cy: '7.5', r: '.85', fill: 'currentColor' }],
+      ),
+    );
     const indicator = node('span', { class: 'ind' });
     const modes = MODES.map((item, index) => {
       const mode = button('md', `mode-${index}`, {
@@ -667,7 +690,11 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
       els.shell.style.willChange = 'clip-path';
       els.line.style.willChange = 'clip-path';
     }
-    if (!frame) frame = raf(tick);
+    run();
+  }
+
+  function run() {
+    if (els && !frame) frame = raf(tick);
   }
 
   function tick() {
@@ -843,6 +870,7 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
     els = build(shadow);
     if (reduce) els.root.setAttribute('data-rm', '');
     doc.documentElement.append(element);
+    returns = 0;
     mount = 'mounted';
     view = 'gone';
     written.clear();
@@ -905,6 +933,36 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
     });
   }
 
+  /** The end of the translation, once; then failures met while reading on, until retried. */
+  function announceOutcome({ phase, failed, skipped = 0, engineError }: PageState) {
+    if (!els) return;
+    if (failed === 0 && announcedFailed) {
+      announcedFailed = false;
+      // Emptied, so that the same count is news again.
+      els.live.textContent = '';
+    }
+    // Stopped by its engine, it is not finished: the engine button says why.
+    if (
+      phase !== 'done' ||
+      (engineError && !failed) ||
+      (announcedDone && (failed === 0 || announcedFailed))
+    )
+      return;
+    // The start announcement queued for the next frame must not overwrite this one.
+    if (announceFrame) cancelRaf(announceFrame);
+    announceFrame = 0;
+    const count = (failed || skipped).toLocaleString(uiLocale());
+    // Failed ones come first: they are for the reader to retry.
+    const note = failed
+      ? pluralMessage('common.failedCount', failed, count)
+      : skipped && pluralMessage('common.skippedCount', skipped, count);
+    const finished = message('isle.finished');
+    if (announcedDone) els.live.textContent = note || '';
+    else els.live.textContent = note ? message('isle.withNote', finished, note) : finished;
+    announcedDone = true;
+    announcedFailed = failed > 0;
+  }
+
   function apply(state: PageState) {
     const previous = last;
     last = state;
@@ -918,8 +976,14 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
         if (mount === 'leaving') {
           // Back before the exit finished: keep the springs' velocity and grow again.
           mount = 'mounted';
+          returns = 0;
           announceStart();
           if (!pendingDock) setView('dot');
+        }
+        if (host && !host.isConnected && returns < MAX_RETURNS) {
+          // The page dropped it, with all it had put under <html>.
+          returns += 1;
+          doc.documentElement.append(host);
         }
         // Follow mode changes made elsewhere (the panel); a click already moved it.
         if (state.mode !== previous.mode || modeIndex === 2) setMode(index);
@@ -929,24 +993,7 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
         reshapes();
         reshape();
       }
-      if (state.phase === 'done' && !announcedDone && els) {
-        announcedDone = true;
-        // The start announcement queued for the next frame must not overwrite this one.
-        if (announceFrame) cancelRaf(announceFrame);
-        announceFrame = 0;
-        els.live.textContent =
-          (state.skipped ?? 0) > 0
-            ? message(
-                'isle.withNote',
-                message('isle.finished'),
-                pluralMessage(
-                  'common.skippedCount',
-                  state.skipped ?? 0,
-                  (state.skipped ?? 0).toLocaleString(uiLocale()),
-                ),
-              )
-            : message('isle.finished');
-      }
+      announceOutcome(state);
       return;
     }
     if (mount === 'mounted') {
@@ -1018,7 +1065,8 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
     els?.modes.forEach((item, i) => {
       item.setAttribute('aria-checked', String(i === index));
     });
-    kick();
+    // Not kick(): the shape stays, and its shadow with it.
+    run();
   }
 
   function renderEngines() {
@@ -1350,7 +1398,9 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
     evaluate();
   };
   const onPointerOut = (event: PointerEvent) => {
-    if (event.relatedTarget || mount !== 'mounted' || !trusted(event)) return;
+    const into = event.relatedTarget as Element | null;
+    if (into && !FRAMES.test(into.nodeName)) return;
+    if (mount !== 'mounted' || !trusted(event)) return;
     intent.leave(now());
     evaluate();
   };

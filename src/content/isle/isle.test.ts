@@ -395,6 +395,59 @@ describe('mounting', () => {
     expect(t.clip()).toContain('round 4px');
   });
 
+  it('comes back as it was when the page removes it, three times per translation', async () => {
+    const t = await setup();
+    await t.start();
+    await t.hoverDot();
+    const host = t.host() as HTMLElement;
+    for (let i = 0; i < 3; i += 1) {
+      host.remove();
+      t.push();
+      expect(host.parentElement).toBe(document.documentElement);
+      expect(t.root().getAttribute('data-view')).toBe('isle');
+    }
+    // A page that removes it each time wins.
+    host.remove();
+    t.push();
+    expect(host.isConnected).toBe(false);
+    // The next translation shows one again.
+    t.emit({ phase: 'idle' });
+    await t.settle();
+    await t.start();
+    expect(t.host()).not.toBeNull();
+    (t.host() as HTMLElement).remove();
+    t.push();
+    expect(t.host()).not.toBeNull();
+  });
+
+  it('counts anew for a translation started before the last one had left', async () => {
+    const t = await setup();
+    await t.start();
+    const host = t.host() as HTMLElement;
+    for (let i = 0; i < 3; i += 1) {
+      host.remove();
+      t.push();
+    }
+    t.emit({ phase: 'idle' });
+    t.frame();
+    t.emit({ phase: 'running' });
+    host.remove();
+    t.push();
+    expect(host.isConnected).toBe(true);
+  });
+
+  it('does not bring back an isle on its way out', async () => {
+    const t = await setup();
+    await t.start();
+    const host = t.host() as HTMLElement;
+    t.emit({ phase: 'idle' });
+    host.remove();
+    t.push();
+    expect(host.isConnected).toBe(false);
+    await t.settle();
+    expect(t.host()).toBeNull();
+  });
+
   it('writes data-et-theme="dark" on a dark page, whatever the system theme', async () => {
     const t = await setup({ background: 'rgb(15, 17, 21)' });
     await t.start();
@@ -642,6 +695,24 @@ describe('hover intent', () => {
     await t.hoverDot();
     expect(t.root().getAttribute('data-view')).toBe('isle');
   });
+
+  it.each(['iframe', 'frame', 'object', 'embed'])(
+    'folds when the pointer goes into a page’s <%s>, which reports nothing more',
+    async (tag) => {
+      const t = await setup();
+      await t.start();
+      await t.hoverDot();
+      const out = (relatedTarget: Element) =>
+        window.dispatchEvent(new window.PointerEvent('pointerout', { relatedTarget }));
+      // Onto another element of the page: moves will tell.
+      out(document.body);
+      vi.advanceTimersByTime(1000);
+      expect(t.root().getAttribute('data-view')).toBe('isle');
+      out(document.createElement(tag));
+      vi.advanceTimersByTime(1000);
+      expect(t.root().getAttribute('data-view')).toBe('dot');
+    },
+  );
 
   it('ignores untrusted (page-dispatched) pointer and key events', async () => {
     const t = await setup({ realTrust: true });
@@ -1169,6 +1240,72 @@ describe('motion and announcements', () => {
     expect(t.$('[aria-live="polite"]').textContent).toBe('翻译完成；2 段过长，未翻译');
     expect(t.$('.eg').getAttribute('aria-label')).toBe(label);
     expect(t.$<HTMLButtonElement>('.rt').hidden).toBe(true);
+  });
+
+  it('says how many paragraphs failed instead of the too-long count', async () => {
+    const t = await setup();
+    t.emit({ phase: 'running' });
+    t.emit({ failed: 3, skipped: 2, phase: 'done' });
+    t.frame();
+    expect(t.$('[aria-live="polite"]').textContent).toBe('翻译完成；3 段没有译出');
+  });
+
+  it('announces failures met while reading on, once until they are retried', async () => {
+    const t = await setup();
+    t.emit({ phase: 'running' });
+    t.emit({ phase: 'done' });
+    const live = t.$('[aria-live="polite"]');
+    // Counted while more is on its way: said once it is over.
+    t.emit({ failed: 1, phase: 'running' });
+    expect(live.textContent).toBe('翻译完成');
+    t.emit({ failed: 2, phase: 'done' });
+    expect(live.textContent).toBe('2 段没有译出');
+    live.textContent = '';
+    t.emit({ failed: 2, phase: 'running' });
+    t.emit({ failed: 4, phase: 'done' });
+    expect(live.textContent).toBe('');
+    // Retried: the same count again is said again.
+    live.textContent = '2 段没有译出';
+    t.emit({ failed: 0, phase: 'running' });
+    expect(live.textContent).toBe('');
+    t.emit({ failed: 2, phase: 'done' });
+    expect(live.textContent).toBe('2 段没有译出');
+  });
+
+  it('does not call it finished when the engine could not do it', async () => {
+    const t = await setup();
+    t.emit({ phase: 'running' });
+    t.frame();
+    t.emit({ phase: 'done', engineError: { code: 'provider/local-unsupported-source' } as never });
+    expect(t.$('[aria-live="polite"]').textContent).toBe('开始翻译');
+    // Another engine did.
+    t.emit({ phase: 'done', engineError: undefined });
+    expect(t.$('[aria-live="polite"]').textContent).toBe('翻译完成');
+  });
+
+  it('marks the dot while something failed: not by color alone', async () => {
+    const t = await setup();
+    await t.start();
+    expect(t.$('.tn .ex')).not.toBeNull();
+    expect(t.root().hasAttribute('data-fail')).toBe(false);
+    t.emit({ failed: 1, phase: 'done' });
+    expect(t.root().hasAttribute('data-fail')).toBe(true);
+  });
+
+  it('keeps the shadow while only the mode indicator moves', async () => {
+    const t = await setup();
+    await t.start();
+    await t.hoverDot();
+    expect(t.$('.sh').style.opacity).toBe('1');
+    t.$('[data-act="mode-1"]').click();
+    expect(t.$('.sh').style.opacity).toBe('1');
+    t.frame();
+    expect(t.$('.sh').style.opacity).toBe('1');
+    await t.settle();
+    expect(t.$('.ind').style.transform).toBe('translateY(30px)');
+    // A change of shape still hides it.
+    t.$('[data-act="engine"]').click();
+    expect(t.$('.sh').style.opacity).toBe('0');
   });
 
   it('keeps the completion announcement when done follows running within one frame', async () => {

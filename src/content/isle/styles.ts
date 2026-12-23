@@ -8,6 +8,8 @@
 /** tokens.css `--et-font-sans` (system fonts only). */
 const SANS = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
 
+// `.hit` stays below the open shape: while that grows from the dot, a pointer resting on the
+// dot's rim would be over the page, and with a frame there it would count as gone for good.
 export const ISLE_CSS = `
 .r{position:absolute;inset:0;pointer-events:none;font:400 13px/20px ${SANS};letter-spacing:normal;word-spacing:normal;text-transform:none;text-indent:0;text-align:left;text-shadow:none;direction:ltr;writing-mode:horizontal-tb;white-space:normal;color:var(--et-color-isle-text);visibility:visible;cursor:default;user-select:none;-webkit-user-select:none;-webkit-font-smoothing:antialiased}
 .r *{box-sizing:border-box}
@@ -24,8 +26,12 @@ export const ISLE_CSS = `
 @keyframes et-spin{to{transform:rotate(360deg)}}
 .tn{position:absolute;width:10px;height:10px;border-radius:999px;background:var(--et-color-accent);transform:scale(0);transition:background-color 200ms}
 .r[data-fail] .tn{background:var(--et-color-warn)}
-.hit{position:absolute;width:26px;height:26px;border-radius:999px;pointer-events:none}
-.r[data-view="dot"] .hit{pointer-events:auto;cursor:pointer}
+.ex{position:absolute;inset:0;opacity:0;color:var(--et-color-isle-text);transition:opacity 200ms}
+:host([data-et-theme="dark"]) .ex{color:var(--et-color-isle)}
+.r[data-fail] .ex{opacity:1}
+.hit{position:absolute;z-index:-1;width:26px;height:26px;border-radius:999px;pointer-events:auto}
+.r[data-view="dot"] .hit{z-index:auto;cursor:pointer}
+.r[data-view="gone"] .hit{pointer-events:none}
 .bar,.ls{position:absolute;opacity:0;pointer-events:none}
 .r[data-view="isle"] .bar,.r[data-view="list"] .bar,.r[data-view="list"] .ls{pointer-events:auto}
 .bar{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
