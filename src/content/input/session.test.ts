@@ -7,6 +7,7 @@ import { appError } from '@/lib/errors';
 import type { Outcome } from '@/lib/messaging/port';
 import type { TranslateChunk, TranslateDone, TranslateRequest } from '@/lib/messaging/protocol';
 import type { InputRuntime, InputRuntimeDeps } from '../runtime-contract';
+import { deepActiveElement } from '../selection/watch';
 import { createInputRuntime, DONE_MS, FAILED_MS, GONE_CHECK_MS, type InputPort } from './session';
 import type { Field } from './target';
 import { createWriteEnv, type WriteEnv, type WriteStep, type WriteVia } from './write';
@@ -155,9 +156,18 @@ function field(html = '<textarea id="box">这周五之前可以把报告发我�
   return element as HTMLTextAreaElement;
 }
 
+/** What the bootstrap sends along: the element focused when the shortcut came in. */
+const at = (frameId?: number) => ({ frameId, target: deepActiveElement(document) });
+
+/** Typing as the browser reports it: `beforeinput`, then the change and its `input`. */
+function types(box: Field, text: string) {
+  box.dispatchEvent(new Event('beforeinput', { bubbles: true, composed: true }));
+  writes(box, text);
+}
+
 /** Starts a translation of the focused box and waits for its request. */
 async function start(t: ReturnType<typeof setup>, frameId?: number) {
-  t.runtime.translate({ frameId });
+  t.runtime.translate(at(frameId));
   await flush();
 }
 
@@ -497,7 +507,7 @@ describe('a half write in a native box (L2)', () => {
     });
     const t = setup({ writer });
     const box = field();
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await vi.advanceTimersByTimeAsync(0);
     answer(t, TRANSLATION);
     await vi.advanceTimersByTimeAsync(0);
@@ -524,7 +534,7 @@ describe('a half write in a native box (L2)', () => {
     ]);
     const t = setup({ writer });
     const box = field();
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await vi.advanceTimersByTimeAsync(0);
     answer(t, TRANSLATION);
     await vi.advanceTimersByTimeAsync(0);
@@ -620,7 +630,7 @@ describe('cancelled while writing back (M1)', () => {
     runtime?.dispose();
 
     const second = await writing(nothing);
-    second.t.runtime.translate({});
+    second.t.runtime.translate(at());
     second.release();
     await flush();
     expect(second.writer.ran).toEqual(['exec']);
@@ -720,6 +730,132 @@ describe('refusals', () => {
   });
 });
 
+describe('the box the shortcut was pressed in (G1)', () => {
+  const TWO = '<textarea id="box">first</textarea><textarea id="other">other draft</textarea>';
+
+  it.each(['translate', 'polish'] as const)(
+    '%s: nothing is sent when the focus moved to another box meanwhile',
+    async (mode) => {
+      if (mode === 'polish') config.translation.engine = 'deepseek';
+      const t = setup();
+      field(TWO);
+      t.runtime[mode](at());
+      document.getElementById('other')?.focus();
+      await flush();
+      expect(t.sent).toHaveLength(0);
+      expect(bubbleText()).toBeUndefined();
+      // The same press with the focus left alone is sent.
+      t.runtime[mode](at());
+      await flush();
+      expect(t.sent.map(({ payload }) => payload.items[0]?.text)).toEqual(['other draft']);
+    },
+  );
+
+  it('nor when it had moved before the runtime was there', async () => {
+    const t = setup();
+    const pressed = field(TWO);
+    document.getElementById('other')?.focus();
+    t.runtime.translate({ target: pressed });
+    await flush();
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it('typing on in the same box is fine: the latest text is sent', async () => {
+    const t = setup();
+    const box = field();
+    t.runtime.translate(at());
+    types(box, '改过的草稿');
+    await flush();
+    expect(t.sent[0]?.payload.items[0]?.text).toBe('改过的草稿');
+  });
+
+  it('an older bubble goes too, not left without its timer', async () => {
+    const t = setup();
+    field(`<textarea id="box"> </textarea><textarea id="other">other draft</textarea>`);
+    await start(t);
+    expect(bubbleText()).toBe('输入框是空的');
+    t.runtime.translate(at());
+    document.getElementById('other')?.focus();
+    await flush();
+    expect(bubbleText()).toBeUndefined();
+  });
+});
+
+describe('a box that stopped taking edits (G3)', () => {
+  const lock = {
+    readonly: (box: HTMLTextAreaElement) => {
+      box.readOnly = true;
+    },
+    'aria-readonly': (box: HTMLTextAreaElement) => box.setAttribute('aria-readonly', 'true'),
+  };
+
+  it.each(['readonly', 'aria-readonly'] as const)(
+    '%s while translating: nothing is written, the translation can be copied',
+    async (how) => {
+      const t = setup();
+      const box = field();
+      const before = box.value;
+      await start(t);
+      lock[how](box);
+      answer(t, TRANSLATION);
+      await flush();
+      expect(t.writer.ran).toEqual([]);
+      expect(box.value).toBe(before);
+      expect(bubbleText()).toBe('这个输入框不接受写入');
+      expect(button().textContent).toBe('复制译文');
+    },
+  );
+
+  it.each(['readonly', 'aria-readonly'] as const)(
+    '%s before Restore: neither undone (that may hit another box) nor written',
+    async (how) => {
+      const t = setup();
+      t.writer.env.undoTo = '这周五之前可以把报告发我吗';
+      const box = field();
+      await start(t);
+      answer(t, TRANSLATION);
+      await flush();
+      lock[how](box);
+      button().click();
+      await flush();
+      expect(t.writer.env.undo).not.toHaveBeenCalled();
+      expect(t.writer.ran).toEqual(['exec']);
+      expect(box.value).toBe(TRANSLATION);
+      expect(bubbleText()).toBe('这个输入框不接受写入');
+    },
+  );
+
+  it('Restore still works on a translation longer than the limit for translating', async () => {
+    const t = setup();
+    const box = field();
+    await start(t);
+    answer(t, 'long '.repeat(500));
+    await flush();
+    expect(box.value.length).toBeGreaterThan(2000);
+    button().click();
+    await flush();
+    expect(box.value).toBe('这周五之前可以把报告发我吗');
+  });
+
+  it('a half write of ours is still taken back', async () => {
+    const writer = fakeWriter([
+      [
+        'exec',
+        (box, text) => {
+          writes(box, text.slice(0, 8));
+          (box as HTMLTextAreaElement).readOnly = true;
+        },
+      ],
+    ]);
+    const t = setup({ writer });
+    const box = field();
+    await start(t);
+    answer(t, TRANSLATION);
+    await flush();
+    expect(box.value).toBe('这周五之前可以把报告发我吗');
+  });
+});
+
 describe('voided before the result', () => {
   async function inFlight() {
     const t = setup();
@@ -814,7 +950,7 @@ describe('voided before the result', () => {
 
   it('by the shortcut pressed again (Cancel)', async () => {
     const { t, box } = await inFlight();
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await flush();
     expect(t.sent).toHaveLength(1);
     expectVoided(t, box, '这周五之前可以把报告发我吗');
@@ -963,6 +1099,56 @@ describe('restore', () => {
     expect(box.value).toBe('这周五之前可以把报告发我吗');
   });
 
+  describe('while it waits for the undo to show (G2)', () => {
+    /** Restore clicked, its undo run, the wait for it not over yet. */
+    async function undoing(undoTo?: string) {
+      const writer = fakeWriter();
+      const { box } = await translated(writer);
+      let release: () => void = () => {};
+      writer.env.hold = new Promise((resolve) => {
+        release = resolve;
+      });
+      writer.env.undoTo = undoTo;
+      button().click();
+      expect(writer.env.undo).toHaveBeenCalledWith(box);
+      return { box, writer, release };
+    }
+
+    it.each([
+      ['had brought the original back', '这周五之前可以把报告发我吗'],
+      ['had done nothing', undefined],
+    ])('typing is kept when the undo %s', async (_name, undoTo) => {
+      const { box, writer, release } = await undoing(undoTo);
+      types(box, 'new edit');
+      release();
+      await flush();
+      expect(box.value).toBe('new edit');
+      expect(writer.ran).toEqual(['exec']);
+      expect(bubbleText()).toBe('内容已改动，请用 ⌘Z 撤销');
+    });
+
+    it('a change of the editor itself is not the user: the original is written back', async () => {
+      const { box, writer, release } = await undoing('这周五之前可以把报告发我吗');
+      writes(box, 'the editor put this back');
+      release();
+      await flush();
+      expect(writer.ran).toEqual(['exec', 'exec']);
+      expect(box.value).toBe('这周五之前可以把报告发我吗');
+      expect(bubbleText()).toBeUndefined();
+    });
+  });
+
+  it('writes the original back when the undo throws', async () => {
+    const writer = fakeWriter();
+    const { box } = await translated(writer);
+    vi.mocked(writer.env.undo).mockImplementation(() => {
+      throw new Error('refused');
+    });
+    button().click();
+    await flush();
+    expect(box.value).toBe('这周五之前可以把报告发我吗');
+  });
+
   it('greys out and says so when the box changed since, and writes nothing', async () => {
     const writer = fakeWriter();
     const { box } = await translated(writer);
@@ -996,7 +1182,7 @@ describe('the done bubble', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const t = setup();
     field();
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await vi.advanceTimersByTimeAsync(0);
     answer(t, TRANSLATION);
     await vi.advanceTimersByTimeAsync(0);
@@ -1041,13 +1227,13 @@ describe('timers (L3, L4)', () => {
     vi.useFakeTimers(FAKE);
     const t = setup();
     const box = field('<textarea id="box"> </textarea>');
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await vi.advanceTimersByTimeAsync(0);
     expect(bubbleText()).toBe('输入框是空的');
     box.value = '你好';
     const slow = new Promise<ConfigV1>((resolve) => setTimeout(() => resolve(config), 4000));
     vi.spyOn(runtimeDeps, 'getConfig').mockReturnValueOnce(slow);
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await vi.advanceTimersByTimeAsync(4000);
     expect(t.sent).toHaveLength(1);
     expect(bubbleText()).toBe('正在翻译…');
@@ -1062,14 +1248,14 @@ describe('timers (L3, L4)', () => {
       ]),
     });
     const box = field();
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await vi.advanceTimersByTimeAsync(0);
     answer(t, TRANSLATION);
     await vi.advanceTimersByTimeAsync(0);
     expect(bubbleText()).toBe('这个输入框不接受写入');
     const slow = new Promise<ConfigV1>((resolve) => setTimeout(() => resolve(config), 4000));
     vi.spyOn(runtimeDeps, 'getConfig').mockReturnValueOnce(slow);
-    t.runtime.translate({});
+    t.runtime.translate(at());
     // The old bubble's box looks gone to its check while the new start waits.
     Object.defineProperty(box, 'isConnected', { configurable: true, get: () => false });
     await vi.advanceTimersByTimeAsync(GONE_CHECK_MS * 2);
@@ -1087,7 +1273,7 @@ describe('timers (L3, L4)', () => {
       ]),
     });
     const box = field();
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await vi.advanceTimersByTimeAsync(0);
     answer(t, TRANSLATION);
     await vi.advanceTimersByTimeAsync(0);
@@ -1107,7 +1293,7 @@ describe('timers (L3, L4)', () => {
     };
     const t = setup({ writer: fakeWriter([['exec', removes]]) });
     field();
-    t.runtime.translate({});
+    t.runtime.translate(at());
     await vi.advanceTimersByTimeAsync(0);
     answer(t, TRANSLATION);
     await vi.advanceTimersByTimeAsync(0);
@@ -1147,7 +1333,7 @@ describe('polishing (M4-E2)', () => {
   const POLISHED = '我们能否在周五前把这份报告发过来？';
 
   async function polish(t: ReturnType<typeof setup>, frameId?: number) {
-    t.runtime.polish({ frameId });
+    t.runtime.polish(at(frameId));
     await flush();
   }
 
@@ -1404,8 +1590,8 @@ describe('polishing (M4-E2)', () => {
       await flush();
       expect(bubbleText()).toBe('已翻译');
       // The polish still reads the config when the translation is asked for.
-      t.runtime.polish({});
-      t.runtime.translate({});
+      t.runtime.polish(at());
+      t.runtime.translate(at());
       await flush();
       expect(t.sent).toHaveLength(2);
       expect(t.sent[1]?.payload).not.toHaveProperty('task');

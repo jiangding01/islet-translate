@@ -106,6 +106,30 @@ describe('findTerms: segment tags', () => {
   });
 });
 
+describe('findTerms: joiners (G4)', () => {
+  const ZWNJ = '\u200C';
+  const ZWJ = '\u200D';
+
+  it('reads past a joiner inside a word, and the hit covers it', () => {
+    expect(found([entry('GitHub')], `on Git${ZWNJ}Hub now`)).toEqual([`Git${ZWNJ}Hub`]);
+    expect(found([entry('Git')], `on Git${ZWNJ}Hub now`)).toEqual([]);
+    expect(found([entry('Sonnet')], `${ZWJ}Sonnet${ZWNJ} rocks`)).toEqual(['Sonnet']);
+  });
+
+  it('matches an entry that holds one, with or without it in the text', () => {
+    const term = entry(`می${ZWNJ}خواهم`);
+    expect(found([term], `را می${ZWNJ}خواهم بخوانم`)).toEqual([`می${ZWNJ}خواهم`]);
+    expect(found([term], 'را میخواهم بخوانم')).toEqual(['میخواهم']);
+  });
+
+  it('puts the longer visible term first, and skips an entry with nothing visible', () => {
+    const padded = entry(`a${ZWNJ}${ZWNJ}${ZWNJ}${ZWNJ}b`);
+    const longer = entry('ab cd');
+    expect(findTerms([padded, longer], 'zh-CN', 'ab cd').map((hit) => hit.entry)).toEqual([longer]);
+    expect(found([entry(ZWNJ)], `a${ZWNJ}b`)).toEqual([]);
+  });
+});
+
 describe('findTerms: target language', () => {
   it('uses entries for the target language or for every language', () => {
     const cn = entry('pull request', { target: '拉取请求', lang: 'zh-CN' });

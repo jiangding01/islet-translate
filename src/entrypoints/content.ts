@@ -15,7 +15,7 @@ import {
   type SelectionRuntimeFactory,
   type Send,
 } from '@/content/runtime-contract';
-import { createSelectionWatch, readSelection } from '@/content/selection/watch';
+import { createSelectionWatch, deepActiveElement, readSelection } from '@/content/selection/watch';
 import { readConfig, watchConfig } from '@/lib/config/client';
 import type { ConfigV1 } from '@/lib/config/types';
 import type { Result } from '@/lib/errors';
@@ -118,6 +118,7 @@ export default defineContentScript({
           watchConfig: watchData,
           openSettings,
         },
+        focused: () => deepActiveElement(document),
       },
     });
 

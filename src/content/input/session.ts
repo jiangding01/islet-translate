@@ -12,7 +12,7 @@ import type {
 import { RATIO_FLOOR, weightedLength } from '@/lib/translate/codec';
 import { errorText } from '../error-text';
 import { message, type NoArgKey, uiLocale } from '../i18n';
-import type { InputRuntime, InputRuntimeDeps } from '../runtime-contract';
+import type { InputArgs, InputRuntime, InputRuntimeDeps } from '../runtime-contract';
 import { deepActiveElement } from '../selection/watch';
 import { swallowKey } from '../swallow-key';
 import { type Bubble, type BubbleView, createBubble } from './bubble';
@@ -22,6 +22,7 @@ import {
   findTarget,
   type Inspection,
   inspect,
+  isWritable,
   MAX_INPUT_LENGTH,
   type Refusal,
   readText,
@@ -125,6 +126,8 @@ interface Session {
   translation?: string;
   /** After a write-back: what the box read then, and how it was written. */
   written?: { text: string; via: WriteVia };
+  /** The user edited the box while a write of ours was still showing. */
+  touched?: boolean;
 }
 
 export function createInputRuntime({ deps, port, env }: InputOptions): InputRuntime {
@@ -253,6 +256,14 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     return element.contains(event.target as Node | null);
   }
 
+  function onBeforeInput(event: Event) {
+    // execCommand sends none, and an editor's own are untrusted: during our own write (whose
+    // input events are ignored) this is the user.
+    const current = session;
+    if (!current || own?.element !== current.element || !trusted(event)) return;
+    if (inside(event, current.element)) current.touched = true;
+  }
+
   function onInput(event: Event) {
     const current = session;
     if (!current || !inside(event, current.element)) return;
@@ -297,6 +308,7 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
   }
 
   const LISTENERS: [string, (event: never) => void][] = [
+    ['beforeinput', onBeforeInput],
     ['input', onInput],
     ['compositionstart', onComposition],
     ['compositionupdate', onComposition],
@@ -363,7 +375,7 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     );
   }
 
-  async function start(mode: InputMode, frameId: number | undefined) {
+  async function start(mode: InputMode, { frameId, target }: InputArgs) {
     // A notice counting down (or a gone check) must not close this start while it reads the config.
     stopTimer();
     stopGoneWatch();
@@ -377,6 +389,12 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
     }
     if (id !== serial || disposed) return;
     starting = undefined;
+    // The focus moved on meanwhile: what has it now is not the box that was meant. `close`, as
+    // the timer of a bubble still showing was stopped above.
+    if (deepActiveElement(doc) !== target) {
+      close();
+      return;
+    }
     // From here on, one synchronous block: the text, its edit count and the listeners are
     // taken together (section 5).
     const found = findTarget(doc, frameId);
@@ -691,7 +709,10 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
       return;
     }
     stopTimer();
-    if (written.via === 'exec') {
+    // Not in a box that became read-only: the undo history is the whole page's, so it may take
+    // back an edit in another box.
+    if (written.via === 'exec' && isWritable(element)) {
+      current.touched = false;
       // The undo history brings the formatting back too.
       await asOwn(element, async () => {
         try {
@@ -704,6 +725,11 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
       if (session !== current) return;
       if (sameText(readText(element), current.original)) {
         close();
+        return;
+      }
+      if (current.touched) {
+        // Typed while the undo was showing: the original would overwrite it.
+        showDone(current, true);
         return;
       }
     }
@@ -749,7 +775,7 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
    * it only cancels (the box may hold half a text). Once done, the other mode starts on the box
    * as it is now (M4-E2, section 5).
    */
-  function trigger(mode: InputMode, frameId: number | undefined) {
+  function trigger(mode: InputMode, args: InputArgs) {
     if (disposed) return;
     // Any write of ours still running (one cancelled meanwhile, a restore's undo) counts too.
     if (inFlight() || own) {
@@ -757,15 +783,15 @@ export function createInputRuntime({ deps, port, env }: InputOptions): InputRunt
       close();
       if (again) return;
     }
-    void start(mode, frameId);
+    void start(mode, args);
   }
 
   return {
-    translate({ frameId }) {
-      trigger('translate', frameId);
+    translate(args) {
+      trigger('translate', args);
     },
-    polish({ frameId }) {
-      trigger('polish', frameId);
+    polish(args) {
+      trigger('polish', args);
     },
     dispose() {
       if (disposed) return;

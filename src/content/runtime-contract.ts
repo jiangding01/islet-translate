@@ -170,14 +170,24 @@ export interface InputRuntimeDeps {
   openSettings(): void;
 }
 
+export interface InputArgs {
+  /** The menu's frame; anything but 0 is an iframe (only a notice). */
+  frameId?: number;
+  /**
+   * The element focused when the message came in, before this runtime was loaded: with the
+   * focus elsewhere by the time the text is read, nothing is sent.
+   */
+  target: Element | null;
+}
+
 export interface InputRuntime {
   /**
    * The shortcut or the context menu: translates the focused text box, or cancels the request
-   * in flight. `frameId` is the menu's frame; anything but 0 is an iframe (only a notice).
+   * in flight.
    */
-  translate(args: { frameId?: number }): void;
+  translate(args: InputArgs): void;
   /** The same for polishing (M4-E2): rewrites the box's text in its own language. */
-  polish(args: { frameId?: number }): void;
+  polish(args: InputArgs): void;
   /** Removes everything it added; the runtime is unusable afterwards. */
   dispose(): void;
 }

@@ -88,6 +88,51 @@ describe('writeText', () => {
     expect(area.value).toBe('你好');
   });
 
+  it('a box that became read-only: no way runs, nor the next one (G3)', async () => {
+    const locked = textarea('你好');
+    locked.readOnly = true;
+    const first = fakeEnv(['exec', setValue], ['setter', setValue]);
+    expect(await writeText(locked, false, 'Hello', first.env)).toEqual({ status: 'rejected' });
+    expect(first.ran).toEqual([]);
+
+    const area = textarea('你好');
+    const locks: Effect = (field) => {
+      (field as HTMLTextAreaElement).readOnly = true;
+    };
+    const { env, ran } = fakeEnv(['exec', locks], ['setter', setValue]);
+    expect(await writeText(area, false, 'Hello', env)).toEqual({ status: 'rejected' });
+    expect(ran).toEqual(['exec']);
+    expect(area.value).toBe('你好');
+  });
+
+  it('nor does a way still waiting for the editor when the box locks', async () => {
+    document.body.innerHTML = '<div contenteditable="true">你好</div>';
+    const host = document.querySelector('div') as HTMLElement;
+    const { env } = fakeEnv();
+    let wrote = false;
+    env.steps = () => [
+      {
+        via: 'exec',
+        run: async (alive) => {
+          host.setAttribute('aria-readonly', 'true');
+          await Promise.resolve();
+          wrote = alive();
+        },
+      },
+    ];
+    expect(await writeText(host, true, 'Hello', env)).toEqual({ status: 'rejected' });
+    expect(wrote).toBe(false);
+  });
+
+  it('cancelled and read-only: cancelled, so nothing is said', async () => {
+    const area = textarea('你好');
+    area.readOnly = true;
+    const { env } = fakeEnv(['exec', setValue]);
+    expect(await writeText(area, false, 'Hello', env, () => false)).toEqual({
+      status: 'cancelled',
+    });
+  });
+
   it('cancelled before the next way: nothing more runs', async () => {
     const area = textarea('你好');
     let alive = true;

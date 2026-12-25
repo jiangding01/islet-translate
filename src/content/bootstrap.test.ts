@@ -140,6 +140,7 @@ function setup(loadFactory?: () => Promise<PageRuntimeFactory>, options: SetupOp
   const inputRuntime = fakeInputRuntime();
   const createInput = vi.fn<InputRuntimeFactory>(() => inputRuntime);
   const loadInput = vi.fn(options.loadInput ?? (async () => createInput));
+  const focused = vi.fn<() => Element | null>(() => null);
   const bootstrap = createBootstrap({
     onMessage: ((type: string, handler: Handler) => {
       handlers.set(type, handler);
@@ -156,7 +157,7 @@ function setup(loadFactory?: () => Promise<PageRuntimeFactory>, options: SetupOp
       onContextLost: options.onContextLost,
     },
     palette: { loadFactory: loadPalette, runtime: paletteDeps },
-    input: { loadFactory: loadInput, runtime: inputDeps },
+    input: { loadFactory: loadInput, runtime: inputDeps, focused },
   });
   const send = (type: string, data?: unknown) => {
     const handler = handlers.get(type);
@@ -178,6 +179,7 @@ function setup(loadFactory?: () => Promise<PageRuntimeFactory>, options: SetupOp
     inputRuntime,
     createInput,
     loadInput,
+    focused,
   };
 }
 
@@ -864,20 +866,33 @@ describe('input runtime (M4-E1)', () => {
     expect(t.loadInput).not.toHaveBeenCalled();
     expect(await t.send('input.translate', {})).toEqual({ ok: true, data: null });
     expect(t.createInput).toHaveBeenCalledWith(inputDeps);
-    expect(t.inputRuntime.translate).toHaveBeenCalledWith({ frameId: undefined });
+    expect(t.inputRuntime.translate).toHaveBeenCalledWith({ frameId: undefined, target: null });
     expect(await t.send('input.translate', { frameId: 3 })).toEqual({ ok: true, data: null });
     expect(t.loadInput).toHaveBeenCalledTimes(1);
-    expect(t.inputRuntime.translate).toHaveBeenLastCalledWith({ frameId: 3 });
+    expect(t.inputRuntime.translate).toHaveBeenLastCalledWith({ frameId: 3, target: null });
     // Neither the page, the card nor the palette is loaded for it.
     expect(t.load).not.toHaveBeenCalled();
     expect(t.loadSelection).not.toHaveBeenCalled();
     expect(t.loadPalette).not.toHaveBeenCalled();
   });
 
+  it.each(['translate', 'polish'] as const)(
+    'input.%s: sends along the box focused before the runtime loads, not after (G1)',
+    async (mode) => {
+      const t = setup();
+      const [first, second] = [{}, {}] as [Element, Element];
+      t.focused.mockReturnValue(first);
+      const sent = t.send(`input.${mode}`, {});
+      t.focused.mockReturnValue(second);
+      await sent;
+      expect(t.inputRuntime[mode]).toHaveBeenCalledWith({ frameId: undefined, target: first });
+    },
+  );
+
   it('forwards input.polish to the same runtime, with the frame (M4-E2)', async () => {
     const t = setup();
     expect(await t.send('input.polish', { frameId: 2 })).toEqual({ ok: true, data: null });
-    expect(t.inputRuntime.polish).toHaveBeenCalledWith({ frameId: 2 });
+    expect(t.inputRuntime.polish).toHaveBeenCalledWith({ frameId: 2, target: null });
     expect(t.inputRuntime.translate).not.toHaveBeenCalled();
     await t.send('input.translate', {});
     expect(t.loadInput).toHaveBeenCalledTimes(1);

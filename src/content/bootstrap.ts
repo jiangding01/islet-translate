@@ -59,6 +59,8 @@ export interface BootstrapDeps {
   input: {
     loadFactory(): Promise<InputRuntimeFactory>;
     runtime: InputRuntimeDeps;
+    /** The focused element, inside open shadow roots too. */
+    focused(): Element | null;
   };
 }
 
@@ -241,14 +243,17 @@ export function createBootstrap(deps: BootstrapDeps): Bootstrap {
   deps.onMessage(
     'input.translate',
     handle(async ({ data }) => {
-      (await input.load()).translate({ frameId: data?.frameId });
+      // Before anything is awaited: the focus may move while the runtime loads.
+      const target = deps.input.focused();
+      (await input.load()).translate({ frameId: data?.frameId, target });
       return null;
     }),
   );
   deps.onMessage(
     'input.polish',
     handle(async ({ data }) => {
-      (await input.load()).polish({ frameId: data?.frameId });
+      const target = deps.input.focused();
+      (await input.load()).polish({ frameId: data?.frameId, target });
       return null;
     }),
   );
