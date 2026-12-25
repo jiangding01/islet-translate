@@ -605,6 +605,9 @@ card:
   translated: Translated
   # Opens the translation services page (when a language pack is missing).
   openSettings: Open Settings
+  # Under the translation once a term is saved, and the button beside it (this card only).
+  termAdded: Added. Applies to new translations.
+  retranslate: Translate again
 
 # The placeholder where a paragraph failed to translate (src/content/render.ts).
 render:

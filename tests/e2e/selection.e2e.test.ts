@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type Harness, launch, trackTests, waitFor } from './harness';
 import { prepare } from './support';
 
-// P0-6: selection translation. The dot and card live in a closed shadow root, so reads go
+// P0-6: selection translation, and the card's term form (docs/plans/selection-glossary.md). The dot and card live in a closed shadow root, so reads go
 // through h.shadow and the dot is clicked at its hit zone's centre with a trusted click.
 
 let h: Harness;
@@ -162,6 +162,285 @@ describe('selection', () => {
     await waitFor(async () => (await view()) !== 'dot', {
       message: 'the dot to go away for an editable block',
     });
+    h.assertNoErrors();
+  });
+});
+
+describe('term form', () => {
+  const ENTER = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  const ESCAPE = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+  const TAB = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 };
+  type Rect = { x: number; y: number; width: number; height: number };
+
+  const key = (type: 'keyDown' | 'keyUp', params: Record<string, unknown>) =>
+    h.input('Input.dispatchKeyEvent', { type, ...params });
+  async function press(params: Record<string, unknown>, text?: string) {
+    await key('keyDown', text ? { ...params, text } : params);
+    await key('keyUp', params);
+  }
+  /** Real key presses, one per character. */
+  async function typeKeys(text: string) {
+    for (const char of text) await press({ key: char }, char);
+  }
+  const terms = () =>
+    h.sw<Record<string, unknown>[]>(
+      `chrome.storage.local.get('glossary').then((all) => all.glossary?.entries ?? [])`,
+    );
+  /** A part of the card once it stopped moving, undefined while it is not shown. */
+  async function rectOf(part: string): Promise<Rect | undefined> {
+    const read = () =>
+      h.shadow<Rect | null>(
+        HOST,
+        `(root) => {
+          const r = root.querySelector(${JSON.stringify(part)})?.getBoundingClientRect();
+          return r?.width ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+        }`,
+      );
+    const before = await read();
+    await new Promise((done) => setTimeout(done, 100));
+    const after = await read();
+    return after && JSON.stringify(before) === JSON.stringify(after) ? after : undefined;
+  }
+  /** A trusted click in the middle of a part of the card. */
+  async function clickPart(part: string) {
+    const { x, y, width, height } = await waitFor(() => rectOf(part), {
+      message: `${part} to be there and at rest`,
+    });
+    await h.trustedClick({ x: x + width / 2, y: y + height / 2 });
+  }
+  /** The id of the card's focused element ('g': the translation field); '' without one. */
+  const focused = () => h.shadow<string>(HOST, `(root) => root.activeElement?.id ?? ''`);
+  const formOpen = () => h.shadow<boolean>(HOST, `(root) => !!root.querySelector('.fo')`);
+  const value = (id: string) =>
+    h.shadow<string>(HOST, `(root) => root.getElementById('${id}').value`);
+  const isAdded = () =>
+    h.shadow<boolean>(HOST, `(root) => root.querySelector('.dn')?.hidden === false`);
+  async function openForm(selector: string, phrase: string) {
+    await openCard(selector, phrase);
+    await clickPart('[data-act="term"]');
+    await waitFor(async () => (await focused()) === 'g', {
+      message: 'the caret in the translation field',
+    });
+  }
+
+  beforeEach(async () => {
+    await h.sw(`chrome.storage.local.remove('glossary')`);
+    await h.setViewport(1280, 800);
+    await h.openPage('e2e-article.html');
+  });
+  afterEach(() => h.clearViewport());
+
+  it('saves a term from the keyboard, and translates again with it', async () => {
+    await openForm('#intro', 'the fishing boats leave before sunrise');
+    // The whole sentence is cut down to the term, then on to its translation.
+    await clickPart('#s');
+    expect(await focused()).toBe('s');
+    await press({ key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, commands: ['selectAll'] });
+    await typeKeys('fishing boats');
+    await press(TAB);
+    expect(await focused()).toBe('g');
+    await h.input('Input.insertText', { text: '渔船队' });
+    const { count } = h.google;
+    await press(ENTER, '\r');
+    await waitFor(isAdded, { message: 'the added row' });
+    expect(await formOpen()).toBe(false);
+    expect(await terms()).toEqual([
+      {
+        id: expect.stringMatching(/^term-[a-z0-9]{8}$/),
+        source: 'fishing boats',
+        target: '渔船队',
+        lang: 'zh-CN',
+        caseSensitive: false,
+      },
+    ]);
+    // Saving translates nothing.
+    expect(h.google.count).toBe(count);
+    expect(await cardText('.tw')).toContain('FISHING BOATS');
+    await clickPart('.dn .bt');
+    await waitFor(async () => (await cardText('.tw')).includes('渔船队'), {
+      message: 'the translation with the term',
+    });
+    expect(await isAdded()).toBe(false);
+    h.assertNoErrors();
+  });
+
+  it('Tab goes round inside it, buttons included', async () => {
+    await openForm('#word', 'serendipity');
+    const at = () =>
+      h.shadow<string>(
+        HOST,
+        `(root) => root.activeElement?.id || root.activeElement?.textContent || root.activeElement?.type || ''`,
+      );
+    const seen: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      await press(TAB);
+      seen.push(await at());
+    }
+    expect(seen).toEqual(['checkbox', 'Cancel', 'Save', 's', 'g']);
+    await press(ENTER, '\r');
+    await waitFor(isAdded, { message: 'the added row' });
+    expect(await terms()).toMatchObject([{ source: 'serendipity', target: '', lang: '' }]);
+    h.assertNoErrors();
+  });
+
+  it('stays with what is typed through a press in the page and scrolling', async () => {
+    await openForm('#intro', 'the harbour stays silent');
+    await typeKeys('abc');
+    const empty = { x: 1200, y: 780 };
+    await h.trustedClick(empty);
+    expect(await h.evaluate<string>(`document.activeElement.nodeName`)).toBe('BODY');
+    await h.input('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      ...empty,
+      deltaX: 0,
+      deltaY: 1200,
+    });
+    await waitFor(() => h.evaluate(`scrollY > 1000`), { message: 'the page to scroll' });
+    expect(await formOpen()).toBe(true);
+    expect(await value('g')).toBe('abc');
+    // A click in the field, past its text: the caret goes to the end.
+    await clickPart('#g');
+    expect(await focused()).toBe('g');
+    await typeKeys('de');
+    expect(await value('g')).toBe('abcde');
+    await press(ESCAPE);
+    expect(await formOpen()).toBe(false);
+    // The selection is far off the screen: the card is still there all the same.
+    expect(await view()).toBe('card');
+    await press(ESCAPE);
+    await waitFor(async () => (await view()) !== 'card', { message: 'the card to close' });
+    expect(await terms()).toEqual([]);
+    h.assertNoErrors();
+  });
+
+  it('leaves Enter and Esc to an input method in the middle of a word', async () => {
+    await openForm('#word', 'serendipity');
+    const compose = (text: string) =>
+      h.input('Input.imeSetComposition', {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      });
+    await compose('yiwai');
+    expect(await value('g')).toBe('yiwai');
+    await press(ENTER, '\r');
+    await press(ESCAPE);
+    expect(await formOpen()).toBe(true);
+    expect(await isAdded()).toBe(false);
+    expect(await terms()).toEqual([]);
+    // The word is picked: Enter is the form's again.
+    await compose('yiwai');
+    await h.input('Input.insertText', { text: '意外' });
+    expect(await value('g')).toBe('意外');
+    await press(ENTER, '\r');
+    await waitFor(isAdded, { message: 'the added row' });
+    expect(await terms()).toMatchObject([{ source: 'serendipity', target: '意外' }]);
+    h.assertNoErrors();
+  });
+
+  it('lets the page hear nothing of its keys, nor press the button that had the focus', async () => {
+    await h.evaluate(`(() => {
+      const button = document.createElement('button');
+      button.id = 'e2e-button';
+      button.textContent = 'press';
+      document.querySelector('#article').prepend(button);
+      window.__keys = [];
+      window.__presses = 0;
+      button.addEventListener('click', () => { window.__presses += 1; });
+      for (const type of ['keydown', 'keypress', 'keyup', 'input']) {
+        document.addEventListener(type, (event) => window.__keys.push(type + ' ' + event.key));
+      }
+      button.focus();
+    })()`);
+    const pageFocus = () => h.evaluate<string>(`document.activeElement.id`);
+    const heard = () => h.evaluate<string[]>(`window.__keys`);
+    await openForm('#intro', 'the first bakery opens');
+    await typeKeys('bak');
+    await key('keyDown', { ...ENTER, text: '\r' });
+    await waitFor(isAdded, { message: 'the added row' });
+    // Still held: the focus is back on the page's button.
+    expect(await pageFocus()).toBe('e2e-button');
+    for (let i = 0; i < 3; i += 1) {
+      await key('keyDown', { ...ENTER, text: '\r', autoRepeat: true });
+    }
+    await key('keyUp', ENTER);
+    expect(await h.evaluate<string>(`getSelection().toString()`)).toBe('the first bakery opens');
+
+    await clickPart('[data-act="term"]');
+    await waitFor(async () => (await focused()) === 'g', { message: 'the form again' });
+    await press(ESCAPE);
+    expect(await formOpen()).toBe(false);
+    expect(await pageFocus()).toBe('e2e-button');
+    expect(await heard()).toEqual([]);
+    expect(await h.evaluate<number>(`window.__presses`)).toBe(0);
+    // The page does hear its own keys, and the button does work.
+    await press(ENTER, '\r');
+    expect(await heard()).toContain('keydown Enter');
+    expect(await h.evaluate<number>(`window.__presses`)).toBe(1);
+    h.assertNoErrors();
+  });
+
+  it('shows all of itself where only the translation had room below the selection', async () => {
+    const height = 420;
+    await h.setViewport(1280, height);
+    // The card opens under the text, 190px above the edge; the form is taller than that.
+    await h.evaluate(
+      `scrollTo(0, document.querySelector('#word').getBoundingClientRect().bottom + scrollY - ${height - 190})`,
+    );
+    await openCard('#word', 'serendipity');
+    const card = await waitFor(() => rectOf('.cn'), { message: 'the card at rest' });
+    expect(card.y).toBeGreaterThan(height - 200);
+    await clickPart('[data-act="term"]');
+    const save = '.ff .ba';
+    // Not merely at rest: on a busy machine it may not have started to move yet.
+    await waitFor(
+      async () => {
+        const rect = await rectOf('.fo');
+        return rect && rect.y + rect.height <= height - 8 && rect;
+      },
+      { message: 'the whole form in the viewport' },
+    );
+    // It may still be on the last pixels of the way: what is read first has stopped by the second.
+    const button = await waitFor(() => rectOf(save), { message: 'the button at rest' });
+    const form = await waitFor(() => rectOf('.fo'), { message: 'the form at rest' });
+    expect(button.y + button.height).toBeLessThanOrEqual(form.y + form.height);
+    expect(form.y).toBeLessThan(card.y);
+    expect(form.height).toBeGreaterThan(200);
+    await clickPart(save);
+    await waitFor(isAdded, { message: 'the added row' });
+    expect(await terms()).toHaveLength(1);
+    h.assertNoErrors();
+  });
+
+  it('says so when the term is already there, and opens the glossary beside it', async () => {
+    const options = await h.extPage('options.html');
+    try {
+      const entry = { source: 'Serendipity', target: '', lang: '', caseSensitive: false };
+      expect(await options.send('glossary.change', { type: 'add', entry })).toMatchObject({
+        ok: true,
+      });
+    } finally {
+      await options.close();
+    }
+    await openForm('#word', 'serendipity');
+    await typeKeys('luck');
+    await clickPart('.ff .ba');
+    await waitFor(
+      async () =>
+        (await cardText('.fm [role="alert"]')).includes(
+          'A term with the same source already exists.',
+        ),
+      { message: 'the refusal' },
+    );
+    await clickPart('.lk');
+    const glossary = await h.waitForExtPage('options.html#glossary');
+    await waitFor(() => glossary.evaluate(`document.body.innerText.includes('Serendipity')`), {
+      message: 'the glossary page with the term',
+    });
+    await glossary.close();
+    expect(await formOpen()).toBe(true);
+    expect(await value('g')).toBe('luck');
+    expect(await terms()).toHaveLength(1);
     h.assertNoErrors();
   });
 });

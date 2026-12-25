@@ -27,6 +27,7 @@ import {
   isInFrame,
   isSeen,
   keepPresses,
+  keepTyping,
   type Layer,
   layerParent,
   raise,
@@ -155,20 +156,6 @@ interface Row {
   run(): void;
 }
 
-/** Keys and text input stop at the shadow root: the page sees none of them (blocker B1). */
-const ISOLATED = [
-  'keydown',
-  'keypress',
-  'keyup',
-  'beforeinput',
-  'input',
-  'paste',
-  'copy',
-  'cut',
-  'compositionstart',
-  'compositionupdate',
-  'compositionend',
-];
 /** Focus taken away twice within this long: the page insists (a focus trap), so give up. */
 const STEAL_MS = 100;
 /** The input row (--et-h-strip): the shape starts as this strip, 0 wide, at the edge. */
@@ -407,8 +394,8 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
     const live = node('span', { class: 'sr', role: 'status', 'aria-live': 'polite' });
     const root = node('div', { class: 'r' }, shadow, shape, live);
     shadowRoot.append(root);
-    for (const type of ISOLATED) shadowRoot.addEventListener(type, isolate);
     keepPresses(shadowRoot);
+    keepTyping(shadowRoot);
     input.addEventListener('keydown', onKey);
     input.addEventListener('input', onInput);
     shape.addEventListener('pointerdown', keepFocus);
@@ -968,10 +955,6 @@ export function createPalette({ deps, port, env }: PaletteOptions): PaletteRunti
   }
 
   // ---- Events ------------------------------------------------------------------------------
-
-  const isolate = (event: Event) => {
-    event.stopPropagation();
-  };
 
   const onKey = (event: KeyboardEvent) => {
     const action = keyAction(event, view === 'engines' && !els?.input.value);

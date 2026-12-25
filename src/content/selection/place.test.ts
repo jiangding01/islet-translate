@@ -302,6 +302,17 @@ describe('placeDetached and pinning', () => {
     expect(clampPinned(100, 100, CARD_WIDTH, VIEW).maxH).toBe(CARD_MAX_HEIGHT);
   });
 
+  it('keeps the room asked for, up to what the viewport has', () => {
+    const low = clampPinned(100, 2000, CARD_WIDTH, VIEW, 234);
+    expect(low.y).toBe(VIEW.h - EDGE - 234);
+    expect(low.maxH).toBe(234);
+    const short = { w: VIEW.w, h: 200 };
+    expect(clampPinned(100, 150, CARD_WIDTH, short, 234)).toMatchObject({
+      y: EDGE,
+      maxH: 200 - 2 * EDGE,
+    });
+  });
+
   it('knows when the selection left the viewport', () => {
     expect(isOutOfView(line(-40, -2), VIEW)).toBe(true);
     expect(isOutOfView(line(800), VIEW)).toBe(true);

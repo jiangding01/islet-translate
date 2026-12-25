@@ -88,6 +88,7 @@ const selectionDeps: SelectionRuntimeDeps = {
   listEngines: vi.fn(),
   detectLanguage: vi.fn(),
   openSettings: vi.fn(),
+  addTerm: vi.fn(),
 };
 
 const snapshot: SelectionSnapshot = {
@@ -613,7 +614,8 @@ describe('selection runtime', () => {
     none.bootstrap.showDot(snapshot);
     await flush();
     await none.send('selection.open', {});
-    expect(none.selectionRuntime.close).toHaveBeenCalledOnce();
+    // A term being typed survives this one (the form's focus clears the page's selection).
+    expect(none.selectionRuntime.close).toHaveBeenCalledExactlyOnceWith({ noSelection: true });
     expect(none.selectionRuntime.open).not.toHaveBeenCalled();
   });
 
