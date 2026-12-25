@@ -305,6 +305,24 @@ describe('parseColor', () => {
 });
 
 describe('probeTheme', () => {
+  it.each(['et-selection', 'et-palette', 'et-redo'])(
+    'looks through our own <%s> above the page',
+    (tag) => {
+      const page = document.body.appendChild(document.createElement('main'));
+      const ours = document.body.appendChild(document.createElement(tag));
+      const { env, fake } = setup(() => [ours, page]);
+      fake(ours, {
+        background: 'rgb(255, 255, 255)',
+        position: 'fixed',
+        rect: { top: 380, bottom: 440, left: 900, right: 1000 },
+      });
+      fake(page, { background: 'rgb(15, 17, 21)' });
+      expect(probeTheme(env, 10, 10, document.documentElement)).toBe('dark');
+      const band = { depths: [30], offset: 400, length: 200 };
+      expect(findObstacles(env, 'right', VP, band)).toEqual([]);
+    },
+  );
+
   it('finds a dark background painted on a wrapper under transparent html and body', () => {
     const app = document.createElement('div');
     const text = document.createElement('p');

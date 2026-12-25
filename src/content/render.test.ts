@@ -9,6 +9,7 @@ import {
   OWN_TAG,
   PALETTE_TAG,
   PICK_TAG,
+  REDO_TAG,
   SELECTION_TAG,
   type StyleReader,
 } from './dom-rules';
@@ -578,6 +579,54 @@ describe('renderer: translation only, markers and generated content', () => {
     root.setAttribute('style', 'color: blue');
     const el = root.querySelector('et-tr') as HTMLElement;
     expect(el.style.getPropertyValue('--et-fs')).toBe('16px');
+  });
+});
+
+describe('renderer: a translation the reader asked for again', () => {
+  it('fades in over the one already there; any other replacement does not', async () => {
+    const fades = stubFades();
+    try {
+      const { units, renderer } = await setup('<p>First paragraph here.</p>');
+      const [unit] = units;
+      if (!unit) throw new Error('no unit');
+      await renderer.insert([{ unit, translation: '一' }]);
+      expect(fades.animations).toHaveLength(1);
+      await renderer.insert([{ unit, translation: '二' }]);
+      expect(fades.animations).toHaveLength(1);
+      await renderer.insert([{ unit, translation: '三', fade: true }]);
+      expect(fades.animations).toHaveLength(2);
+      expect(document.querySelectorAll('et-tr')).toHaveLength(1);
+      expect(renderer.elementOf(unit)?.textContent).toBe('三');
+    } finally {
+      fades.restore();
+    }
+  });
+
+  it('in translation only, gives the page its own style back after it', async () => {
+    const { units, renderer, before } = await setup(
+      '<p style="margin: 4px; color: red">First paragraph here.</p>',
+    );
+    const [unit] = units;
+    if (!unit) throw new Error('no unit');
+    await renderer.setMode('translation');
+    await renderer.insert([{ unit, translation: '一' }]);
+    await renderer.insert([{ unit, translation: '二', fade: true }]);
+    expect(document.querySelector('p')?.hasAttribute('data-et-only')).toBe(true);
+    await renderer.restoreAll();
+    expect(document.body.innerHTML).toBe(before);
+  });
+
+  it('finds the element of a translation or a failure note, not of a too-long one', async () => {
+    const { units, renderer } = await setup('<p>First one here.</p><p>Second one here.</p>');
+    const [first, second] = units;
+    if (!first || !second) throw new Error('no units');
+    expect(renderer.elementOf(first)).toBeUndefined();
+    await renderer.fail(first, () => undefined);
+    await renderer.skip(second);
+    expect(renderer.elementOf(first)?.getAttribute('data-et-state')).toBe('error');
+    expect(renderer.elementOf(second)).toBeUndefined();
+    renderer.elementOf(first)?.remove();
+    expect(renderer.elementOf(first)).toBeUndefined();
   });
 });
 
@@ -1393,12 +1442,13 @@ describe('renderer: DOM contract', () => {
   });
 
   it('keeps the documented tag and attribute names for the plugin UI hosts', () => {
-    expect([OWN_TAG, ISLE_TAG, SELECTION_TAG, PALETTE_TAG, PICK_TAG, OWN_ATTR]).toEqual([
+    expect([OWN_TAG, ISLE_TAG, SELECTION_TAG, PALETTE_TAG, PICK_TAG, REDO_TAG, OWN_ATTR]).toEqual([
       'ET-TR',
       'ET-ISLE',
       'ET-SELECTION',
       'ET-PALETTE',
       'ET-PICK',
+      'ET-REDO',
       'data-et',
     ]);
   });

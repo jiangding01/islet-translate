@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { defineUnlistedScript } from 'wxt/utils/define-unlisted-script';
 import { createStyleReader } from '@/content/dom-rules';
 import { createIsle } from '@/content/isle/isle';
+import { createParagraphPanel } from '@/content/paragraph/panel';
 import { PAGE_RUNTIME_KEY, type PageRuntimeFactory } from '@/content/runtime-contract';
 import { createPageSession } from '@/content/session';
 import { createIntersectionViewport } from '@/content/viewport';
@@ -15,11 +16,15 @@ import type { TranslateChunk, TranslateDone, TranslateRequest } from '@/lib/mess
 // lends those through `deps`), nor reference any extension resource address.
 
 const createPageRuntime: PageRuntimeFactory = (deps) => {
+  // Connects on its first request.
+  const createPort = () =>
+    createPortClient<TranslateRequest, TranslateChunk, TranslateDone>(() =>
+      browser.runtime.connect({ name: TRANSLATE_PORT_NAME }),
+    );
   const session = createPageSession({
     win: window,
-    port: createPortClient<TranslateRequest, TranslateChunk, TranslateDone>(() =>
-      browser.runtime.connect({ name: TRANSLATE_PORT_NAME }),
-    ),
+    port: createPort(),
+    redoPort: createPort(),
     getConfig: deps.getConfig,
     watchConfig: deps.watchConfig,
     reportStatus: deps.reportStatus,
@@ -38,9 +43,10 @@ const createPageRuntime: PageRuntimeFactory = (deps) => {
     createReadStyle: () => createStyleReader(window),
     createViewport: createIntersectionViewport,
   });
-  // The isle follows the session through `subscribe` and drives it through its public
-  // methods; it lives as long as the session (the page's lifetime).
+  // Both follow the session through `subscribe` and drive it through its public methods; they
+  // live as long as the session (the page's lifetime).
   createIsle({ session, deps, env: { win: window } });
+  createParagraphPanel({ session, deps, env: { win: window } });
   return session;
 };
 

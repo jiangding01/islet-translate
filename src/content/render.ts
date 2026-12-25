@@ -49,6 +49,8 @@ interface Rendered {
 export interface Result {
   unit: Unit;
   translation: string;
+  /** Fades in over a translation already there too: the reader asked for this one. */
+  fade?: boolean;
 }
 
 export interface Renderer {
@@ -83,6 +85,8 @@ export interface Renderer {
   reread(unit: Unit): Reading | undefined;
   /** The unit whose translation or note `el` is. */
   unitOf(el: Element): Unit | undefined;
+  /** The `et-tr` with the unit's translation or failure note, while it is in the page. */
+  elementOf(unit: Unit): HTMLElement | undefined;
   /** Units whose translation is no longer in the page (framework re-render). */
   detached(): Unit[];
   /**
@@ -661,6 +665,11 @@ export function createRenderer(options: RenderOptions): Renderer {
     reread,
     unitOf: (el) => [...rendered.values()].find((record) => record.el === el)?.unit,
 
+    elementOf(unit) {
+      const record = rendered.get(unit);
+      return record && !record.skipped && record.el.isConnected ? record.el : undefined;
+    },
+
     sweep,
 
     removedByUs: (node) => removedOurselves.has(node),
@@ -710,7 +719,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       const fresh: Rendered[] = [];
       let staggered = 0;
       for (const { result, dropped, flexRoot, visible, dark, clamp, big } of plans) {
-        const { unit, translation } = result;
+        const { unit, translation, fade } = result;
         // Forgotten while waiting for the frame: its successor gets its own translation.
         if (dropsOf(unit) !== dropped) continue;
         const previous = rendered.get(unit);
@@ -744,7 +753,7 @@ export function createRenderer(options: RenderOptions): Renderer {
         }
         rendered.set(unit, record);
         fresh.push(record);
-        if (visible && !swapped) {
+        if (visible && (fade || !swapped)) {
           appear(record, Math.min(staggered, MAX_STAGGERED) * STAGGER_MS);
           staggered += 1;
         }

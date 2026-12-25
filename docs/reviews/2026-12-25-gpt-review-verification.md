@@ -77,7 +77,7 @@
 | 建议 | 裁决建议 | 与既有决定的关系 |
 | --- | --- | --- |
 | 划词加入术语库 | **已做**（#141，方案 [`selection-glossary.md`](../plans/selection-glossary.md)） | 没有做过也没有否决过；术语库的后台写入接口已有。卡片要加表单与文案，成本是中，不是「低」；`selection-runtime` 余 2.38 KB |
-| 单段重新翻译、换引擎 | **建议做，排第二** | 已在路线图（`2026-12-20-greenfield-design-and-roadmap.md` 第 40 行）。要绕过缓存，还要定悬停入口；`page-runtime` 余 1.60 KB |
+| 单段重新翻译、换引擎 | **已做**（#142，方案 [`paragraph-retranslate.md`](../plans/paragraph-retranslate.md)） | 已在路线图（`2026-12-20-greenfield-design-and-roadmap.md` 第 40 行）。要绕过缓存，还要定悬停入口；`page-runtime` 余 1.60 KB |
 | 用量统计 | 维持原计划 | 路线图已排在「LLM 质量」批次 |
 | 润色结果预览 | 暂缓 | M4-E2 调研时决定不照搬预览面板（`docs/plans/m4e2-polish.md` 第 198 行）；现有「还原」已能回退 |
 | 字幕样式与位置 | 暂缓 | M5 方案列为不做，已登记在 `docs/known-issues.md` 第 12 节第 6 条 |

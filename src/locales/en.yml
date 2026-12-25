@@ -616,6 +616,13 @@ render:
   # A paragraph too long to translate is not sent; this note stays in its place.
   skipped: Too long to translate
 
+# Retranslating one paragraph (src/content/paragraph): the button after a translation, and its list of engines.
+paragraph:
+  title: Retranslate paragraph
+  again: Again
+  note: Changes this paragraph only
+  same: Same translation as before
+
 # The command palette (src/content/palette), opened with the open-palette shortcut.
 palette:
   # The dialog's accessible name.

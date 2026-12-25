@@ -54,6 +54,9 @@ function fakeSession() {
     }),
     setMode: vi.fn(async (mode) => ({ ...snapshot(), mode })),
     retryFailed: vi.fn(snapshot),
+    paragraphAt: vi.fn(),
+    paragraph: vi.fn(),
+    retranslate: vi.fn(),
     toggleAt: vi.fn(async () => {
       events.push('toggleAt');
     }),

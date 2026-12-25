@@ -271,7 +271,7 @@ describe('isSingleLineLocked', () => {
 
 describe('our interface hosts', () => {
   it('are all skipped: every HOST_TAGS entry is in SKIP_TAGS', () => {
-    expect(HOST_TAGS).toEqual(['ET-ISLE', 'ET-SELECTION', 'ET-PALETTE', 'ET-PICK']);
+    expect(HOST_TAGS).toEqual(['ET-ISLE', 'ET-SELECTION', 'ET-PALETTE', 'ET-PICK', 'ET-REDO']);
     for (const tag of HOST_TAGS) expect(SKIP_TAGS.has(tag)).toBe(true);
   });
 });

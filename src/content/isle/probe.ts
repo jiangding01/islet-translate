@@ -1,5 +1,5 @@
 import type { IsleDock } from '@/lib/config/types';
-import { PALETTE_TAG, SELECTION_TAG } from '../dom-rules';
+import { PALETTE_TAG, REDO_TAG, SELECTION_TAG } from '../dom-rules';
 import {
   DOT_SIZE,
   edgeLength,
@@ -37,11 +37,12 @@ const BANNER_MIN_SPAN = 0.5;
 /** …and is at most this share of its height; taller ones are ignored, not risen over. */
 const BANNER_MAX_SHARE = 0.3;
 
+/** Above the page with the isle itself: neither obstacles nor backgrounds. */
+const OURS: readonly string[] = [SELECTION_TAG, PALETTE_TAG, REDO_TAG];
+
 function topmost(env: ProbeEnv, x: number, y: number): Element | undefined {
   for (const element of env.elementsFromPoint(x, y)) {
-    // Neither the isle, the selection card nor the palette is an obstacle or a background.
-    const name = element.nodeName;
-    if (element !== env.host && name !== SELECTION_TAG && name !== PALETTE_TAG) return element;
+    if (element !== env.host && !OURS.includes(element.nodeName)) return element;
   }
   return undefined;
 }

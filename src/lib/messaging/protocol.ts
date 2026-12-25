@@ -229,6 +229,13 @@ export interface TranslateRequest {
    */
   live?: true;
   /**
+   * One page paragraph the reader asks for again: alone, ahead of the page's own requests, and
+   * failing at once on a long rate limit. `cached`: another engine, from the cache when it
+   * holds the text. `fresh`: never from the cache, but written to it. Single item only; not
+   * with `stream`, `noCache`, `live` or `task`.
+   */
+  redo?: 'cached' | 'fresh';
+  /**
    * `polish` (M4-E2): rewrite the item in its own language with the polish prompt; AI engines
    * only (`config/polish-needs-ai`). Needs `stream`, `noCache` and a single item; no
    * same-language skip, glossary or style.

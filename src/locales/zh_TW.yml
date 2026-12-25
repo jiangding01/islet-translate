@@ -608,6 +608,13 @@ render:
   # 段落過長，不送出，原處留下這句提示。
   skipped: 此段過長，未翻譯
 
+# 單段重新翻譯（src/content/paragraph）：譯文行尾的按鈕，和它打開的引擎列表。
+paragraph:
+  title: 重新翻譯此段
+  again: 再譯一次
+  note: 只改這一段，不影響整頁
+  same: 譯文沒有變化
+
 # 指令台（src/content/palette），用 open-palette 快捷鍵開啟。
 palette:
   # 對話框的無障礙名稱。

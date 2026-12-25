@@ -117,6 +117,7 @@ function setup(
   document.body.innerHTML = markup;
   const before = document.body.innerHTML;
   const port = fakePort();
+  const redoPort = fakePort();
   const statuses: PageStatus[] = [];
   const observed: Element[] = [];
   const unobserved: Element[] = [];
@@ -134,6 +135,7 @@ function setup(
   const session = createPageSession({
     win: window,
     port,
+    redoPort,
     getConfig,
     watchConfig: (callback) => {
       configListeners.push(callback);
@@ -193,6 +195,7 @@ function setup(
   return {
     session,
     port,
+    redoPort,
     statuses,
     observed,
     unobserved,
@@ -5042,5 +5045,617 @@ describe('page session: words out of the flow', () => {
       expect(skip().querySelectorAll('et-tr[data-et-state="error"]')).toHaveLength(1),
     );
     expect(document.querySelectorAll('et-tr')).toHaveLength(1);
+  });
+});
+
+describe('page session: one paragraph translated again', () => {
+  const SAME = 'Same text here.';
+  const el = (selector: string) => document.querySelector(selector) as Element;
+  const shownIn = (selector: string) => el(selector).querySelector('et-tr')?.textContent;
+  const point = document as unknown as { caretRangeFromPoint?: (x: number, y: number) => unknown };
+  const FAIL = appError('provider', 'provider/server-error', 'x');
+
+  afterEach(() => {
+    delete point.caretRangeFromPoint;
+  });
+
+  const holdOn = (selector: string) => {
+    point.caretRangeFromPoint = () => ({
+      startContainer: el(selector).firstChild,
+      startOffset: 0,
+    });
+  };
+
+  /** A chunk for one item of a page or redo request. */
+  const send = (call: Call | undefined, body: object, index = 0) =>
+    call?.onChunk?.({ id: call.payload.items[index]?.id ?? '', ...body } as TranslateChunk);
+  const say = (call: Call | undefined, text: string, index = 0) =>
+    send(call, { text, disposition: 'translated', cached: false }, index);
+  const end = (call: Call | undefined) =>
+    call?.finish({ status: 'done', data: { total: call.payload.items.length, failed: 0 } });
+  const reply = (call: Call | undefined, body: object) => {
+    send(call, body);
+    end(call);
+  };
+  const translated = (text: string) => ({ text, disposition: 'translated', cached: false });
+
+  type Setup = ReturnType<typeof setup>;
+  const unitAt = (t: Setup, selector: string) => {
+    const unit = t.session.paragraphAt(el(selector).querySelector('et-tr') as Element);
+    if (!unit) throw new Error(`no paragraph at ${selector}`);
+    return unit;
+  };
+  const redoCall = (t: Setup, index = 0) => t.redoPort.calls[index];
+
+  /** Everything in range and answered with "译:" + text. */
+  async function page(markup: string, extra: Partial<SessionDeps> = {}) {
+    const t = setup(markup, undefined, extra);
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    t.port.calls[0]?.answer();
+    await vi.waitFor(() =>
+      expect(translations()).toHaveLength(t.port.calls[0]?.payload.items.length ?? 0),
+    );
+    return t;
+  }
+
+  /** Everything in range, sent and not answered yet. */
+  async function asked(markup: string, extra: Partial<SessionDeps> = {}) {
+    const t = setup(markup, undefined, extra);
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    return t;
+  }
+
+  describe('the request', () => {
+    it('asks the engine it shows for a fresh one, and any other for what it may have', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      const unit = unitAt(t, '#a');
+      expect(t.session.paragraph(unit)).toMatchObject({ engine: 'google' });
+      t.session.retranslate(unit, 'google');
+      expect(redoCall(t)?.payload).toMatchObject({
+        engine: 'google',
+        target: 'zh-CN',
+        source: 'auto',
+        redo: 'fresh',
+      });
+      expect(redoCall(t)?.payload.items.map((item) => item.text)).toEqual([
+        'First paragraph text.',
+      ]);
+      t.session.retranslate(unit, 'deepseek');
+      expect(redoCall(t, 1)?.payload).toMatchObject({ engine: 'deepseek', redo: 'cached' });
+      reply(redoCall(t, 1), translated('深'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('深'));
+      expect(t.session.paragraph(unit)).toMatchObject({ engine: 'deepseek' });
+      // Now the engine in use is another one: both sides change.
+      t.session.retranslate(unit, 'deepseek');
+      expect(redoCall(t, 2)?.payload).toMatchObject({ redo: 'fresh' });
+      t.session.retranslate(unit, 'google');
+      expect(redoCall(t, 3)?.payload).toMatchObject({ redo: 'cached' });
+      expect(t.port.calls).toHaveLength(1);
+    });
+
+    it('keeps the old translation until there is a new one, and the page’s state as it was', async () => {
+      const t = await page('<p id="a">First paragraph text.</p><p id="b">Second one here.</p>');
+      const before = t.session.state();
+      const unit = unitAt(t, '#a');
+      t.session.retranslate(unit, 'deepseek');
+      expect(t.session.paragraph(unit)).toMatchObject({ engine: 'google', pending: 'deepseek' });
+      expect(shownIn('#a')).toBe('译:First paragraph text.');
+      expect(t.session.state()).toEqual(before);
+      // Its text alone changes nothing: the request may still take it back.
+      send(redoCall(t), translated('新'));
+      await wait();
+      expect(shownIn('#a')).toBe('译:First paragraph text.');
+      end(redoCall(t));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      expect(t.session.paragraph(unit)?.pending).toBeUndefined();
+      expect(t.session.paragraph(unit)?.last).toBeUndefined();
+      expect(shownIn('#b')).toBe('译:Second one here.');
+      expect(t.session.state()).toEqual(before);
+    });
+
+    it('lets the last pick win', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      const unit = unitAt(t, '#a');
+      t.session.retranslate(unit, 'deepseek');
+      const first = redoCall(t);
+      t.session.retranslate(unit, 'openai');
+      reply(redoCall(t, 1), translated('二'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('二'));
+      reply(first, translated('一'));
+      await wait();
+      expect(shownIn('#a')).toBe('二');
+      expect(t.session.paragraph(unit)).toMatchObject({ engine: 'openai' });
+    });
+
+    it('renders the later of two that come within one render window', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      const unit = unitAt(t, '#a');
+      t.session.retranslate(unit, 'deepseek');
+      reply(redoCall(t), translated('一'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(shownIn('#a')).toBe('译:First paragraph text.');
+      t.session.retranslate(unit, 'openai');
+      reply(redoCall(t, 1), translated('二'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('二'));
+      await wait();
+      expect(shownIn('#a')).toBe('二');
+    });
+
+    it('tells the subscribers of each step', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      const unit = unitAt(t, '#a');
+      const listener = vi.fn();
+      t.session.subscribe(listener);
+      t.session.retranslate(unit, 'deepseek');
+      t.runFrame();
+      expect(listener).toHaveBeenCalledTimes(1);
+      reply(redoCall(t), { error: FAIL });
+      await vi.waitFor(() => expect(t.queuedFrames()).toBe(1));
+      t.runFrame();
+      expect(listener).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('without a new translation', () => {
+    it('says so when it is the same, and remembers the engine', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      const unit = unitAt(t, '#a');
+      const was = t.session.paragraph(unit)?.el;
+      t.session.retranslate(unit, 'deepseek');
+      reply(redoCall(t), translated('译:First paragraph text.'));
+      await vi.waitFor(() =>
+        expect(t.session.paragraph(unit)).toMatchObject({
+          engine: 'deepseek',
+          last: { kind: 'same' },
+        }),
+      );
+      await wait();
+      // Not written again.
+      expect(t.session.paragraph(unit)?.el).toBe(was);
+      t.session.retranslate(unit, 'deepseek');
+      expect(redoCall(t, 1)?.payload.redo).toBe('fresh');
+      expect(t.session.paragraph(unit)?.last).toBeUndefined();
+    });
+
+    it.each(['unchanged', 'same-language'] as const)(
+      'keeps the old one when it needs no translation (%s)',
+      async (disposition) => {
+        const t = await page('<p id="a">First paragraph text.</p>');
+        const unit = unitAt(t, '#a');
+        t.session.retranslate(unit, 'deepseek');
+        reply(redoCall(t), { text: 'First paragraph text.', disposition, cached: false });
+        await vi.waitFor(() =>
+          expect(t.session.paragraph(unit)).toMatchObject({
+            engine: 'google',
+            last: { kind: 'unchanged' },
+          }),
+        );
+        expect(shownIn('#a')).toBe('译:First paragraph text.');
+      },
+    );
+
+    it('keeps the old one on an error, of the item or of the request; the page is not paused', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      const unit = unitAt(t, '#a');
+      const quota = appError('provider', 'provider/quota-exceeded', 'x');
+      t.session.retranslate(unit, 'deepseek');
+      reply(redoCall(t), { error: quota });
+      await vi.waitFor(() =>
+        expect(t.session.paragraph(unit)?.last).toEqual({ kind: 'error', error: quota }),
+      );
+      t.session.retranslate(unit, 'deepseek');
+      redoCall(t, 1)?.finish({ status: 'error', error: FAIL });
+      await vi.waitFor(() =>
+        expect(t.session.paragraph(unit)?.last).toEqual({ kind: 'error', error: FAIL }),
+      );
+      expect(shownIn('#a')).toBe('译:First paragraph text.');
+      expect(t.session.state()).toMatchObject({ phase: 'done', failed: 0 });
+      expect(t.session.state().engineError).toBeUndefined();
+    });
+
+    it('takes a translation taken back, or no answer at all, for a failure', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      const unit = unitAt(t, '#a');
+      for (const revoked of [true, false]) {
+        t.session.retranslate(unit, 'deepseek');
+        const call = t.redoPort.calls.at(-1);
+        if (revoked) {
+          say(call, '错');
+          send(call, { revoked: '错' });
+        }
+        end(call);
+        await vi.waitFor(() =>
+          expect(t.session.paragraph(unit)?.last).toMatchObject({
+            kind: 'error',
+            error: { code: 'validation/bad-response' },
+          }),
+        );
+      }
+      expect(shownIn('#a')).toBe('译:First paragraph text.');
+    });
+  });
+
+  describe('this paragraph alone', () => {
+    it('leaves others with the same text alone, those to come and those redrawn too', async () => {
+      const t = setup(
+        `<p id="a">${SAME}</p><div id="w"><p id="b">${SAME}</p></div><p id="c">${SAME}</p>`,
+      );
+      await t.session.start();
+      t.show([el('#a'), el('#b')]);
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+      t.port.calls[0]?.answer();
+      await vi.waitFor(() => expect(translations()).toHaveLength(2));
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      expect(shownIn('#b')).toBe(`译:${SAME}`);
+      t.show([el('#c')]);
+      await vi.waitFor(() => expect(shownIn('#c')).toBe(`译:${SAME}`));
+      el('#w').innerHTML = `<p id="b2">${SAME}</p>`;
+      await vi.waitFor(() => expect(t.observed).toContain(el('#b2')));
+      t.show([el('#b2')]);
+      await vi.waitFor(() => expect(shownIn('#b2')).toBe(`译:${SAME}`));
+      expect(t.port.calls).toHaveLength(1);
+    });
+
+    it('comes back when the page throws it away, with its engine', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      el('#a').querySelector('et-tr')?.remove();
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      expect(t.session.paragraph(unitAt(t, '#a'))).toMatchObject({ engine: 'deepseek' });
+      expect(t.port.calls).toHaveLength(1);
+    });
+
+    it('comes back after a hold took it away', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      holdOn('#a');
+      await t.session.toggleAt({ x: 1, y: 1 });
+      expect(translations()).toEqual([]);
+      await t.session.toggleAt({ x: 1, y: 1 });
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      expect(t.port.calls).toHaveLength(1);
+    });
+
+    it('keeps the engine each one was made by when the page’s engine changes', async () => {
+      const t = await page('<p id="a">First paragraph text.</p><p id="b">Second one here.</p>');
+      await t.session.start({ engine: 'deepseek' });
+      expect(t.session.state().engine).toBe('deepseek');
+      const unit = unitAt(t, '#b');
+      expect(t.session.paragraph(unit)).toMatchObject({ engine: 'google' });
+      t.session.retranslate(unit, 'google');
+      expect(redoCall(t)?.payload.redo).toBe('fresh');
+      expect(t.session.state().engine).toBe('deepseek');
+    });
+
+    it('is forgotten when the page session ends', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      const unit = unitAt(t, '#a');
+      t.session.retranslate(unit, 'deepseek');
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      await t.session.stop();
+      expect(t.session.paragraph(unit)).toBeUndefined();
+      await t.session.start();
+      t.show();
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
+      t.port.calls[1]?.answer();
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('译:First paragraph text.'));
+    });
+
+    it('works on held paragraphs', async () => {
+      const t = setup('<p id="a">First paragraph text.</p>');
+      holdOn('#a');
+      await t.session.toggleAt({ x: 1, y: 1 });
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+      t.port.calls[0]?.answer();
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('译:First paragraph text.'));
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      expect(t.session.state()).toMatchObject({ scope: 'units', translated: 1 });
+    });
+  });
+
+  describe('calling it off', () => {
+    /** Answers after all: nothing of it may show. */
+    async function late(t: Setup) {
+      reply(redoCall(t), translated('新'));
+      await wait();
+      expect(translations()).not.toContain('新');
+    }
+
+    it('a hold takes the paragraph away', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      holdOn('#a');
+      await t.session.toggleAt({ x: 1, y: 1 });
+      await late(t);
+      await t.session.toggleAt({ x: 1, y: 1 });
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('译:First paragraph text.'));
+    });
+
+    it('its region is left alone', async () => {
+      const t = await page('<div id="r"><p id="a">First paragraph text.</p></div><p>Other.</p>');
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      expect(await t.session.region('exclude', el('#r'))).toBe(true);
+      await late(t);
+    });
+
+    it('its words change', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      (el('#a').firstChild as Text).data = 'Other words now.';
+      await vi.waitFor(() => expect(translations()).toEqual([]));
+      await late(t);
+    });
+
+    it('its failure note’s own retry is pressed', async () => {
+      const t = await asked('<p id="a">First paragraph text.</p>');
+      reply(t.port.calls[0], { error: FAIL });
+      await vi.waitFor(() => expect(translations()).toHaveLength(1));
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      el('#a').querySelector('button')?.click();
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
+      await late(t);
+      t.port.calls[1]?.answer();
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('译:First paragraph text.'));
+    });
+
+    it('the session stops', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      await t.session.stop();
+      await late(t);
+    });
+
+    it('the extension is gone, on a page where nothing else happens', async () => {
+      let alive = true;
+      const t = await page('<p id="a">First paragraph text.</p>', { alive: () => alive });
+      const unit = unitAt(t, '#a');
+      t.session.retranslate(unit, 'deepseek');
+      const tr = el('#a').querySelector('et-tr') as Element;
+      alive = false;
+      expect(t.session.paragraphAt(tr)).toBeUndefined();
+      expect(t.session.state().halted).toBe(true);
+      expect(t.session.paragraph(unit)).toBeUndefined();
+      t.session.retranslate(unit, 'google');
+      expect(t.redoPort.calls).toHaveLength(1);
+      await late(t);
+      // What was translated stays.
+      expect(shownIn('#a')).toBe('译:First paragraph text.');
+    });
+
+    it('the request finds the extension gone', async () => {
+      const t = await page('<p id="a">First paragraph text.</p>');
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      redoCall(t)?.finish({
+        status: 'error',
+        error: appError('internal', 'internal/context-invalidated', 'x'),
+      });
+      await vi.waitFor(() => expect(t.session.state().halted).toBe(true));
+    });
+  });
+
+  describe('a paragraph that failed', () => {
+    async function failedPage() {
+      const t = await asked('<p id="a">First paragraph text.</p><p id="b">Second one here.</p>');
+      say(t.port.calls[0], '乙', 1);
+      send(t.port.calls[0], { error: FAIL });
+      end(t.port.calls[0]);
+      await vi.waitFor(() => expect(translations()).toHaveLength(2));
+      expect(t.session.state()).toMatchObject({ failed: 1, translated: 1 });
+      return t;
+    }
+
+    it('has no engine, takes any one, and counts as translated then', async () => {
+      const t = await failedPage();
+      const unit = unitAt(t, '#a');
+      expect(t.session.paragraph(unit)?.engine).toBeUndefined();
+      t.session.retranslate(unit, 'google');
+      expect(redoCall(t)?.payload.redo).toBe('cached');
+      reply(redoCall(t), translated('甲'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('甲'));
+      expect(t.session.state()).toMatchObject({ phase: 'done', failed: 0, translated: 2 });
+      expect(t.statuses.at(-1)).toBe('done');
+      expect(t.session.paragraph(unit)).toMatchObject({ engine: 'google' });
+    });
+
+    it('keeps its note, and its count, when it fails again', async () => {
+      const t = await failedPage();
+      const unit = unitAt(t, '#a');
+      t.session.retranslate(unit, 'deepseek');
+      reply(redoCall(t), { error: FAIL });
+      await vi.waitFor(() => expect(t.session.paragraph(unit)?.last?.kind).toBe('error'));
+      expect(el('#a').querySelector('et-tr[data-et-state="error"]')).not.toBeNull();
+      expect(t.session.state()).toMatchObject({ failed: 1 });
+    });
+
+    it('loses its note when it needs no translation', async () => {
+      const t = await failedPage();
+      const unit = unitAt(t, '#a');
+      t.session.retranslate(unit, 'deepseek');
+      reply(redoCall(t), {
+        text: 'First paragraph text.',
+        disposition: 'same-language',
+        cached: false,
+      });
+      await vi.waitFor(() => expect(el('#a').querySelector('et-tr')).toBeNull());
+      expect(t.session.state()).toMatchObject({ failed: 0, translated: 1 });
+      expect(t.session.paragraph(unit)).toBeUndefined();
+      t.show();
+      await wait(120);
+      expect(t.port.calls).toHaveLength(1);
+    });
+  });
+
+  it('works while the page is paused', async () => {
+    const t = await page('<p id="a">First paragraph text.</p>');
+    document.body.insertAdjacentHTML('beforeend', '<p id="b">Second one here.</p>');
+    await vi.waitFor(() => expect(t.observed).toContain(el('#b')));
+    t.show([el('#b')]);
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
+    const quota = appError('provider', 'provider/quota-exceeded', 'x');
+    reply(t.port.calls[1], { error: quota });
+    await vi.waitFor(() => expect(t.session.state().engineError).toBeDefined());
+    t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+    reply(redoCall(t), translated('新'));
+    await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+    expect(t.session.state().engineError).toMatchObject({ code: 'provider/quota-exceeded' });
+  });
+
+  describe('crossing the page’s own requests', () => {
+    /** `#a` shows an early translation of a batch that is still out; `#b` waits for it. */
+    async function early() {
+      const t = await asked('<p id="a">First paragraph text.</p><p id="b">Second one here.</p>');
+      say(t.port.calls[0], '早');
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('早'));
+      return t;
+    }
+
+    it('taken back first: asked for again, and the retranslation goes in when it comes', async () => {
+      const t = await early();
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      send(t.port.calls[0], { revoked: '早' });
+      expect(shownIn('#a')).toBeUndefined();
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      // The page's own answer for it comes last.
+      t.port.calls[1]?.answer();
+      await wait();
+      expect(shownIn('#a')).toBe('新');
+      expect(t.session.paragraph(unitAt(t, '#a'))).toMatchObject({ engine: 'deepseek' });
+    });
+
+    it('taken back first, the same words again: they go back in', async () => {
+      const t = await early();
+      const unit = unitAt(t, '#a');
+      t.session.retranslate(unit, 'google');
+      send(t.port.calls[0], { revoked: '早' });
+      expect(shownIn('#a')).toBeUndefined();
+      reply(redoCall(t), translated('早'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('早'));
+      expect(t.session.paragraph(unit)?.last).toBeUndefined();
+    });
+
+    it('taken back after: the retranslation stays, others with that text go', async () => {
+      const t = await asked(`<p id="a">${SAME}</p><p id="b">${SAME}</p>`);
+      say(t.port.calls[0], '早');
+      say(t.port.calls[0], '早', 1);
+      await vi.waitFor(() => expect(translations()).toEqual(['早', '早']));
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      send(t.port.calls[0], { revoked: '早' });
+      expect(shownIn('#a')).toBe('新');
+      expect(shownIn('#b')).toBeUndefined();
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
+      expect(t.port.calls[1]?.payload.items).toHaveLength(1);
+    });
+
+    /** `#a` asked for by the page again (its first answer taken back), and translated again. */
+    async function crossed() {
+      const t = await early();
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      send(t.port.calls[0], { revoked: '早' });
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      return t;
+    }
+
+    it.each([
+      ['a translation', { text: '页', disposition: 'translated', cached: false }],
+      ['a failure', { error: FAIL }],
+      ['“needs no translation”', { text: 'x', disposition: 'same-language', cached: false }],
+    ])('the page’s answer after it, %s, changes nothing', async (_name, body) => {
+      const t = await crossed();
+      reply(t.port.calls[1], body);
+      await wait();
+      expect(shownIn('#a')).toBe('新');
+      expect(t.session.state()).toMatchObject({ failed: 0 });
+      // Held away and back: still the retranslation, not taken for one that needs none.
+      holdOn('#a');
+      await t.session.toggleAt({ x: 1, y: 1 });
+      expect(shownIn('#a')).toBeUndefined();
+      await t.session.toggleAt({ x: 1, y: 1 });
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+    });
+
+    it('the page’s whole request fails after it: no failure note over it', async () => {
+      const t = await crossed();
+      t.port.calls[1]?.finish({
+        status: 'error',
+        error: appError('network', 'network/timeout', 'x'),
+      });
+      // Past the first retry delay: not asked for again, let alone given up on.
+      await wait(700);
+      expect(shownIn('#a')).toBe('新');
+      expect(t.sentTexts().filter((text) => text === 'First paragraph text.')).toHaveLength(2);
+    });
+
+    it('the page says it needs none before it: a hold takes it away and back all the same', async () => {
+      const t = await early();
+      t.session.retranslate(unitAt(t, '#a'), 'deepseek');
+      send(t.port.calls[0], { revoked: '早' });
+      await vi.waitFor(() => expect(t.port.calls).toHaveLength(2));
+      reply(t.port.calls[1], { text: 'x', disposition: 'same-language', cached: false });
+      reply(redoCall(t), translated('新'));
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+      holdOn('#a');
+      await t.session.toggleAt({ x: 1, y: 1 });
+      expect(shownIn('#a')).toBeUndefined();
+      await t.session.toggleAt({ x: 1, y: 1 });
+      await vi.waitFor(() => expect(shownIn('#a')).toBe('新'));
+    });
+
+    it('an engine-level error for it still pauses the page', async () => {
+      const t = await crossed();
+      reply(t.port.calls[1], { error: appError('provider', 'provider/quota-exceeded', 'x') });
+      await vi.waitFor(() => expect(t.session.state().engineError).toBeDefined());
+      expect(shownIn('#a')).toBe('新');
+    });
+  });
+
+  it('has nothing for a loading dot or a too-long note', async () => {
+    const t = setup('<p id="a">First paragraph text.</p><p id="b"></p>', undefined, {
+      loadingDelayMs: 0,
+      loadingScanMs: 10,
+      inViewport: () => true,
+    });
+    el('#b').textContent = 'Long words. '.repeat(2000);
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(document.querySelectorAll('et-tr')).toHaveLength(2));
+    const states = [...document.querySelectorAll('et-tr')].map((tr) => [
+      tr.getAttribute('data-et-state'),
+      t.session.paragraphAt(tr),
+    ]);
+    expect(states).toEqual([
+      ['loading', undefined],
+      ['skipped', undefined],
+    ]);
+  });
+
+  it('looks for nothing again when a panel of ours closes in the page’s dialog', async () => {
+    const t = await page('<div id="d"><p id="a">First paragraph text.</p></div>');
+    const host = document.createElement('et-redo');
+    el('#d').append(host);
+    await wait();
+    const rounds = t.dirtyRounds.length;
+    host.remove();
+    await wait();
+    expect(t.dirtyRounds).toHaveLength(rounds);
   });
 });

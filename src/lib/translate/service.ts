@@ -221,6 +221,20 @@ export function parseTranslateRequest(payload: unknown): TranslateRequest {
     if (payload.live !== true) throw invalidPayloadError();
     request.live = true;
   }
+  if (payload.redo !== undefined) {
+    const { redo } = payload;
+    if (
+      (redo !== 'cached' && redo !== 'fresh') ||
+      items.length !== 1 ||
+      request.stream ||
+      request.noCache ||
+      request.live ||
+      payload.task !== undefined
+    ) {
+      throw invalidPayloadError();
+    }
+    request.redo = redo;
+  }
   if (payload.task !== undefined) {
     // A polish is a text box draft: one streamed item, never cached (M4-E2).
     if (payload.task !== 'polish' || !request.stream || !request.noCache) {
@@ -443,6 +457,8 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
     // A draft (`noCache`) keys its segments apart with a suffix of its own: it never joins
     // another request's segment in the scheduler, nor takes that segment's `persist`.
     const { noCache } = request;
+    // One paragraph again (`redo: 'fresh'`): the page's own key, read from nowhere, written over.
+    const fresh = request.redo === 'fresh';
     const own = noCache ? `#${++sequence}` : '';
     const keyOf = async (text: string, glossaryKey?: string) =>
       (await makeCacheKey({
@@ -457,9 +473,9 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         text,
         glossary: glossaryKey,
       })) + own;
-    /** Cached translations for `keys`; none for a draft, which is never read from the cache. */
+    /** Cached translations for `keys`; none for a draft or a fresh redo. */
     const lookup = async (keys: string[]) =>
-      noCache ? new Map<string, string>() : cache.getMany([...new Set(keys)]);
+      noCache || fresh ? new Map<string, string>() : cache.getMany([...new Set(keys)]);
     const keyed = await Promise.all(
       plain.map(async (item) => ({ ...item, key: await keyOf(item.text) })),
     );
@@ -533,7 +549,10 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
               if (id !== undefined) emit({ id, delta });
             },
           }
-        : {};
+        : request.redo
+          ? // Someone waits for this one paragraph: interactive, with nothing to tell on the way.
+            { onReset: () => undefined }
+          : {};
       // A verdict still pending when the request is cancelled or the port goes no longer matters.
       const left = new Promise<boolean>((resolve) => {
         signal.addEventListener('abort', () => resolve(true), { once: true });
@@ -545,6 +564,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         cooldownKey: cooldownKeyFor(engine, settings.baseURL),
         adapter,
         awaited: request.live,
+        renew: fresh,
       };
       const context = {
         source,
@@ -552,7 +572,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         settings,
         apiKey,
         prompt,
-        ...(noCache && { noStore: true }),
+        ...((noCache || fresh) && { noStore: true }),
       };
 
       /**
