@@ -233,7 +233,7 @@ glossary.add(entry: GlossaryDraft): Result<null>
 - **扩展重载后的旧网页**：表单的文字改为随卡片一起读好。原来打开表单时才读，重载后读不到，整张表单没有字（在用户的 Chrome 里发现）。
 
 ### 体积
-`content` 7.91 KB（上限 8.00），`selection-runtime` 21.88 KB（上限 22.00，余 0.12 KB；方案估计增加 1–1.5 KB，实际约 2.3 KB）。
+`content` 7.91 KB（上限 8.00），`selection-runtime` 21.88 KB（上限 22.00，余 0.12 KB；方案估计增加 1–1.5 KB，实际约 2.3 KB）。用户 2026-12-25 随后决定只严管 `content`，`selection-runtime` 上限放宽到 33 KB。
 
 ### 检查
 - `npm run check` 各项通过，单测 3721 条（127 个文件）。
