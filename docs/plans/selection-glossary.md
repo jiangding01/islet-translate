@@ -2,7 +2,7 @@
 
 > 来源：[`docs/reviews/2026-12-25-gpt-review-verification.md`](../reviews/2026-12-25-gpt-review-verification.md) 第 3 节「建议做」第 1 项。
 > 原型：[译屿界面原型](https://claude.ai/artifact/GJTgsP7SFHmhP6M2SczwTp)的「划词加入术语库」页（`SelectionGlossary.dc.html`，A 区可点）。
-> 状态：用户 2026-12-25 批准，已实现，见文末「实施记录」。
+> 状态：用户 2026-12-25 批准，已完成（#141），见文末「实施记录」。
 
 ## 目标
 
