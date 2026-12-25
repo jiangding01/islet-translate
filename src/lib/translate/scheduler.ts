@@ -75,6 +75,9 @@ export const RETRY_BASE_MS = 1000;
 export const RETRY_JITTER = 0.1;
 /** The "revoked just now" set is emptied when a key would go past this many. */
 export const REVOKED_LIMIT = 500;
+
+/** The same for the "renewed just now" record. */
+export const RENEWED_LIMIT = 500;
 /** Cooldown after a 429 without `retry-after`. */
 export const DEFAULT_COOLDOWN_MS = 2000;
 /** A rate limit that asks for more than this is reported at once to someone who waits. */
@@ -119,6 +122,11 @@ export interface ScheduleRequest {
    * live batches (captions).
    */
   awaited?: boolean;
+  /**
+   * Asked for again on purpose: once it is cached, a submission made before this one no longer
+   * overwrites it. A batch caches all its items at its end, those it delivered early included.
+   */
+  renew?: boolean;
   /** Shorter deadline than the adapter kind's default, from submission (connection tests). */
   deadlineMs?: number;
   /**
@@ -178,6 +186,9 @@ interface Task {
   persist: ScheduleRequest['persist'];
   /** When it was submitted. */
   since: number;
+  /** Its place among all submissions. */
+  order: number;
+  renew: boolean;
   /**
    * Someone waits for the answer (streams, connection tests, captions): one deadline from submission,
    * and no sitting out a long rate limit. Told apart from `stream`, which `promote` also sets
@@ -356,6 +367,9 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
   let pumpAgain = false;
   /** Keys of segments revoked just now: their next submission runs alone, first. */
   const revoked = new Set<string>();
+  /** Keys cached by a `renew` submission, with its `order`: older ones leave them alone. */
+  const renewed = new Map<string, number>();
+  let submissions = 0;
 
   function cooldownState(key: string): CooldownState {
     let state = cooldowns.get(key);
@@ -809,16 +823,24 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
   /**
    * Caches the non-empty translations, except those that echo source sentences (so
    * the next request tries again) and those the adapter marked `uncached`. Cached even for
-   * segments whose subscribers have all left: the cost is already paid.
+   * segments whose subscribers have all left: the cost is already paid. Never over what a later
+   * submission renewed.
    */
   function persist(task: Task, pairs: readonly Pair[]) {
     const entries: CacheEntry[] = [];
     for (const { segment, text, uncached } of pairs) {
+      if (task.order < (renewed.get(segment.key) ?? 0)) continue;
       if (!uncached && !isBlank(text) && !isEchoedTranslation(segment.text, text, task.context)) {
         entries.push({ key: segment.key, text });
       }
     }
     if (entries.length === 0 || !task.persist) return;
+    if (task.renew) {
+      for (const { key } of entries) {
+        if (renewed.size >= RENEWED_LIMIT) renewed.clear();
+        renewed.set(key, task.order);
+      }
+    }
     try {
       Promise.resolve(task.persist(entries)).catch(() => undefined);
     } catch {
@@ -868,6 +890,7 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
       (awaited
         ? Math.min(request.deadlineMs ?? Number.POSITIVE_INFINITY, limits.deadlineMs)
         : limits.queueMs);
+    submissions += 1;
     const task: Task = {
       caller: request.caller,
       cooldownKey: request.cooldownKey ?? request.engine,
@@ -875,6 +898,8 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
       context: request.context,
       persist: request.persist,
       since: now(),
+      order: submissions,
+      renew: request.renew === true,
       awaited,
       stream: interactive
         ? { signal, onDelta: request.onDelta, onReset: request.onReset }

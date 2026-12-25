@@ -700,7 +700,7 @@ describe('estimateLength and readSelection', () => {
 });
 
 describe('isOwnNode', () => {
-  it.each(['et-isle', 'et-selection', 'et-palette', 'et-pick'])(
+  it.each(['et-isle', 'et-selection', 'et-palette', 'et-pick', 'et-redo'])(
     'counts nodes inside <%s>',
     (tag) => {
       const host = document.createElement(tag);

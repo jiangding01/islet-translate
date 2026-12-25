@@ -1,5 +1,5 @@
 import type { ConfigV1, Engine, PageMode } from '@/lib/config/types';
-import type { AppError } from '@/lib/errors';
+import { type AppError, appError } from '@/lib/errors';
 import type { DetectedLanguages } from '@/lib/languages';
 import type { PortClient, PortRequest } from '@/lib/messaging/port';
 import type {
@@ -26,7 +26,7 @@ import {
 import { errorText } from './error-text';
 import { routeKeyOf, watchMutations } from './mutations';
 import { pageIsInLanguage, sampleText } from './page-language';
-import { createRenderer, inViewport, type Reading, type Renderer } from './render';
+import { createRenderer, inViewport, type Reading, type Renderer, type Result } from './render';
 import type { RegionKind } from './runtime-contract';
 import { attachStyles, injectStyles, removeStyles } from './styles';
 
@@ -45,6 +45,11 @@ export interface ViewportObserver {
 export interface SessionDeps {
   win: Window;
   port: TranslatePort;
+  /**
+   * For paragraphs asked for again. A client of its own: the background takes eight requests
+   * at a time from each, and the page alone may have most of those out.
+   */
+  redoPort: TranslatePort;
   getConfig(): Promise<ConfigV1>;
   /** Live config updates while a session runs (the translation style can change). */
   watchConfig?(callback: (config: ConfigV1) => void): () => void;
@@ -71,6 +76,27 @@ export interface SessionDeps {
   loadingScanMs?: number;
   /** Tests only: whether the element touches the real viewport (default: its rect). */
   inViewport?(el: Element): boolean;
+}
+
+/** How the last retranslation of a paragraph ended without changing what it shows. */
+export type RedoResult = { kind: 'same' | 'unchanged' } | { kind: 'error'; error: AppError };
+
+/** One paragraph as the reader sees it, for the paragraph panel. */
+export interface ParagraphState {
+  /** Its `et-tr`: the translation, or the failure note. Another element after each change. */
+  el: HTMLElement;
+  /** Who made the translation shown; undefined for a paragraph that failed. */
+  engine?: Engine;
+  /** The engine of the retranslation on its way. */
+  pending?: Engine;
+  /** Until the next retranslation of the paragraph. */
+  last?: RedoResult;
+}
+
+/** A translation and who made it: the session's engine may have changed since. */
+interface Made {
+  text: string;
+  engine: Engine | undefined;
 }
 
 export interface PageSession {
@@ -102,6 +128,19 @@ export interface PageSession {
    * whether anything changed (paragraphs added to the translation, a region left alone).
    */
   region(kind: RegionKind, root: Element): Promise<boolean>;
+  /**
+   * The paragraph whose translation or failure note `el` (an `et-tr`) is. Undefined for a
+   * loading dot or a "too long" note, and once the extension is gone.
+   */
+  paragraphAt(el: Element): Unit | undefined;
+  /** Undefined once the paragraph shows neither a translation nor a failure note. */
+  paragraph(unit: Unit): ParagraphState | undefined;
+  /**
+   * Translates this paragraph alone again: with the engine it shows, never from the cache; with
+   * another one, from the cache when it can. What it shows stays until there is a new
+   * translation; the last call wins. Subscribers hear of every step.
+   */
+  retranslate(unit: Unit, engine: Engine): void;
   state(): PageState;
   /**
    * Called with the current state at most once per frame after anything visible changed.
@@ -146,7 +185,7 @@ function isLanguageGap(error: AppError): boolean {
 }
 
 export function createPageSession(deps: SessionDeps): PageSession {
-  const { win, port } = deps;
+  const { win, port, redoPort } = deps;
   const doc = win.document;
   const now = () => Date.now();
   const loadingDelay = deps.loadingDelayMs ?? LOADING_DELAY_MS;
@@ -230,7 +269,19 @@ export function createPageSession(deps: SessionDeps): PageSession {
   const native = new WeakSet<Unit>();
   /** Units of a failed request waiting for their delayed retry: neither pending nor sent. */
   const waiting = new Set<Unit>();
-  const translations = new Map<string, string>();
+  const translations = new Map<string, Made>();
+  /**
+   * What the reader had translated again, by unit root and text: a rescan makes new Unit
+   * objects, and other paragraphs with the same text keep theirs. It goes before
+   * `translations`, and before whatever the page's own requests still bring.
+   */
+  let redone = new WeakMap<Element, Map<string, Made>>();
+  const redoneOf = ({ root, seg }: Unit) => redone.get(root)?.get(seg.text);
+  /** What each unit was last given to show. */
+  let given = new WeakMap<Unit, Made>();
+  /** Retranslations on their way (never in `pending`, `sent` or `inFlight`), one per unit. */
+  const redoing = new Map<Unit, { engine: Engine; request: PortRequest<TranslateDone> }>();
+  let lastRedo = new WeakMap<Unit, RedoResult>();
   /** When a translation the page threw away was last put back, by unit root and text. */
   let reinserts = new WeakMap<Element, Map<string, number[]>>();
   /** Those a page keeps throwing away, by unit root and text: left alone for the session. */
@@ -248,7 +299,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
   /** Units whose loading dot was asked for; a translation or failure replaces it on its own. */
   const shown = new Set<Unit>();
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
-  const toRender: { unit: Unit; translation: string }[] = [];
+  const toRender: Result[] = [];
   /** Handed to the renderer, written on its next frame: about to show, like `queued`. */
   const writing = new Set<Unit>();
 
@@ -403,11 +454,23 @@ export function createPageSession(deps: SessionDeps): PageSession {
     }
   }
 
-  function queueRender(unit: Unit, translation: string) {
+  function queueRender(unit: Unit, made: Made, fade = false) {
     queued.add(unit);
-    toRender.push({ unit, translation });
+    given.set(unit, made);
+    toRender.push({ unit, translation: made.text, fade });
     scheduleRender();
   }
+
+  /** Takes out what waits to be rendered for `unit`: it would go in before a newer one. */
+  function unqueue(unit: Unit) {
+    if (!queued.delete(unit)) return;
+    for (let at = toRender.length - 1; at >= 0; at -= 1) {
+      if (toRender[at]?.unit === unit) toRender.splice(at, 1);
+    }
+  }
+
+  /** Shows a translation, or is about to. */
+  const shows = (unit: Unit) => !!renderer?.has(unit) || queued.has(unit) || writing.has(unit);
 
   /**
    * A unit came into range (or the reader held Ctrl over it: `chosen` skips the single-line
@@ -428,7 +491,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
     ) {
       return false;
     }
-    const cached = translations.get(unit.seg.text);
+    const cached = redoneOf(unit) ?? translations.get(unit.seg.text);
     if (cached !== undefined) {
       queueRender(unit, cached);
       return false;
@@ -632,23 +695,27 @@ export function createPageSession(deps: SessionDeps): PageSession {
           // Held away (or its region left alone) while it was out: nothing to show, nothing
           // to resend, nothing counted.
           if (isExcluded(unit)) return;
+          const done = keepRedone(unit);
           if (used !== engine || isEngineLevel(chunk.error))
-            engineFailed(chunk.error, [unit], used);
-          else markFailed(unit, chunk.error);
+            engineFailed(chunk.error, done ? [] : [unit], used);
+          else if (!done) markFailed(unit, chunk.error);
           return;
         }
         if (chunk.disposition !== 'translated') {
+          if (keepRedone(unit)) return;
           settled.add(unit);
           if (chunk.disposition === 'same-language') native.add(unit);
           release(unit);
           return;
         }
-        translations.set(unit.seg.text, chunk.text);
+        const made: Made = { text: chunk.text, engine: used };
+        translations.set(unit.seg.text, made);
         failed.delete(unit);
         answered(unit);
+        if (keepRedone(unit)) return;
         // Held away (or its region left alone) while it was out: memory only. Never queued, so
         // a hold right after does not take it for one about to show and hold it away again.
-        if (!isExcluded(unit)) queueRender(unit, chunk.text);
+        if (!isExcluded(unit)) queueRender(unit, made);
       },
     );
     requests.add(request);
@@ -671,28 +738,38 @@ export function createPageSession(deps: SessionDeps): PageSession {
   }
 
   /**
+   * The page's own answer for a paragraph the reader had translated again meanwhile: that one
+   * stays, whatever the page's says. Whether there is one.
+   */
+  function keepRedone(unit: Unit): boolean {
+    const made = redoneOf(unit);
+    if (!made) return false;
+    answered(unit);
+    // The same text twice in one block shares the entry; the other one may show nothing yet.
+    if (!shows(unit) && !isExcluded(unit)) queueRender(unit, made);
+    return true;
+  }
+
+  /**
    * The background took back a translation it sent early (its AI batch failed the check as
    * a whole). It goes wherever it shows or is about to: from the request's own unit in any
    * case, and, when memory holds it for `source`, from memory and every unit with that text
    * (units on their way, waiting, failed or settled show none of it and are left alone).
-   * What goes is asked for again, a batch of its own in the background.
+   * What goes is asked for again, a batch of its own in the background. What the reader had
+   * translated again is another translation, and stays.
    */
   function revoke(unit: Unit | undefined, source: string | undefined, revoked: string) {
-    const shows = (u: Unit) => !!renderer?.has(u) || queued.has(u) || writing.has(u);
+    const wrong = (u: Unit) => shows(u) && !redoneOf(u);
     const gone = new Set<Unit>();
-    if (unit && shows(unit)) gone.add(unit);
-    if (source !== undefined && translations.get(source) === revoked) {
+    if (unit && wrong(unit)) gone.add(unit);
+    if (source !== undefined && translations.get(source)?.text === revoked) {
       translations.delete(source);
       for (const units of unitsByRoot.values()) {
-        for (const u of units) if (u.seg.text === source && shows(u)) gone.add(u);
+        for (const u of units) if (u.seg.text === source && wrong(u)) gone.add(u);
       }
     }
     for (const u of gone) {
-      queued.delete(u);
-      // Its entry still waiting there would render before a new one.
-      for (let at = toRender.length - 1; at >= 0; at -= 1) {
-        if (toRender[at]?.unit === u) toRender.splice(at, 1);
-      }
+      unqueue(u);
       renderer?.drop(u);
       // It was shown, so the single-line rule is past; held away or in a region left alone,
       // it is only taken out.
@@ -700,6 +777,105 @@ export function createPageSession(deps: SessionDeps): PageSession {
     }
     scheduleFlush();
     report();
+  }
+
+  /** Whether the extension still answers and a session runs; halts one left without it. */
+  function live(): boolean {
+    if (!halted && deps.alive?.() === false) halt();
+    return !halted && phase !== 'idle';
+  }
+
+  function paragraph(unit: Unit): ParagraphState | undefined {
+    const el = live() ? renderer?.elementOf(unit) : undefined;
+    if (!el) return;
+    return {
+      el,
+      engine: shows(unit) ? given.get(unit)?.engine : undefined,
+      pending: redoing.get(unit)?.engine,
+      last: lastRedo.get(unit),
+    };
+  }
+
+  function retranslate(unit: Unit, next: Engine) {
+    const now = paragraph(unit);
+    if (!now || !config) return;
+    cancelRedo(unit);
+    lastRedo.delete(unit);
+    let answer: Extract<TranslateChunk, { text: string } | { error: AppError }> | undefined;
+    const request = redoPort.request(
+      {
+        items: [{ id: idOf(unit), text: unit.seg.text }],
+        target: config.language.target,
+        source: config.language.source,
+        engine: next,
+        redo: now.engine === next ? 'fresh' : 'cached',
+      },
+      (chunk) => {
+        // It joined another tab's batch, and that batch failed its check.
+        if ('revoked' in chunk) answer = undefined;
+        else if ('text' in chunk || 'error' in chunk) answer = chunk;
+      },
+    );
+    const redo = { engine: next, request };
+    redoing.set(unit, redo);
+    notify();
+    // Only at the end of the request: until then its translation may be taken back.
+    void request.outcome.then((outcome) => {
+      // Cancelled, or another one took its place.
+      if (redoing.get(unit) !== redo) return;
+      redoing.delete(unit);
+      if (outcome.status === 'error') redoFailed(unit, outcome.error);
+      else if (!answer) redoFailed(unit, appError('validation', 'validation/bad-response', 'none'));
+      else if ('error' in answer) redoFailed(unit, answer.error);
+      else if (answer.disposition === 'translated') {
+        redoDone(unit, { text: answer.text, engine: next });
+      } else {
+        lastRedo.set(unit, { kind: 'unchanged' });
+        // Never translated: as when the page's own request says so.
+        if (failed.delete(unit)) {
+          settled.add(unit);
+          if (answer.disposition === 'same-language') native.add(unit);
+          renderer?.drop(unit);
+        }
+      }
+      if (!halted) report();
+    });
+  }
+
+  /** Says why in the panel only: the page is not paused, and what it shows stays. */
+  function redoFailed(unit: Unit, error: AppError) {
+    if (error.code === 'internal/context-invalidated') halt();
+    else lastRedo.set(unit, { kind: 'error', error });
+  }
+
+  function redoDone(unit: Unit, made: Made) {
+    // Compared with what shows right now: a revoked translation is out of the page, and the
+    // same words must go back in.
+    const same = shows(unit) && given.get(unit)?.text === made.text;
+    const byText = redone.get(unit.root) ?? new Map<string, Made>();
+    redone.set(unit.root, byText.set(unit.seg.text, made));
+    if (same) {
+      given.set(unit, made);
+      lastRedo.set(unit, { kind: 'same' });
+      return;
+    }
+    // The page may still have it on its way, given up on it or passed it over.
+    for (const set of [pending, sent, waiting, settled, passed, failed]) set.delete(unit);
+    answered(unit);
+    unqueue(unit);
+    queueRender(unit, made, true);
+  }
+
+  function cancelRedo(unit: Unit) {
+    const redo = redoing.get(unit);
+    if (!redo) return;
+    // First: its outcome finds itself gone.
+    redoing.delete(unit);
+    redo.request.cancel();
+  }
+
+  function cancelAllRedo() {
+    for (const unit of [...redoing.keys()]) cancelRedo(unit);
   }
 
   /** A whole request failed: never turn that into per-paragraph errors directly. */
@@ -841,6 +1017,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
   function retry(units: Unit[]) {
     if (halted) return;
     for (const unit of units) {
+      cancelRedo(unit);
       failed.delete(unit);
       pending.add(unit);
       if (!wantedAt.has(unit)) wantedAt.set(unit, now());
@@ -888,7 +1065,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
    */
   function redraw(unit: Unit, { nodes, seg }: Reading): boolean {
     if (unit.seg.digest === seg.digest) return true;
-    const cached = translations.get(seg.text);
+    const cached = redoneOf(unit) ?? translations.get(seg.text);
     const placed = renderer?.has(unit);
     if (placed && cached === undefined) return false;
     // A run's translation goes in after its last node, which must not be the one coming out.
@@ -997,6 +1174,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
   }
 
   function forget(unit: Unit) {
+    cancelRedo(unit);
     const list = unitsByRoot.get(unit.root);
     if (list) {
       const index = list.indexOf(unit);
@@ -1047,6 +1225,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
   function halt() {
     halted = true;
     epoch += 1;
+    cancelAllRedo();
     hideAllLoading();
     // Failure notes go, their retry has nobody to ask any more; what was translated stays.
     // A retried paragraph is no longer in `failed`, one whose note is not written yet only there.
@@ -1087,6 +1266,10 @@ export function createPageSession(deps: SessionDeps): PageSession {
     writing.clear();
     visibleRoots.clear();
     translations.clear();
+    cancelAllRedo();
+    redone = new WeakMap();
+    given = new WeakMap();
+    lastRedo = new WeakMap();
     reinserts = new WeakMap();
     abandoned = new WeakMap();
     passedOver = new WeakSet();
@@ -1208,7 +1391,9 @@ export function createPageSession(deps: SessionDeps): PageSession {
       stopWatching = watch({
         root: doc.body,
         isOwn,
-        ignoreRemoved: (node) => isLoadingDot(node) || !!renderer?.removedByUs(node),
+        // A panel of ours may close in a dialog of the page's.
+        ignoreRemoved: (node) =>
+          isLoadingDot(node) || HOST_TAGS.includes(node.nodeName) || !!renderer?.removedByUs(node),
         routeKey: () => routeKeyOf(win.location),
         revealed,
         onOuterChange: () => {
@@ -1410,6 +1595,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
     const { root, seg } = unit;
     if (renderer.has(unit) || queued.has(unit) || (!fresh && unfinished(unit))) {
       // Translated, about to be, or on its way: restore it and leave it alone.
+      cancelRedo(unit);
       for (const set of [pending, sent, waiting, queued]) set.delete(unit);
       release(unit);
       renderer.drop(unit);
@@ -1472,6 +1658,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
       if (!root.contains(unitRoot)) continue;
       for (const unit of units) {
         if (unit.skipped) continue;
+        cancelRedo(unit);
         for (const set of [pending, sent, waiting, queued, failed]) set.delete(unit);
         if (passed.delete(unit)) settled.delete(unit);
         release(unit);
@@ -1571,6 +1758,12 @@ export function createPageSession(deps: SessionDeps): PageSession {
       notify();
       return state();
     },
+    paragraphAt(el) {
+      const unit = live() ? renderer?.unitOf(el) : undefined;
+      return unit && renderer?.elementOf(unit) ? unit : undefined;
+    },
+    paragraph,
+    retranslate,
     state,
     subscribe,
   };

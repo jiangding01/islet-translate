@@ -16,7 +16,7 @@ beforeAll(async () => {
 
 afterAll(() => h?.close());
 
-const TAGS = ['et-isle', 'et-selection', 'et-palette', 'et-pick'];
+const TAGS = ['et-isle', 'et-redo', 'et-selection', 'et-palette', 'et-pick'];
 const ENTER = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
 
 /** The page defines every name of ours, each class with this body. */
@@ -50,10 +50,19 @@ async function expectShown(tag: string, part: string) {
   );
 }
 
-/** Opens the isle, the card, the palette and the region picker in turn: each one shows. */
+/** Opens the isle, the paragraph button, the card, the palette and the region picker in turn: each one shows. */
 async function openEverything() {
   await h.tell('page.toggle');
   await expectShown('et-isle', '.r');
+  const line = `document.querySelector('#intro et-tr:not([data-et-state])')`;
+  await waitFor(() => h.evaluate(`!!${line}`), { message: 'the translation' });
+  const at = await h.evaluate<{ x: number; y: number }>(
+    `(({ x, y, height }) => ({ x: x + 30, y: y + height / 2 }))(${line}.getClientRects()[0])`,
+  );
+  for (const x of [at.x - 6, at.x]) {
+    await h.input('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: at.y, button: 'none' });
+  }
+  await expectShown('et-redo', '.ag');
   await h.tell('selection.open', { selectionText: 'the quiet harbour', frameId: 1 });
   await expectShown('et-selection', '.r[data-view="card"]');
   await h.tell('palette.toggle');

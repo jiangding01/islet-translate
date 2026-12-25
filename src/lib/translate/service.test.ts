@@ -1853,6 +1853,121 @@ describe('translate service: glossary (M4-C)', () => {
   });
 });
 
+describe('translate service: one paragraph again (redo)', () => {
+  /** What the cache holds for the page's own request for `text`. */
+  async function fromPage(run: ReturnType<typeof setup>['run'], text: string) {
+    const { byId } = await run({ items: items(text) });
+    return byId.i0;
+  }
+
+  it('takes one item, `cached` or `fresh`, and nothing it cannot go with', () => {
+    const one = items('Hello');
+    expect(parseTranslateRequest({ items: one, redo: 'cached' })).toMatchObject({ redo: 'cached' });
+    expect(parseTranslateRequest({ items: one, redo: 'fresh' })).toMatchObject({ redo: 'fresh' });
+    expect(parseTranslateRequest({ items: one })).not.toHaveProperty('redo');
+    for (const bad of [
+      { items: one, redo: true },
+      { items: one, redo: 'again' },
+      { items: items('Hello', 'World'), redo: 'fresh' },
+      { items: one, redo: 'fresh', stream: true },
+      { items: one, redo: 'fresh', noCache: true },
+      { items: one, redo: 'cached', live: true },
+      { items: one, redo: 'cached', stream: true, noCache: true, task: 'polish' },
+    ]) {
+      expect(() => parseTranslateRequest(bad)).toThrow(
+        expect.objectContaining({ code: 'validation/invalid-payload' }),
+      );
+    }
+  });
+
+  it('fresh: skips the cache, then overwrites what it held for the page', async () => {
+    const { cache, providers, run } = setup();
+    await run({ items: items('Hello') });
+    await cached(cache, 1);
+    providers.handlers.google = (texts) => jsonResponse(texts.map(() => ['再译', 'en']));
+    const again = await run({ items: items('Hello'), redo: 'fresh' });
+    expect(again.byId.i0).toMatchObject({ text: '再译', cached: false });
+    expect(providers.calls).toHaveLength(2);
+    await vi.waitFor(async () =>
+      expect(await fromPage(run, 'Hello')).toMatchObject({ text: '再译', cached: true }),
+    );
+    expect((await cache.stats()).count).toBe(1);
+    expect(providers.calls).toHaveLength(2);
+  });
+
+  it('cached: takes what the cache holds for that engine, and asks only when it has none', async () => {
+    const { cache, providers, run } = setup();
+    await run({ items: items('Hello'), engine: 'openai' });
+    await cached(cache, 1);
+    const hit = await run({ items: items('Hello'), engine: 'openai', redo: 'cached' });
+    expect(hit.byId.i0).toMatchObject({ text: 'O:Hello', cached: true });
+    expect(providers.calls).toHaveLength(1);
+    const miss = await run({ items: items('Hello'), redo: 'cached' });
+    expect(miss.byId.i0).toMatchObject({ text: 'G:Hello', cached: false });
+    expect(providers.calls).toHaveLength(2);
+    // The page's own request for it finds it.
+    await cached(cache, 2);
+    expect(await fromPage(run, 'Hello')).toMatchObject({ text: 'G:Hello', cached: true });
+  });
+
+  it('goes to the scheduler as interactive; only fresh renews and skips the HTTP cache', async () => {
+    const { service, run } = setup();
+    const submit = vi.spyOn(service.scheduler, 'submit');
+    const request = (payload: Partial<TranslateRequest>) =>
+      run({ items: items('Hello'), ...payload });
+    await request({ redo: 'fresh' });
+    await request({ redo: 'cached', engine: 'openai' });
+    await run({ items: items('Other') });
+    const seen = submit.mock.calls.map(([call]) => ({
+      interactive: call.onReset !== undefined,
+      deltas: call.onDelta !== undefined,
+      renew: call.renew === true,
+      noStore: call.context.noStore === true,
+      stored: call.persist !== undefined,
+    }));
+    expect(seen).toEqual([
+      { interactive: true, deltas: false, renew: true, noStore: true, stored: true },
+      { interactive: true, deltas: false, renew: false, noStore: false, stored: true },
+      { interactive: false, deltas: false, renew: false, noStore: false, stored: true },
+    ]);
+  });
+
+  it('emits the answer alone: no reset or delta chunks', async () => {
+    const { run } = setup();
+    const { chunks } = await run({ items: items('Hello'), engine: 'openai', redo: 'fresh' });
+    expect(chunks).toEqual([
+      { id: 'i0', text: 'O:Hello', disposition: 'translated', cached: false },
+    ]);
+  });
+
+  it('fresh: a fallback without terms does not come from the cache either', async () => {
+    const sonnet: GlossaryEntry = {
+      id: 'term-redo-0001',
+      source: 'Sonnet',
+      target: '',
+      lang: '',
+      caseSensitive: true,
+    };
+    const glossary: { entries: GlossaryEntry[] } = { entries: [] };
+    const { cache, providers, run } = setup({ getGlossary: async () => glossary.entries });
+    await run({ items: items('Sonnet is good') });
+    await cached(cache, 1);
+    glossary.entries = [sonnet];
+    // The marks never come back.
+    providers.handlers.google = (texts) =>
+      jsonResponse(texts.map((text) => [`H:${text.replace(/<[^>]+>/g, '')}`, 'en']));
+    const again = await run({ items: items('Sonnet is good'), redo: 'fresh' });
+    expect(again.byId.i0).toMatchObject({ text: 'H:Sonnet is good', cached: false });
+    // The page, the marked request, the fallback.
+    expect(providers.calls).toHaveLength(3);
+  });
+
+  it('keeps the cache key of the page', async () => {
+    const page = await lookedUpKeys(keyConfig('openai'));
+    expect(await lookedUpKeys(keyConfig('openai'), { redo: 'cached' })).toBe(page);
+  });
+});
+
 describe('translate service: text box drafts (noCache, M4-E1)', () => {
   it('accepts noCache only as `true`, and keeps it through parsing', () => {
     const one = items('Hello');

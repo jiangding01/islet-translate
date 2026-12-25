@@ -7,7 +7,7 @@ import {
 } from '@/lib/config/types';
 import type { EngineOptions, PageState } from '@/lib/messaging/protocol';
 import isleTokens from '@/styles/tokens-isle.css?inline';
-import { ISLE_TAG, PALETTE_TAG, SELECTION_TAG } from '../dom-rules';
+import { ISLE_TAG, PALETTE_TAG, REDO_TAG, SELECTION_TAG } from '../dom-rules';
 import { errorText } from '../error-text';
 import { createHost } from '../host';
 import { message, type NoArgKey, pluralMessage, uiLocale } from '../i18n';
@@ -1139,6 +1139,7 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
   /** Live: the fallback for a palette in a modal dialog, without a query per call. */
   const palettes = doc.getElementsByTagName(PALETTE_TAG.toLowerCase());
   const cards = doc.getElementsByTagName(SELECTION_TAG.toLowerCase());
+  const panels = doc.getElementsByTagName(REDO_TAG.toLowerCase());
   const showing = (host: Element) => host.hasAttribute('data-open') && isSeen(host);
   /**
    * The palette is open and showing: its host under <html>, or in the modal dialog it joined
@@ -1425,9 +1426,11 @@ export function createIsle({ session, deps, env }: IsleOptions): Isle {
   };
   const onKeyDown = (event: KeyboardEvent) => {
     // Only closes; the page still sees the key (no preventDefault).
-    if (event.key !== 'Escape' || !isOpen() || !trusted(event)) return;
-    // The selection card or the palette above closes first: one Escape closes only the top layer.
-    if ([...cards].some(showing) || paletteOpen()) return;
+    // A held key's repeats close nothing: one press, one layer.
+    if (event.key !== 'Escape' || event.repeat || !isOpen() || !trusted(event)) return;
+    // The selection card, the paragraph panel or the palette above closes first: one Escape
+    // closes only the top layer.
+    if ([...cards, ...panels].some(showing) || paletteOpen()) return;
     if (view === 'list') setView('isle');
     else close();
   };

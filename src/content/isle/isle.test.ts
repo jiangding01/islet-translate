@@ -39,6 +39,9 @@ function fakeSession() {
     retryFailed: vi.fn(() => state),
     toggleAt: vi.fn(async () => {}),
     region: vi.fn(async () => false),
+    paragraphAt: () => undefined,
+    paragraph: () => undefined,
+    retranslate: vi.fn(),
     state: () => state,
     subscribe(listener: (state: PageState) => void) {
       listeners.add(listener);
@@ -805,6 +808,54 @@ describe('selection card layering', () => {
     } finally {
       palette.remove();
     }
+  });
+  it('leaves Escape to an open paragraph panel, and takes it once the panel is hidden', async () => {
+    const t = await setup();
+    await t.start();
+    await t.hoverDot();
+    const panel = document.createElement('et-redo');
+    document.documentElement.append(panel);
+    const press = () =>
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+    try {
+      panel.setAttribute('data-open', '');
+      press();
+      expect(t.root().getAttribute('data-view')).toBe('isle');
+      // Hidden with the dialog that held it: nothing above the isle any more.
+      panel.checkVisibility = () => false;
+      press();
+      expect(t.root().getAttribute('data-view')).toBe('dot');
+    } finally {
+      panel.remove();
+    }
+  });
+  it('does not hold Escape back for a mere paragraph button', async () => {
+    const t = await setup();
+    await t.start();
+    await t.hoverDot();
+    const button = document.documentElement.appendChild(document.createElement('et-redo'));
+    try {
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(t.root().getAttribute('data-view')).toBe('dot');
+    } finally {
+      button.remove();
+    }
+  });
+  it('ignores the repeats of a held Escape: one press, one layer', async () => {
+    const t = await setup();
+    await t.start();
+    await t.hoverDot();
+    t.$('.eg').click();
+    await t.settle();
+    const press = (repeat: boolean) =>
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', repeat }));
+    press(false);
+    expect(t.root().getAttribute('data-view')).toBe('isle');
+    press(true);
+    press(true);
+    expect(t.root().getAttribute('data-view')).toBe('isle');
+    press(false);
+    expect(t.root().getAttribute('data-view')).toBe('dot');
   });
   it('finds an open palette inside a modal dialog too', async () => {
     const t = await setup();

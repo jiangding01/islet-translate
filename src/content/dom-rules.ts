@@ -8,12 +8,19 @@ export const ISLE_TAG = 'ET-ISLE';
 export const SELECTION_TAG = 'ET-SELECTION';
 export const PALETTE_TAG = 'ET-PALETTE';
 export const PICK_TAG = 'ET-PICK';
+export const REDO_TAG = 'ET-REDO';
 /**
- * The page isle (M2b), the selection card (M3a), the palette and its region picker (M3c):
- * never page content, whatever node they end up under (the palette and the picker join an
- * open modal dialog).
+ * The page isle (M2b), the selection card (M3a), the palette and its region picker (M3c), the
+ * paragraph panel: never page content, whatever node they end up under (all but the isle join
+ * an open modal dialog).
  */
-export const HOST_TAGS: readonly string[] = [ISLE_TAG, SELECTION_TAG, PALETTE_TAG, PICK_TAG];
+export const HOST_TAGS: readonly string[] = [
+  ISLE_TAG,
+  SELECTION_TAG,
+  PALETTE_TAG,
+  PICK_TAG,
+  REDO_TAG,
+];
 
 /** Never descended into: their text is not prose, or not ours to touch. */
 export const SKIP_TAGS: ReadonlySet<string> = new Set([
@@ -38,6 +45,7 @@ export const SKIP_TAGS: ReadonlySet<string> = new Set([
   'ET-SELECTION',
   'ET-PALETTE',
   'ET-PICK',
+  'ET-REDO',
   'PRE',
   'HEAD',
   // Ruby readings (furigana) are pronunciation, not text to translate.

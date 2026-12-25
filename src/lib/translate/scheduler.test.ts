@@ -139,6 +139,7 @@ interface SubmitOptions {
   deadlineMs?: number;
   /** A stream submission: someone is waiting for it. */
   interactive?: boolean;
+  renew?: boolean;
   awaited?: boolean;
 }
 
@@ -174,6 +175,7 @@ function setup(
       },
       deadlineMs: submitOptions.deadlineMs,
       awaited: submitOptions.awaited,
+      renew: submitOptions.renew,
       ...(submitOptions.interactive && { onReset: () => undefined }),
     });
     outcomes.forEach((outcome, index) => {
@@ -1578,6 +1580,65 @@ describe('scheduler: items delivered as they arrive', () => {
     await at(202);
     expect(first.results).toEqual([ok('T:a'), ok('T:b')]);
     expect(writes).toEqual([[{ key: 'k:a', text: 'T:a2' }], [entry('a'), entry('b')]]);
+  });
+
+  describe('renewed translations', () => {
+    const RENEW = { caller: 'R', interactive: true, renew: true } as const;
+
+    it('keeps a renewed translation in the cache when an older batch ends after it', async () => {
+      const { writes, submit } = setup();
+      const { adapter, calls } = manualAdapter();
+      const page = submit(['a', 'b'], { adapter, engine: 'openai' });
+      await at(0);
+      calls[0]?.item(0);
+      await at(1);
+      const again = submit(['a'], { ...RENEW, adapter, engine: 'openai' });
+      await at(2);
+      expect(calls.map((call) => call.texts)).toEqual([['a', 'b'], ['a']]);
+      calls[1]?.item(0, 'T:new');
+      calls[1]?.end();
+      await at(3);
+      expect(again.results).toEqual([ok('T:new')]);
+      calls[0]?.item(1);
+      calls[0]?.end();
+      await at(4);
+      expect(page.results).toEqual([ok('T:a'), ok('T:b')]);
+      expect(writes).toEqual([[{ key: 'k:a', text: 'T:new' }], [entry('b')]]);
+    });
+
+    it('lets what was asked for later replace a renewed one', async () => {
+      const { writes, submit } = setup();
+      const { adapter, calls } = manualAdapter();
+      submit(['a'], { ...RENEW, adapter, engine: 'openai' });
+      await at(0);
+      calls[0]?.item(0, 'T:one');
+      calls[0]?.end();
+      await at(1);
+      submit(['a'], { caller: 'B', adapter, engine: 'openai' });
+      await at(500);
+      calls[1]?.item(0, 'T:two');
+      calls[1]?.end();
+      await at(501);
+      expect(writes).toEqual([[{ key: 'k:a', text: 'T:one' }], [{ key: 'k:a', text: 'T:two' }]]);
+    });
+
+    it('renews nothing with an attempt that failed', async () => {
+      const { writes, submit } = setup();
+      const { adapter, calls } = manualAdapter();
+      submit(['a', 'b'], { adapter, engine: 'openai' });
+      await at(0);
+      calls[0]?.item(0);
+      await at(1);
+      const again = submit(['a'], { ...RENEW, adapter, engine: 'openai' });
+      await at(2);
+      calls[1]?.fail(appError('provider', 'provider/unauthorized', 'x'));
+      await at(3);
+      expect(again.results).toEqual([err('provider/unauthorized')]);
+      calls[0]?.item(1);
+      calls[0]?.end();
+      await at(4);
+      expect(writes).toEqual([[entry('a'), entry('b')]]);
+    });
   });
 
   it.each(['truncation', 'cancel', 'deadline'])(
