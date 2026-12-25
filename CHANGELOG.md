@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+## [0.9.0] - 2026-12-25
+
+### 本版要点
+- 单段重新翻译：某一段译得不好，鼠标在译文上停一下，点行尾出现的按钮，就能再译一次，或换个引擎只译这一段。旧译文一直留着，译好才替换；其他段落不变。
+- 划词加入术语库：在划词卡片里就能给选中的词指定译法，留空则保持原样，不用离开网页；存好后点「重新翻译」，马上看到效果。
+
 ### 新增
 - 单段重新翻译与换引擎：鼠标在一段译文上停一下，行尾出现一个小按钮，点开可以「再译一次」，或换个引擎只译这一段；旧译文一直留着，译好才替换。整页引擎和其他段落不变；没译出的段落也可以这样换个引擎再试（#142）。
 - DOM 约定变更：新增插件界面元素 `et-redo`（单段重新翻译的按钮与列表），导出网页时可整个删除，译文元素本身没有变化（#142）。
@@ -442,7 +448,8 @@
 ### 文档
 - 2026-11-12：整理分模块技术方案 `docs/design/00–15`，把前期逆向研究资料归档。
 
-[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.8.2...HEAD
+[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/jiangding01/islet-translate/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/jiangding01/islet-translate/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/jiangding01/islet-translate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jiangding01/islet-translate/compare/v0.7.0...v0.8.0
