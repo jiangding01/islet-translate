@@ -153,6 +153,8 @@ describe('isOnlyTerms and localTerms', () => {
     expect(localTerms(text, hits, 'zh-CN')).toBe('<t0>Sonnet</t0> · 拉取请求!');
     expect(isOnlyTerms('Sonnet rocks', hitsOf('Sonnet rocks', 'zh-CN'))).toBe(false);
     expect(isOnlyTerms('Hello', [])).toBe(false);
+    const joined = 'Sonnet\u200C\u200D';
+    expect(isOnlyTerms(joined, hitsOf(joined, 'zh-CN'))).toBe(true);
   });
 });
 

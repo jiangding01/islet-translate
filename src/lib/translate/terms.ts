@@ -18,7 +18,7 @@ const SEGMENT_TAG = /<\/?(?:tt|uu|t|u|w|z)\d{1,3}\s*\/?>/g;
 const LEADING_TAGS = /^(?:<\/?(?:tt|uu|t|u|w|z)\d{1,3}\s*\/?>)*/;
 const ONE_TAG = /^<\/?(?:tt|uu|t|u|w|z)\d{1,3}\s*\/?>$/;
 const ALNUM = /^[\p{L}\p{N}]$/u;
-const ONLY_PUNCTUATION = /^[\s\p{P}]*$/u;
+const ONLY_PUNCTUATION = /^[\s\p{P}\u200C\u200D]*$/u;
 /** Targets written without spaces between words: a filled-in term gets no space added. */
 const UNSPACED = new Set(['zh', 'ja', 'ko']);
 

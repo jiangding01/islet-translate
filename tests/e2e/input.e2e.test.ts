@@ -171,6 +171,25 @@ describe('text box translation', () => {
     h.assertNoErrors();
   });
 
+  it('a box that turns read-only before the result: nothing is written (G3)', async () => {
+    await h.openPage('e2e-input.html');
+    let answer: () => void = () => {};
+    h.mockGoogle(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve(undefined);
+        }),
+    );
+    const source = '这周五之前可以把报告发我吗';
+    await translate('#message');
+    await waitBubble('正在翻译…');
+    await h.evaluate('void (document.querySelector("#message").readOnly = true)');
+    answer();
+    await waitBubble('这个输入框不接受写入');
+    expect(await fieldValue('#message')).toBe(source);
+    h.assertNoErrors();
+  });
+
   it('refuses a password box, an empty box and the page itself with a notice', async () => {
     await h.openPage('e2e-input.html');
     await translate('#password');

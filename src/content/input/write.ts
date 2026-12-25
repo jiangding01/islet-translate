@@ -1,4 +1,4 @@
-import { type Field, hasRichContent, readText, sameText } from './target';
+import { type Field, hasRichContent, isWritable, readText, sameText } from './target';
 
 // Writing the translation into the text box (docs/plans/m4e1-input-translate.md, section 4).
 // Every way of writing is tried after the whole content is selected, and judged by what the
@@ -22,7 +22,7 @@ export type WriteOutcome =
   | { status: 'partial'; via: WriteVia; after: string }
   /** Cancelled before any way changed anything. */
   | { status: 'cancelled' }
-  /** No way changed anything. */
+  /** No way changed anything, or the box stopped taking edits before one could. */
   | { status: 'rejected' }
   /** Not written: replacing the whole box would drop links, images, mentions or quotes. */
   | { status: 'rich' };
@@ -67,9 +67,12 @@ export async function writeText(
   for (const step of env.steps(field, rich, expected)) {
     // Every way before this one changed nothing: a cancel leaves the box untouched.
     if (!alive()) return { status: 'cancelled' };
+    // The native setter would write into a read-only box all the same.
+    if (!isWritable(field)) return { status: 'rejected' };
     const before = readText(field);
     try {
-      await step.run(alive);
+      // A way may wait for the editor before it writes: asked again then.
+      await step.run(() => alive() && isWritable(field));
     } catch {
       // A way the page or the browser refused: judged by what the box reads, like any other.
     }

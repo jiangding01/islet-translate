@@ -80,7 +80,8 @@ describe('inspect', () => {
     mount(`<input autocomplete="one-time-code" value="1"><input autocomplete="cc-number" value="1">
       <input autocomplete="shipping cc-name" value="a"><input autocomplete="SECTION-x CC-EXP" value="1">
       <textarea autocomplete="one-time-code">1</textarea>
-      <input inputmode="numeric" value="1">
+      <input inputmode="numeric" value="1"><input inputmode="NUMERIC" value="1">
+      <textarea inputmode="Numeric">1</textarea>
       <div contenteditable="true" inputmode="numeric">1</div>`);
     for (const element of document.body.children) {
       expect(inspect(element)).toMatchObject({ ok: false, reason: 'excluded' });

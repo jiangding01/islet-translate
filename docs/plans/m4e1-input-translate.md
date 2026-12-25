@@ -90,8 +90,9 @@
 
 ### 5. 作废
 - **时机**：取文本、记编辑代与快照、挂监听，必须放在 runtime 加载与读配置等所有 `await` 之后的**同一个同步块**里完成，中间不留空档。
+- **目标**：常驻层收到消息时先记下焦点元素，再加载 runtime；同步块最前面核对焦点仍是它，不是就静默取消。
 - 每个元素一份**编辑代**（`WeakMap<Element, number>`），加**快照**：归一化后的文本（不用 `innerHTML`：编辑器重渲染、Grammarly 一类扩展改 DOM 都会让它变，导致请求被无故作废、「还原」变灰）。
-- 只在有请求在途或气泡显示时，在 `document` 捕获阶段挂 `input`、`compositionstart`、`compositionupdate`、`compositionend`、`focusout`、`keydown` 监听，气泡消失就全部卸掉（runtime 不常驻监听）。开放 shadow DOM 里的事件用 `composedPath()` 判断是否发生在目标内。
+- 只在有请求在途或气泡显示时，在 `document` 捕获阶段挂 `beforeinput`（只用来认出「还原」等待期间的用户输入，见第 6 节）、`input`、`compositionstart`、`compositionupdate`、`compositionend`、`focusout`、`keydown` 监听，气泡消失就全部卸掉（runtime 不常驻监听）。开放 shadow DOM 里的事件用 `composedPath()` 判断是否发生在目标内。
 - **点气泡不算离开**（第 1 稿的硬伤：点按钮时 mousedown 会把焦点交给按钮，输入框随即 focusout，会话被作废、气泡被移除，click 永远不触发）：
   - 气泡 shadow root 里对 `pointerdown`、`mousedown` 调 `preventDefault`，焦点和编辑器选区都留在输入框，`click` 照常触发；
   - `focusout` 的 `relatedTarget` 是气泡宿主（键盘 Tab 到气泡上）时不算离开；
@@ -109,9 +110,10 @@
 ### 6. 还原
 - 写回成功后保存原文（只在 runtime 内存里，气泡消失即丢弃）和写后快照。
 - 「还原」按钮只认 `isTrusted` 点击；先校验写后快照仍一致（用户没再改过）：
-  - 一致且这次走的是 `execCommand`：先 `execCommand('undo')`，读回等于原文即成功（格式也能一起回来）；不等于原文就按下一条处理；
+  - 一致且这次走的是 `execCommand`：先 `execCommand('undo')`，读回等于原文即成功（格式也能一起回来）；不等于原文时，等待期间用户动过手（可信的 `beforeinput`）就不写、按「不一致」提示，否则按下一条处理；
   - 一致但走的是 setter 或合成 `beforeinput`：用第 4 节同一条写回链路写回原文；
   - 不一致：按钮变灰，提示「内容已改动，请用 ⌘Z 撤销」。
+- **写入前都要确认仍能编辑**（`isWritable`，翻译、润色、还原共用）：变成只读或禁用就不写，显示「这个输入框不接受写入」；「还原」也不执行 `undo`，因为撤销记录整个页面共用，可能撤掉别的框里的字。例外是撤掉我们自己写了一半的内容。
 - 「重试」（失败状态）重新读取当前文本再发请求，不复用旧文本。
 
 ### 7. 失败文案

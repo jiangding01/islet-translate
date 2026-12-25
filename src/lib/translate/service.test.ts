@@ -237,8 +237,33 @@ afterEach(() => {
 // ------------------------------------------------------------ unit helpers
 
 describe('preprocessing and classification', () => {
-  it('drops zero-width characters and trims', () => {
-    expect(preprocessText('​ Hello‌ world‍﻿ ')).toBe('Hello world');
+  const ZWSP = '\u200B';
+  const ZWNJ = '\u200C';
+  const ZWJ = '\u200D';
+  const BOM = '\uFEFF';
+
+  it('drops zero-width spaces and BOMs, and trims', () => {
+    expect(preprocessText(`${ZWSP} Hel${ZWSP}lo${BOM} world${BOM} `)).toBe('Hello world');
+  });
+
+  it('keeps the joiners of emoji and words (G4)', () => {
+    for (const text of [`👩${ZWJ}💻`, `👨${ZWJ}👩${ZWJ}👧 ok`, `می${ZWNJ}خواهم`, `ക്${ZWJ} x`]) {
+      expect(preprocessText(text)).toBe(text);
+    }
+  });
+
+  it('drops joiners used as padding, mixed with other zero-width characters or not', () => {
+    const nbsp = '\u00A0';
+    expect(preprocessText(`Hi ${`${ZWNJ}${nbsp}`.repeat(50)}there`)).toBe(
+      `Hi ${nbsp.repeat(50)}there`,
+    );
+    expect(preprocessText(`${ZWNJ}${ZWSP}${ZWJ}a ${ZWSP}${ZWNJ}b`)).toBe('a b');
+    expect(preprocessText(` ${ZWSP}${ZWNJ} ${ZWJ}${BOM}`)).toBe('');
+  });
+
+  it('a translation that differs in zero-width characters only is unchanged', () => {
+    expect(classifyTranslation(`می${ZWNJ}خواهم`, 'میخواهم')).toBe('unchanged');
+    expect(classifyTranslation('Hello', `${ZWJ} Hello ${ZWNJ}`)).toBe('unchanged');
   });
 
   it('classifies translations equal after normalization as unchanged', () => {
@@ -605,6 +630,12 @@ describe('translate service: preprocessing and results', () => {
     const { run } = setup();
     const result = await run({ items: items('​Hello﻿ ') });
     expect(result.byId.i0).toMatchObject({ text: 'G:Hello', disposition: 'translated' });
+  });
+
+  it('sends joined emoji as they are (G4)', async () => {
+    const { providers, run } = setup();
+    await run({ items: items('Hi 👩\u200D💻') });
+    expect(providers.sent).toEqual(['Hi 👩\u200D💻']);
   });
 
   it('returns blank items unchanged without a request', async () => {
@@ -1724,6 +1755,75 @@ describe('translate service: glossary (M4-C)', () => {
       const result = await run({ items: items('Sonnet uses <g0> tags') });
       expect(result.byId.i0).toMatchObject({ text: 'G:Sonnet uses <g0> tags' });
       expect(providers.calls[0]?.url).not.toContain('format=html');
+    });
+  });
+
+  describe('terms that only change the case (G5)', () => {
+    const GITHUB = term('github', { target: 'GitHub', lang: 'zh-CN' });
+    const COMMIT = term('commit', { target: '提交', lang: 'zh-CN' });
+    /** Google as it is when it drops every mark: the fallback then answers `plain`. */
+    const marksLost =
+      (plain: (text: string) => string): Handler =>
+      (texts, call) =>
+        jsonResponse(
+          texts.map((text) => [
+            call.url.includes('format=html') ? text.replace(/<[^>]+>/g, '') : plain(text),
+            'en',
+          ]),
+        );
+
+    it('a segment that is only such a term is shown', async () => {
+      const { providers, run } = withGlossary([GITHUB]);
+      const result = await run({ items: items('github', '<t0>Github</t0>', 'GitHub') });
+      expect(result.byId.i0).toMatchObject({ text: 'GitHub', disposition: 'translated' });
+      expect(result.byId.i1).toMatchObject({ text: '<t0>GitHub</t0>', disposition: 'translated' });
+      expect(result.byId.i2).toMatchObject({ text: 'GitHub', disposition: 'unchanged' });
+      expect(providers.calls).toHaveLength(0);
+    });
+
+    it('so is a Google translation, new or cached', async () => {
+      const { providers, cache, run } = withGlossary([GITHUB]);
+      providers.handlers.google = (texts) => jsonResponse(texts.map((text) => [text, 'en']));
+      const first = await run({ items: items('github 2') });
+      expect(first.byId.i0).toEqual({
+        id: 'i0',
+        text: 'GitHub 2',
+        disposition: 'translated',
+        cached: false,
+      });
+      await cached(cache, 1);
+      const again = await run({ items: items('github 2') });
+      expect(again.byId.i0).toMatchObject({ disposition: 'translated', cached: true });
+    });
+
+    it('so is an answer without terms that has it all the same, new or cached', async () => {
+      const { providers, cache, run } = withGlossary([GITHUB]);
+      providers.handlers.google = marksLost(() => 'GitHub 2');
+      const first = await run({ items: items('github 2') });
+      expect(first.byId.i0).toMatchObject({ text: 'GitHub 2', disposition: 'translated' });
+      await cached(cache, 1);
+      const again = await run({ items: items('github 2') });
+      expect(again.byId.i0).toMatchObject({ disposition: 'translated', cached: true });
+    });
+
+    it('so is an AI translation', async () => {
+      const { providers, config, run } = withGlossary([GITHUB]);
+      config.translation.engine = 'openai';
+      providers.handlers.openai = () => openaiReply([{ i: 0, t: 'GitHub 2' }]);
+      const result = await run({ items: items('github 2') });
+      expect(result.byId.i0).toMatchObject({ text: 'GitHub 2', disposition: 'translated' });
+    });
+
+    it.each([
+      ['a term translated into something else was not applied', COMMIT, 'Commit 2', 'commit 2'],
+      ['another casing came back than the one asked for', GITHUB, 'github 2', 'Github 2'],
+      ['the term is kept as it is', term('github'), 'github 2', 'GitHub 2'],
+      ['the segment has no term', GITHUB, 'Sonnet 2', 'sonnet 2'],
+    ])('still unchanged when %s', async (_name, entry, source, answer) => {
+      const { providers, run } = withGlossary([entry]);
+      providers.handlers.google = marksLost(() => answer);
+      const result = await run({ items: items(source) });
+      expect(result.byId.i0).toMatchObject({ text: answer, disposition: 'unchanged' });
     });
   });
 

@@ -92,6 +92,15 @@ export function hasRichContent(element: Field): boolean {
   return !isControl(element) && element.querySelector(RICH) !== null;
 }
 
+/** Whether the box takes edits now: the page may lock it while a translation is out. */
+export function isWritable(field: Field): boolean {
+  return (
+    (isControl(field) ? !field.disabled && !field.readOnly : field.isContentEditable === true) &&
+    field.getAttribute('aria-disabled') !== 'true' &&
+    field.getAttribute('aria-readonly') !== 'true'
+  );
+}
+
 /** The rules of section 2 for one element, in order (the iframe rule is `findTarget`'s). */
 export function inspect(element: Element | null): Inspection {
   if (!element) return { ok: false, reason: 'noTarget' };
@@ -108,21 +117,14 @@ export function inspect(element: Element | null): Inspection {
     field = editingHost(element);
     kind = 'rich';
   }
-  if (
-    !field ||
-    (isControl(field) && (field.disabled || field.readOnly)) ||
-    field.getAttribute('aria-disabled') === 'true' ||
-    field.getAttribute('aria-readonly') === 'true'
-  ) {
-    return { ok: false, reason: 'noTarget' };
-  }
+  if (!field || !isWritable(field)) return { ok: false, reason: 'noTarget' };
   if (
     (isControl(field) && SKIPPED_TYPES.includes(field.type)) ||
     (field.getAttribute('autocomplete') ?? '')
       .toLowerCase()
       .split(/\s+/)
       .some((token) => SKIPPED_AUTOCOMPLETE.test(token)) ||
-    field.getAttribute('inputmode') === 'numeric' ||
+    field.getAttribute('inputmode')?.toLowerCase() === 'numeric' ||
     element.closest(CODE_EDITORS)
   ) {
     return { ok: false, reason: 'excluded', anchor: field };

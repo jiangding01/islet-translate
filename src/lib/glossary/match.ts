@@ -18,8 +18,12 @@ interface Compiled {
   tail: boolean;
 }
 
-/** Segment tags as content/segment.ts writes them; matching never crosses one. */
-const SEGMENT_TAG = /<\/?(?:tt|uu|t|u|w|z)\d{1,3}\/?>/g;
+/**
+ * What matching does not see: segment tags as content/segment.ts writes them (it never crosses
+ * one), and joiners (U+200C, U+200D), which it reads past.
+ */
+const UNSEEN = /<\/?(?:tt|uu|t|u|w|z)\d{1,3}\/?>|[\u200C\u200D]/g;
+const ZERO_WIDTH = /[\u200B-\u200D\uFEFF]/g;
 const WORD = /^[\p{L}\p{N}\p{M}_]$/u;
 /** Han, kana and Hangul are not word characters: CJK text has no spaces between words. */
 const CJK = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]$/u;
@@ -55,23 +59,21 @@ function compile(entries: readonly GlossaryEntry[], target: LanguageCode): Compi
   if (cached) return cached;
   const compiled = entries
     .filter((entry) => entry.lang === '' || entry.lang === target)
-    .map((entry, index) => ({ entry, index }))
+    .map((entry, index) => ({ entry, index, source: entry.source.replace(ZERO_WIDTH, '') }))
+    .filter(({ source }) => source !== '')
     // Longest first; equal lengths keep the stored order (sort is stable).
-    .sort((a, b) => b.entry.source.length - a.entry.source.length || a.index - b.index)
-    .map(({ entry }) => ({
+    .sort((a, b) => b.source.length - a.source.length || a.index - b.index)
+    .map(({ entry, source }) => ({
       entry,
-      pattern: new RegExp(
-        entry.source.replace(SPECIAL, '\\$&'),
-        entry.caseSensitive ? 'gu' : 'giu',
-      ),
-      head: isWordChar(charAt(entry.source, 0)),
-      tail: isWordChar(charBefore(entry.source, entry.source.length)),
+      pattern: new RegExp(source.replace(SPECIAL, '\\$&'), entry.caseSensitive ? 'gu' : 'giu'),
+      head: isWordChar(charAt(source, 0)),
+      tail: isWordChar(charBefore(source, source.length)),
     }));
   byTarget.set(target, compiled);
   return compiled;
 }
 
-/** The text without segment tags, each visible offset's original offset, and where tags were. */
+/** The text without tags and joiners, each visible offset's original offset, and where tags were. */
 function visibleText(text: string) {
   let visible = '';
   const offsets: number[] = [];
@@ -81,10 +83,11 @@ function visibleText(text: string) {
     for (let index = last; index < end; index += 1) offsets.push(index);
     visible += text.slice(last, end);
   };
-  for (const match of text.matchAll(SEGMENT_TAG)) {
+  for (const match of text.matchAll(UNSEEN)) {
     const index = match.index ?? 0;
     take(index);
-    cuts.add(visible.length);
+    // A tag, not a joiner.
+    if (match[0].length > 1) cuts.add(visible.length);
     last = index + match[0].length;
   }
   take(text.length);

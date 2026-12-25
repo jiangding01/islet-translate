@@ -75,18 +75,24 @@ export interface TranslateService {
   readonly scheduler: Scheduler;
 }
 
-const ZERO_WIDTH = /[​-‍﻿]/g;
+const ZERO_WIDTH = /[\u200B-\u200D\uFEFF]/g;
+/** Never part of a word or an emoji. */
+const INVISIBLE = /[\u200B\uFEFF]/g;
+/** Joiners (U+200C, U+200D) with nothing before them to join: padding, as mail previews use. */
+const PADDING = /(^|\s)[\u200C\u200D]+/g;
 
 /**
- * Replaces lone surrogates with U+FFFD (they break encodeURIComponent and
- * hashing), drops zero-width characters (U+200B–U+200D, U+FEFF), then trims.
+ * Replaces lone surrogates with U+FFFD (they break encodeURIComponent and hashing), drops
+ * zero-width spaces and BOMs (U+200B, U+FEFF), then trims. Joiners stay after a character: they
+ * hold emoji together and shape words in Persian, Hindi and others.
  */
 export function preprocessText(text: string): string {
-  return text.toWellFormed().replace(ZERO_WIDTH, '').trim();
+  return text.toWellFormed().replace(INVISIBLE, '').replace(PADDING, '$1').trim();
 }
 
-function comparable(text: string): string {
-  return preprocessText(text).replace(/\s+/g, ' ').toLowerCase();
+/** For comparing: no zero-width character at all, whitespace trimmed and folded. */
+function readable(text: string): string {
+  return text.toWellFormed().replace(ZERO_WIDTH, '').trim().replace(/\s+/g, ' ');
 }
 
 /** `unchanged` when the translation equals the source after trim, whitespace folding and case folding. */
@@ -94,7 +100,30 @@ export function classifyTranslation(
   source: string,
   translation: string,
 ): Extract<TranslateDisposition, 'translated' | 'unchanged'> {
-  return comparable(source) === comparable(translation) ? 'unchanged' : 'translated';
+  return readable(source).toLowerCase() === readable(translation).toLowerCase()
+    ? 'unchanged'
+    : 'translated';
+}
+
+/**
+ * The same for a segment with the terms found in it. A term may ask for nothing but another
+ * case (`github` as `GitHub`): once the translation has it, the case counts.
+ */
+function dispositionOf(
+  { text, terms }: { text: string; terms?: readonly TermHit[] },
+  translation: string,
+): ReturnType<typeof classifyTranslation> {
+  const recased = terms?.some(({ start, end, entry }) => {
+    const written = readable(text.slice(start, end));
+    return (
+      entry.target !== written &&
+      entry.target.toLowerCase() === written.toLowerCase() &&
+      translation.includes(entry.target)
+    );
+  });
+  return recased && readable(text) !== readable(translation)
+    ? 'translated'
+    : classifyTranslation(text, translation);
 }
 
 function invalidPayloadError(): AppError {
@@ -386,7 +415,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         emit({
           id: item.id,
           text: local,
-          disposition: classifyTranslation(item.text, local),
+          disposition: dispositionOf({ text: item.text, terms }, local),
           cached: false,
         });
       } else if (terms.length === 0) {
@@ -469,7 +498,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         emit({
           id: item.id,
           text,
-          disposition: classifyTranslation(item.text, text),
+          disposition: dispositionOf(item, text),
           cached: true,
         });
       }
@@ -530,7 +559,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
        * Emits each outcome as it settles. `fill` turns a translation into what is shown;
        * the items it refuses (undefined) are returned instead of being emitted.
        */
-      const deliver = async <T extends { id: string; text: string }>(
+      const deliver = async <T extends { id: string; text: string; terms?: readonly TermHit[] }>(
         items: readonly T[],
         outcomes: Promise<ItemOutcome>[],
         fill: (item: T, text: string) => string | undefined = (_item, text) => text,
@@ -547,7 +576,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
                 refused.push(item);
                 return;
               }
-              const disposition = classifyTranslation(item.text, text);
+              const disposition = dispositionOf(item, text);
               emit({ id: item.id, text, disposition, cached: false });
               // Delivered before its AI batch was checked: the item ends only once the batch
               // has, so a revocation always comes before `done`.
@@ -597,7 +626,7 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
             emit({
               id: item.id,
               text: hit,
-              disposition: classifyTranslation(item.text, hit),
+              disposition: dispositionOf(item, hit),
               cached: true,
             });
           }
