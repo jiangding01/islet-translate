@@ -1,8 +1,9 @@
 import type { ConfigRepository } from '@/lib/config/repository';
 import type { ConfigChange, ConfigPath, ConfigSnapshot } from '@/lib/config/types';
-import { type AppError, appError, type Result } from '@/lib/errors';
+import { withUserMessage } from '@/lib/error-messages';
+import { type AppError, appError, type Result, toAppError } from '@/lib/errors';
 import type { GlossaryRepository } from '@/lib/glossary/repository';
-import type { GlossaryChange, GlossaryEntry } from '@/lib/glossary/types';
+import type { GlossaryChange, GlossaryDraft, GlossaryEntry } from '@/lib/glossary/types';
 import { handle } from './handle';
 
 export interface MessageSenderLike {
@@ -89,7 +90,12 @@ export interface GlossaryHandlerDeps {
   extensionRoot: string;
 }
 
-/** The `glossary.change` handler (M4-C), restricted to extension pages like config writes. */
+const WEB_PAGE = /^https?:\/\//;
+
+/**
+ * `glossary.change` (M4-C), restricted to extension pages like config writes, and `glossary.add`,
+ * the selection card's: from the top frame of a web page's tab, one new entry and nothing else.
+ */
 export function createGlossaryHandlers(deps: GlossaryHandlerDeps) {
   return {
     'glossary.change': (
@@ -99,6 +105,24 @@ export function createGlossaryHandlers(deps: GlossaryHandlerDeps) {
       handle(() => {
         if (!isExtensionPageSender(sender, deps.extensionRoot)) throw forbiddenSenderError();
         return deps.repo.change(change);
+      })(),
+    'glossary.add': (
+      sender: MessageSenderLike | undefined,
+      entry: GlossaryDraft,
+    ): Promise<Result<null>> =>
+      handle(async () => {
+        try {
+          const { url, tab, frameId } = sender ?? {};
+          if (!url || !WEB_PAGE.test(url) || tab?.id === undefined || frameId !== 0) {
+            throw forbiddenSenderError();
+          }
+          await deps.repo.change({ type: 'add', entry });
+        } catch (error) {
+          // The page has no copy table: the words travel with the error.
+          throw withUserMessage(toAppError(error));
+        }
+        // The page learns nothing of the glossary.
+        return null;
       })(),
   };
 }

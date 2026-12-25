@@ -241,15 +241,16 @@ describe('hold watch', () => {
     expect(onHold).not.toHaveBeenCalled();
   });
 
-  it('still fires while the focus is on a button in the selection card (not the palette)', () => {
+  it('does nothing while the focus is in the selection card (its term form)', () => {
     const host = document.createElement('et-selection');
-    const button = document.createElement('button');
-    host.attachShadow({ mode: 'closed' }).append(button);
+    const input = document.createElement('input');
+    host.attachShadow({ mode: 'closed' }).append(input);
     document.body.replaceChildren(host);
-    button.focus();
+    input.focus();
+    expect(document.activeElement).toBe(host);
     ctrlDown();
     vi.advanceTimersByTime(HOLD_MS);
-    expect(onHold).toHaveBeenCalledTimes(1);
+    expect(onHold).not.toHaveBeenCalled();
   });
 
   it.each([

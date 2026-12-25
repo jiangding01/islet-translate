@@ -194,7 +194,11 @@ export interface Harness {
    * text committed as an input method would (`Input.insertText`).
    */
   input(
-    method: 'Input.dispatchKeyEvent' | 'Input.dispatchMouseEvent' | 'Input.insertText',
+    method:
+      | 'Input.dispatchKeyEvent'
+      | 'Input.dispatchMouseEvent'
+      | 'Input.imeSetComposition'
+      | 'Input.insertText',
     params: Json,
   ): Promise<void>;
   errors: string[];

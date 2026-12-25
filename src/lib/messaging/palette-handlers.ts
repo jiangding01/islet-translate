@@ -9,8 +9,8 @@ export interface PaletteSenderLike {
 }
 
 export interface PaletteHandlerDeps {
-  /** No page: the settings page as the browser opens it. `services`: a new tab on that page. */
-  openOptionsPage(page?: 'services'): Promise<void>;
+  /** No page: the settings page as the browser opens it. Otherwise a new tab on that page. */
+  openOptionsPage(page?: 'services' | 'glossary'): Promise<void>;
   /** `commands.getAll()`: `shortcut` is empty when the command has no key. */
   getAllCommands(): Promise<{ name?: string; shortcut?: string }[]>;
 }
@@ -19,7 +19,7 @@ const SHORTCUT_NAMES = ['translate-page', 'translate-selection', 'open-palette']
 
 /**
  * `options.open` and `shortcuts.get`: the palette's two narrow messages (the text box bubble
- * sends `options.open` too). Top frame of a tab only (like `page.status`); they read or
+ * and the selection card send `options.open` too). Top frame of a tab only (like `page.status`); they read or
  * navigate, and touch no storage.
  */
 export function createPaletteHandlers(deps: PaletteHandlerDeps) {
@@ -33,8 +33,8 @@ export function createPaletteHandlers(deps: PaletteHandlerDeps) {
       async (sender: PaletteSenderLike | undefined, args?: { page?: unknown } | null) => {
         guard(sender);
         const page = args?.page;
-        // One page only: anything else is refused, not opened as the general page.
-        if (page !== undefined && page !== 'services') {
+        // These two only: anything else is refused, not opened as the general page.
+        if (page !== undefined && page !== 'services' && page !== 'glossary') {
           throw appError('validation', 'validation/invalid-payload', 'Invalid options page');
         }
         await deps.openOptionsPage(page);

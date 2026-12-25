@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { appError } from '@/lib/errors';
 import {
   createCaptionsHandlers,
   createConfigHandlers,
@@ -122,4 +123,61 @@ describe('glossary handlers (M4-C)', () => {
     });
     expect(repo.change).toHaveBeenCalledWith(change);
   });
+});
+
+describe('glossary.add', () => {
+  const PAGE = { url: 'https://example.com/article', tab: { id: 7 }, frameId: 0 };
+  const ENTRY = {
+    source: 'harness',
+    target: '运行框架',
+    lang: 'zh-CN' as const,
+    caseSensitive: false,
+  };
+
+  function setup(change = vi.fn(async (): Promise<never[]> => [])) {
+    return { change, handlers: createGlossaryHandlers({ repo: { change }, extensionRoot: ROOT }) };
+  }
+
+  it('adds one entry for a web page and answers with nothing of the glossary', async () => {
+    const stored = [{ id: 'term-aaaaaaaa', ...ENTRY }];
+    const { change, handlers } = setup(vi.fn(async () => stored as never[]));
+    expect(await handlers['glossary.add'](PAGE, ENTRY)).toEqual({ ok: true, data: null });
+    expect(change.mock.calls).toEqual([[{ type: 'add', entry: ENTRY }]]);
+    expect(await handlers['glossary.add']({ ...PAGE, url: 'http://localhost/' }, ENTRY)).toEqual({
+      ok: true,
+      data: null,
+    });
+  });
+
+  it.each([
+    ['no sender', undefined],
+    ['an extension page', { url: `${ROOT}options.html`, tab: { id: 7 }, frameId: 0 }],
+    ['a sub-frame', { ...PAGE, frameId: 3 }],
+    ['no tab', { url: PAGE.url, frameId: 0 }],
+    ['a file', { ...PAGE, url: 'file:///tmp/a.html' }],
+    ['no address', { tab: { id: 7 }, frameId: 0 }],
+  ])('refuses %s', async (_label, sender) => {
+    const { change, handlers } = setup();
+    expect(await handlers['glossary.add'](sender, ENTRY)).toMatchObject({
+      ok: false,
+      error: { code: 'validation/forbidden-sender' },
+    });
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['config/glossary-duplicate', '已有相同原文的术语。'],
+    ['config/glossary-limit', '最多 500 条术语。'],
+    ['config/glossary-newer-version', '术语库由更新版本的扩展写入，当前版本不能修改。'],
+    ['config/glossary-write-failed', '保存失败，请重试。'],
+  ] as const)(
+    'sends the words of %s along: the page has no copy table',
+    async (code, userMessage) => {
+      const { handlers } = setup(vi.fn(() => Promise.reject(appError('config', code, 'x'))));
+      expect(await handlers['glossary.add'](PAGE, ENTRY)).toMatchObject({
+        ok: false,
+        error: { code, userMessage },
+      });
+    },
+  );
 });

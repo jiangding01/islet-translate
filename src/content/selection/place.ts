@@ -215,14 +215,18 @@ export function placeDetached(height: number, viewport: Size): Placement {
   return { x: Math.round((viewport.w - w) / 2), y, w, maxH, side: 'fixed', floor };
 }
 
-/** A pinned card dragged to (x, y): kept inside the viewport, at least `MIN_ROOM` tall. */
-export function clampPinned(x: number, y: number, w: number, viewport: Size) {
+/**
+ * A pinned card dragged to (x, y): kept inside the viewport, at least `room` tall (as far as
+ * the viewport allows). The term form asks for its whole height.
+ */
+export function clampPinned(x: number, y: number, w: number, viewport: Size, room = MIN_ROOM) {
+  const least = Math.max(MIN_ROOM, Math.min(room, CARD_MAX_HEIGHT, viewport.h - 2 * EDGE));
   const cx = Math.max(EDGE, Math.min(viewport.w - EDGE - w, x));
-  const cy = Math.max(EDGE, Math.min(viewport.h - EDGE - MIN_ROOM, y));
+  const cy = Math.max(EDGE, Math.min(viewport.h - EDGE - least, y));
   return {
     x: cx,
     y: cy,
-    maxH: Math.max(MIN_ROOM, Math.min(CARD_MAX_HEIGHT, viewport.h - EDGE - cy)),
+    maxH: Math.max(least, Math.min(CARD_MAX_HEIGHT, viewport.h - EDGE - cy)),
   };
 }
 

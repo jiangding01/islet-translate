@@ -8,7 +8,7 @@ import type {
   PageMode,
 } from '@/lib/config/types';
 import type { AppError, Result } from '@/lib/errors';
-import type { GlossaryChange, GlossaryEntry } from '@/lib/glossary/types';
+import type { GlossaryChange, GlossaryDraft, GlossaryEntry } from '@/lib/glossary/types';
 import type { LanguageCode } from '@/lib/languages';
 import type { LocalPacks } from '@/lib/local-translator';
 import type { ProviderIcon } from '@/lib/provider-icons';
@@ -114,8 +114,9 @@ export interface CacheStatsInfo {
  * One-shot messages between contexts. Every reply is a `Result`: handlers are
  * wrapped with `handle()` and senders go through `call()`, so nothing throws
  * across a context boundary. Payloads are not validated: every sender is this
- * extension's own code (config writes are validated by the repository, and accepted from
- * extension pages only, but for the one switch of `captions.setEnabled`).
+ * extension's own code (config and glossary writes are validated by their repositories, and
+ * accepted from extension pages only, but for the one switch of `captions.setEnabled` and the
+ * one new entry of `glossary.add`).
  */
 export interface ProtocolMap {
   'app.getStatus'(): Result<{ version: string }>;
@@ -126,6 +127,12 @@ export interface ProtocolMap {
    * or a whole imported list (M4-D).
    */
   'glossary.change'(change: GlossaryChange): Result<GlossaryEntry[]>;
+  /**
+   * content → background (top frame of a web page): the selection card adds one entry. It can
+   * change or remove nothing, and the reply never carries the glossary. Errors come with
+   * `userMessage`.
+   */
+  'glossary.add'(entry: GlossaryDraft): Result<null>;
   /** Settings page only (`validation/forbidden-sender` otherwise). */
   'secrets.set'(args: { provider: SecretProviderId; key: string | null }): Result<SecretStatusInfo>;
   /** Every built-in provider, plus each custom provider that has a key. */
@@ -151,9 +158,10 @@ export interface ProtocolMap {
   'page.status'(status: PageStatus): Result<null>;
   /**
    * content → background (top frame): opens the settings page. Navigation only. `page`
-   * (`services` only): a new tab on that settings page (the text box's "Settings", M4-E2).
+   * (one of these two): a new tab on that settings page (the text box's "Settings", M4-E2;
+   * the selection card's, when a term is already there).
    */
-  'options.open'(args?: { page?: 'services' }): Result<null>;
+  'options.open'(args?: { page?: 'services' | 'glossary' }): Result<null>;
   /** YouTube's top frame → background: the switch in the player. Writes that one setting. */
   'captions.setEnabled'(enabled: boolean): Result<null>;
   /** content → background (top frame): the keys actually in effect for the palette's rows. */

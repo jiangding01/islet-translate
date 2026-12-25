@@ -597,6 +597,9 @@ card:
   translated: 已翻譯
   # 開啟「翻譯服務」設定的按鈕（語言包還沒準備時）。
   openSettings: 前往設定
+  # 術語存好之後，譯文下面的一行，和它旁邊只重譯這張卡片的按鈕。
+  termAdded: 已新增，之後翻譯時生效
+  retranslate: 重新翻譯
 
 # 段落翻譯失敗時的佔位（src/content/render.ts）。
 render:

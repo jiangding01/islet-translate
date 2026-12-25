@@ -1,5 +1,6 @@
 import type { ConfigV1, Engine, PageMode } from '@/lib/config/types';
 import type { Result } from '@/lib/errors';
+import type { GlossaryDraft } from '@/lib/glossary/types';
 import type { DetectedLanguages } from '@/lib/languages';
 import type { EngineOptions, PageState, PageStatus, ProtocolMap } from '@/lib/messaging/protocol';
 import type { CaptionsStore } from './captions/store';
@@ -48,8 +49,16 @@ export interface SelectionRuntimeDeps {
   listEngines(): Promise<EngineOptions>;
   /** `i18n.detectLanguage`; rejects when unavailable. */
   detectLanguage(text: string): Promise<DetectedLanguages>;
-  /** The card's "Settings" (a missing language pack): opens the services page. Never throws. */
-  openSettings(): void;
+  /**
+   * The card's "Settings": the services page (a missing language pack) unless another is named
+   * (a term that is already there). Never throws.
+   */
+  openSettings(page?: 'glossary'): void;
+  /**
+   * Adds one glossary entry; the only write the card can make. Rejects with the background's
+   * error (its copy attached), or with whatever the browser throws once the extension is gone.
+   */
+  addTerm(entry: GlossaryDraft): Promise<void>;
 }
 
 /** A frozen copy of the selection taken by the bootstrap. */
@@ -79,8 +88,12 @@ export interface SelectionRuntime {
    * only `source` is known (iframe or shortcut) and the card sits in the upper third.
    */
   open(args: { source: string; selection?: SelectionSnapshot }): void;
-  /** Closes the card if one is open (the shortcut with no selection), pinned or not. */
-  close(): void;
+  /**
+   * Closes the card if one is open, pinned or not. `noSelection`: only because the shortcut
+   * found nothing selected, which is no reason to drop a term being typed (focus in the
+   * form clears the page's selection).
+   */
+  close(args?: { noSelection?: boolean }): void;
   /** Removes everything it added; the runtime is unusable afterwards. */
   dispose(): void;
 }

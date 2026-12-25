@@ -273,7 +273,7 @@ export function createBootstrap(deps: BootstrapDeps): Bootstrap {
           break;
         case 'close':
           // Nothing to close unless the runtime was ever loaded.
-          if (card.loaded) (await card.loaded).close();
+          if (card.loaded) (await card.loaded).close({ noSelection: true });
           break;
         case 'top':
           closePalette();

@@ -5,6 +5,7 @@ import { createDefaultConfig } from '@/lib/config/defaults';
 import type { ConfigV1 } from '@/lib/config/types';
 import { withUserMessage } from '@/lib/error-messages';
 import { appError } from '@/lib/errors';
+import type { GlossaryDraft } from '@/lib/glossary/types';
 import type { DetectedLanguages, LanguageCode } from '@/lib/languages';
 import type { Outcome } from '@/lib/messaging/port';
 import type {
@@ -97,6 +98,8 @@ interface Options {
   background?: string;
   writeClipboard?: (text: string) => Promise<void>;
   config?: (config: ConfigV1) => void;
+  /** The config is not read before this. */
+  configRead?: Promise<void>;
 }
 
 const cleanups: (() => void)[] = [];
@@ -112,14 +115,18 @@ function setup(options: Options = {}) {
   const synth = fakeSynth(options.voices ?? ['voice']);
   let trusted = options.trusted ?? true;
   const deps = {
-    getConfig: vi.fn(async () => config),
+    getConfig: vi.fn(async () => {
+      await options.configRead;
+      return config;
+    }),
     watchConfig: vi.fn(() => vi.fn()),
     listEngines: vi.fn(async () => ENGINES),
     detectLanguage: vi.fn(
       async (): Promise<DetectedLanguages> =>
         options.detection ?? { isReliable: true, languages: [{ language: 'en', percentage: 98 }] },
     ),
-    openSettings: vi.fn<() => void>(),
+    openSettings: vi.fn<(page?: 'glossary') => void>(),
+    addTerm: vi.fn(async (_entry: GlossaryDraft): Promise<void> => {}),
   };
   const env: CardEnv = {
     win: window,
@@ -248,6 +255,8 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  // The key guards (swallowKey) end by themselves: none is left for the next test's keys.
+  vi.advanceTimersByTime(1000);
   document.body.innerHTML = '';
   for (const element of [...document.documentElement.children]) {
     if (element !== document.head && element !== document.body) element.remove();
@@ -2325,5 +2334,773 @@ describe('English copy and lang', () => {
     });
     expect(t.$('[data-act="retry"]')?.textContent).toBe('Retry');
     expect(t.$('.ea [data-id="google"]')?.textContent).toBe('Use Google Translate this time');
+  });
+});
+
+describe('term form (docs/plans/selection-glossary.md)', () => {
+  type Setup = ReturnType<typeof setup>;
+  const proto = () => Range.prototype as unknown as Record<string, unknown>;
+  /** The selection's one line, at `top`. */
+  const line = (top: number) => {
+    proto().getClientRects = () => [
+      { left: 100, top, right: 300, bottom: top + 24, width: 200, height: 24 },
+    ];
+  };
+  const size = (width: number, height: number) => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(width);
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(height);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(width);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(height);
+    window.dispatchEvent(new Event('resize'));
+  };
+  /** Where the card is drawn, once at rest. */
+  const place = (t: Setup) => {
+    t.run();
+    const inset = /inset\(([-\d.]+)px ([-\d.]+)px ([-\d.]+)px ([-\d.]+)px/.exec(
+      t.$('.sl')?.style.clipPath ?? '',
+    );
+    const [top = 0, , bottom = 0, left = 0] = (inset ?? []).slice(1).map(Number);
+    return { x: left, top, bottom: document.documentElement.clientHeight - bottom };
+  };
+  const formOpen = (t: Setup) => !!t.$('.fo') && !!t.$('.r')?.hasAttribute('data-form');
+  const field = (t: Setup) => t.$<HTMLInputElement>('#g') as HTMLInputElement;
+  const type = (t: Setup, value: string) => {
+    field(t).value = value;
+    field(t).dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const saveButton = '.ff .ba';
+  const cancelButton = '.ff .bt';
+  const esc = (
+    init: KeyboardEventInit = {},
+    from: EventTarget = document.activeElement as Element,
+  ) => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      code: 'Escape',
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      ...init,
+    });
+    from.dispatchEvent(event);
+    return event;
+  };
+  const keyup = (key = 'Escape') =>
+    document.body.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true }));
+  const gesture = () =>
+    document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+
+  /** A card on "map", translated, with the form open. */
+  async function withForm(options: Options = {}, { pin = false } = {}) {
+    const nodes = page();
+    const t = setup(options);
+    t.card.open({ source: 'map', selection: snapshotOf(nodes.p, 8, 11) });
+    t.sent[0]?.chunk(final('地图'));
+    await t.advance(0);
+    if (pin) t.click('[data-act="pin"]');
+    t.run();
+    t.click('[data-act="term"]');
+    t.run();
+    expect(formOpen(t)).toBe(true);
+    return { t, ...nodes };
+  }
+
+  beforeEach(() => size(1000, 800));
+  afterEach(() => vi.restoreAllMocks());
+
+  describe('the button', () => {
+    const shown = (t: Setup) => t.$('[data-act="term"]')?.hidden === false;
+
+    it('is there for 2 to 200 characters, whatever became of the translation', async () => {
+      const { p } = page();
+      const t = setup();
+      p.data = 'x'.repeat(201);
+      t.card.open({ source: p.data, selection: snapshotOf(p) });
+      await t.advance(0);
+      expect(shown(t)).toBe(false);
+      p.data = 'x'.repeat(200);
+      t.card.open({ source: p.data, selection: snapshotOf(p) });
+      expect(t.$('[data-act="term"]')?.getAttribute('aria-label')).toBe('添加术语');
+      expect(shown(t)).toBe(true);
+      t.sent.at(-1)?.chunk({ id: 's', error: appError('provider', 'provider/server-error', 'x') });
+      expect(shown(t)).toBe(true);
+      t.card.open({ source: 'x' });
+      expect(shown(t)).toBe(false);
+    });
+
+    it('is not there for text in one of our translations, but is for text that ends at one', async () => {
+      document.body.innerHTML =
+        '<p id="p">A paper map.<et-tr id="tr"><span>一张纸质地图。</span></et-tr></p>';
+      const own = document.getElementById('tr') as HTMLElement;
+      const inner = (own.firstChild as HTMLElement).firstChild as Text;
+      const t = setup();
+      t.card.open({ source: '一张', selection: snapshotOf(inner, 0, 2) });
+      await t.advance(0);
+      expect(shown(t)).toBe(false);
+      const selection = snapshotOf((own.parentNode as HTMLElement).firstChild as Text);
+      selection.range?.setEnd(own, 0);
+      t.card.open({ source: 'A paper map.', selection });
+      expect(shown(t)).toBe(true);
+      selection.range?.setEnd(inner, 2);
+      t.card.open({ source: 'A paper map.', selection: { ...selection, source: 'x y' } });
+      expect(shown(t)).toBe(false);
+    });
+
+    it('waits for the target language: the term is saved for it', async () => {
+      let read = () => {};
+      const t = setup({
+        configRead: new Promise((resolve) => {
+          read = resolve;
+        }),
+      });
+      t.card.open({ source: 'map' });
+      // Long enough for all else that draws the footer.
+      await t.advance(2000);
+      expect(shown(t)).toBe(false);
+      t.click('[data-act="term"]');
+      expect(formOpen(t)).toBe(false);
+      read();
+      await t.advance(0);
+      expect(shown(t)).toBe(true);
+    });
+
+    it('obeys the user only', async () => {
+      const t = setup();
+      t.card.open({ source: 'map' });
+      await t.advance(0);
+      t.setTrusted(false);
+      t.click('[data-act="term"]');
+      expect(formOpen(t)).toBe(false);
+    });
+  });
+
+  it('opens with the caret in the translation, the reading and the engine list over', async () => {
+    const { p } = page();
+    const t = setup();
+    t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+    await t.advance(0);
+    t.click('[data-act="speak"]');
+    t.click('[data-act="engine"]');
+    t.$('[data-act="term"]')?.dispatchEvent(new PointerEvent('pointerenter'));
+    t.click('[data-act="term"]');
+    await t.advance(1000);
+    expect(t.synth.speaking).toBe(false);
+    expect(t.$('.r')?.hasAttribute('data-list')).toBe(false);
+    expect(t.$('.tp')?.textContent).toBe('');
+    expect(t.host()?.shadowRoot?.activeElement).toBe(field(t));
+    expect(t.$<HTMLInputElement>('#s')?.value).toBe('map');
+    const card = t.$('[role="dialog"]') as HTMLElement;
+    expect(t.$(`#${card.getAttribute('aria-labelledby')}`)?.textContent).toBe('添加术语');
+    // The translation goes on behind it.
+    expect(t.sent[0]?.cancel).not.toHaveBeenCalled();
+    t.sent[0]?.chunk(final('地图'));
+    expect(formOpen(t)).toBe(true);
+    t.click(cancelButton);
+    expect(t.$('.tw')?.textContent).toBe('地图');
+    expect(card.getAttribute('aria-labelledby')).toBe('d');
+  });
+
+  it('has all its words with the extension reloaded since the card appeared', async () => {
+    const { t } = await withForm();
+    const words = () => [
+      t.$('.fo')?.textContent,
+      field(t).placeholder,
+      t.$('[data-act="term"]')?.getAttribute('aria-label'),
+    ];
+    const before = words();
+    expect(before).toEqual([expect.stringContaining('添加术语'), '留空则保持原样', '添加术语']);
+    esc();
+    vi.spyOn(fakeBrowser.i18n, 'getMessage').mockImplementation(() => {
+      throw new Error('Extension context invalidated.');
+    });
+    t.click('[data-act="term"]');
+    expect(words()).toEqual(before);
+    t.deps.addTerm.mockRejectedValueOnce(new Error('Extension context invalidated.'));
+    t.click(saveButton);
+    await t.advance(0);
+    expect(t.$('.fm [role="alert"]')?.textContent).toMatch(/刷新网页/);
+  });
+
+  it('lets presses into the fields only: the buttons leave the focus where it is', async () => {
+    const { t } = await withForm();
+    const press = (selector: string) => {
+      const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      t.$(selector)?.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(['#s', '#g', '.ck input'].map(press)).toEqual([false, false, false]);
+    expect([saveButton, cancelButton, '.fm'].map(press)).toEqual([true, true, true]);
+  });
+
+  it('keeps what is typed from the page', async () => {
+    const { t } = await withForm();
+    const seen: string[] = [];
+    const listen = (event: Event) => seen.push(event.type);
+    const types = ['keydown', 'keyup', 'beforeinput', 'input', 'paste', 'compositionstart'];
+    for (const name of types) document.addEventListener(name, listen);
+    for (const name of types) {
+      field(t).dispatchEvent(new Event(name, { bubbles: true, composed: true }));
+    }
+    for (const name of types) document.removeEventListener(name, listen);
+    expect(seen).toEqual([]);
+  });
+
+  describe('what the page does does not take it away', () => {
+    it('a press elsewhere, scrolling, a window change, the selection’s text removed', async () => {
+      const { t, p } = await withForm();
+      const at = place(t);
+      type(t, '地图册');
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      line(-100);
+      window.dispatchEvent(new Event('scroll'));
+      t.run();
+      size(1100, 800);
+      proto().getClientRects = () => [];
+      (p.parentNode as Element).remove();
+      window.dispatchEvent(new Event('scroll'));
+      await t.advance(300);
+      expect(place(t)).toEqual(at);
+      expect(formOpen(t)).toBe(true);
+      expect(field(t).value).toBe('地图册');
+    });
+
+    it.each([false, true])('another selection (pinned: %s): no dot, nothing sent', async (pin) => {
+      const { t, q } = await withForm({}, { pin });
+      gesture();
+      await dot(t, snapshotOf(q, 0, 8));
+      expect(t.view()).toBe('card');
+      expect(formOpen(t)).toBe(true);
+      expect(t.sent).toHaveLength(1);
+    });
+
+    it('a selection still being checked when it opened comes too late', async () => {
+      const { p, q } = page();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      await t.advance(0);
+      let answer: (value: DetectedLanguages) => void = () => {};
+      t.deps.detectLanguage.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      t.card.showDot(snapshotOf(q, 0, 8));
+      await t.advance(0);
+      t.click('[data-act="term"]');
+      answer({ isReliable: true, languages: [{ language: 'en', percentage: 98 }] });
+      await t.advance(0);
+      expect(t.view()).toBe('card');
+      expect(formOpen(t)).toBe(true);
+    });
+
+    it('the shortcut with nothing selected, but the palette opening closes it all', async () => {
+      const { t } = await withForm();
+      t.card.close({ noSelection: true });
+      expect(formOpen(t)).toBe(true);
+      t.card.close();
+      expect(formOpen(t)).toBe(false);
+      expect(t.view()).toBe('dot');
+      await t.advance(200);
+      t.run();
+      expect(t.host()).toBeNull();
+      // Without a form it closes the card, as before.
+      const again = setup();
+      again.card.open({ source: 'map' });
+      again.card.close({ noSelection: true });
+      expect(again.view()).not.toBe('card');
+    });
+  });
+
+  it.each([false, true])(
+    'the shortcut or the menu on new text drops it (pinned: %s)',
+    async (pin) => {
+      const { t, q } = await withForm({}, { pin });
+      type(t, '地图册');
+      t.card.open({ source: 'It shows', selection: snapshotOf(q, 0, 8) });
+      expect(formOpen(t)).toBe(false);
+      expect(t.$('.st')?.textContent).toBe('It shows');
+      expect(t.sent).toHaveLength(2);
+      t.click('[data-act="term"]');
+      expect([t.$<HTMLInputElement>('#s')?.value, field(t).value]).toEqual(['It shows', '']);
+    },
+  );
+
+  describe('Escape', () => {
+    it('goes back to the translation, then closes the card; the page sees the second only', async () => {
+      const { t } = await withForm();
+      const seen: string[] = [];
+      const listen = (event: Event) => seen.push(event.type);
+      for (const name of ['keydown', 'keyup']) document.addEventListener(name, listen);
+      expect(esc().defaultPrevented).toBe(true);
+      keyup();
+      expect([formOpen(t), t.view()]).toEqual([false, 'card']);
+      expect(seen).toEqual([]);
+      esc();
+      expect(t.view()).not.toBe('card');
+      expect(seen).toEqual(['keydown']);
+      for (const name of ['keydown', 'keyup']) document.removeEventListener(name, listen);
+    });
+
+    it('is the input method’s while a word is composed', async () => {
+      const { t } = await withForm();
+      for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(esc(init, field(t)).defaultPrevented).toBe(false);
+        expect(formOpen(t)).toBe(true);
+      }
+    });
+
+    it('held, goes back one step only', async () => {
+      const { t } = await withForm();
+      expect(esc({ repeat: true }).defaultPrevented).toBe(true);
+      expect(formOpen(t)).toBe(true);
+      esc();
+      for (let i = 0; i < 3; i += 1) esc({ repeat: true });
+      expect([formOpen(t), t.view()]).toEqual([false, 'card']);
+    });
+
+    it('does nothing while it saves, but is kept from the page', async () => {
+      const { t } = await withForm();
+      t.deps.addTerm.mockReturnValueOnce(new Promise(() => {}));
+      t.click(saveButton);
+      expect(esc().defaultPrevented).toBe(true);
+      expect(formOpen(t)).toBe(true);
+    });
+
+    it('with the focus in the page, still goes back, and the page sees it', async () => {
+      const { t } = await withForm();
+      const input = document.body.appendChild(document.createElement('input'));
+      input.focus();
+      expect(esc().defaultPrevented).toBe(false);
+      expect([formOpen(t), t.view()]).toEqual([false, 'card']);
+      expect(document.activeElement).toBe(input);
+    });
+
+    it('obeys the user only', async () => {
+      const { t } = await withForm();
+      t.setTrusted(false);
+      esc();
+      expect(formOpen(t)).toBe(true);
+    });
+
+    describe('in a dialog of the page', () => {
+      async function inDialog() {
+        const { p } = page();
+        const dialog = document.body.appendChild(document.createElement('dialog'));
+        dialog.append(p.parentNode as Node);
+        cleanups.push(fakeState(dialog, ':modal'));
+        const t = setup();
+        t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+        await t.advance(0);
+        t.click('[data-act="term"]');
+        return { t, dialog };
+      }
+
+      it('never closes the dialog, wherever the focus is', async () => {
+        const { t, dialog } = await inDialog();
+        dialog.appendChild(document.createElement('button')).focus();
+        expect(esc().defaultPrevented).toBe(true);
+        expect([formOpen(t), t.view()]).toEqual([false, 'card']);
+        keyup();
+        expect(esc().defaultPrevented).toBe(true);
+        expect(t.view()).not.toBe('card');
+      });
+
+      it('is left to a dialog opened over the card, and the form stays', async () => {
+        const { t } = await inDialog();
+        const confirm = document.body.appendChild(document.createElement('dialog'));
+        cleanups.push(fakeState(confirm, ':modal'));
+        confirm.appendChild(document.createElement('button')).focus();
+        expect(esc().defaultPrevented).toBe(false);
+        expect(formOpen(t)).toBe(true);
+      });
+
+      it('goes with the dialog', async () => {
+        const { t, dialog } = await inDialog();
+        dialog.dispatchEvent(new Event('close'));
+        expect(t.host()).toBeNull();
+      });
+    });
+  });
+
+  describe('where it is', () => {
+    const FORM = 206;
+    /** What the form measures from now on (no layout here: the numbers are the test's). */
+    const formHeight = (t: Setup, height: number) => {
+      Object.defineProperty(t.$('.fm'), 'scrollHeight', { value: height, configurable: true });
+    };
+
+    it('stays below its selection, and is back there after a scroll once closed', async () => {
+      const { t } = await withForm();
+      expect(place(t)).toEqual({ x: 307, top: 224, bottom: 224 + FORM });
+      line(100);
+      window.dispatchEvent(new Event('scroll'));
+      expect(place(t).top).toBe(224);
+      t.click(cancelButton);
+      expect(place(t).top).toBe(124);
+      // And follows it again.
+      line(150);
+      window.dispatchEvent(new Event('scroll'));
+      expect(place(t).top).toBe(174);
+    });
+
+    it('above its selection, keeps its bottom edge and grows upward', async () => {
+      const { p } = page();
+      const t = setup();
+      line(700);
+      const selection = snapshotOf(p, 8, 11);
+      selection.rect = { left: 100, top: 700, right: 300, bottom: 724 };
+      selection.anchor = { x: 300, y: 724 };
+      t.card.open({ source: 'map', selection });
+      await t.advance(0);
+      const before = place(t);
+      expect(before.bottom).toBe(698);
+      t.click('[data-act="term"]');
+      const at = place(t);
+      expect(at).toEqual({ x: before.x, top: 698 - FORM, bottom: 698 });
+      t.click(cancelButton);
+      expect(place(t)).toEqual(before);
+    });
+
+    it.each([false, true])(
+      'near the bottom, moves up to show all of it (pinned: %s)',
+      async (pin) => {
+        const { p } = page();
+        const t = setup();
+        // Room for the translation below, not for the form.
+        line(600);
+        const selection = snapshotOf(p, 8, 11);
+        selection.rect = { left: 100, top: 600, right: 300, bottom: 624 };
+        selection.anchor = { x: 300, y: 624 };
+        t.card.open({ source: 'map', selection });
+        await t.advance(0);
+        if (pin) t.click('[data-act="pin"]');
+        expect(place(t).top).toBe(624);
+        t.click('[data-act="term"]');
+        expect(place(t).bottom).toBe(792);
+        // An error under the fields.
+        t.deps.addTerm.mockRejectedValueOnce(
+          withUserMessage(appError('config', 'config/glossary-duplicate', 'x')),
+        );
+        formHeight(t, FORM + 28);
+        t.click(saveButton);
+        await t.advance(0);
+        expect(place(t)).toMatchObject({ top: 792 - FORM - 28, bottom: 792 });
+        // A lower window.
+        size(1000, 500);
+        expect(place(t).bottom).toBe(492);
+        t.click(cancelButton);
+        expect(t.$('[data-act="pin"]')?.getAttribute('aria-pressed')).toBe(String(pin));
+        if (pin) expect(place(t).top).toBe(492 - FORM - 28);
+      },
+    );
+
+    it('in a viewport lower than the form, fills it: the fields scroll', async () => {
+      const { t } = await withForm();
+      size(1000, 180);
+      expect(place(t)).toMatchObject({ top: 8, bottom: 172 });
+      expect(t.$('.cn')?.style.maxHeight).toBe('164px');
+    });
+
+    it('is dragged by its own header when pinned, all of it in the viewport', async () => {
+      const { t } = await withForm({}, { pin: true });
+      const header = t.$('.fo .hd') as HTMLElement;
+      const move = (name: string, x: number, y: number) =>
+        header.dispatchEvent(
+          new PointerEvent(name, { button: 0, clientX: x, clientY: y, pointerId: 1 }),
+        );
+      move('pointerdown', 320, 240);
+      move('pointermove', 340, 2000);
+      expect(place(t)).toEqual({ x: 327, top: 792 - FORM, bottom: 792 });
+      // Escape in the middle of it: the drag is over with the header.
+      esc();
+      expect(t.$('.r')?.hasAttribute('data-drag')).toBe(false);
+      expect(place(t).x).toBe(327);
+    });
+
+    it('is as tall as the form whatever the translation behind it does', async () => {
+      const { t } = await withForm();
+      const at = place(t);
+      Object.defineProperty(t.$('.bd'), 'scrollHeight', { value: 900, configurable: true });
+      t.sent[0]?.chunk({ id: 's', delta: 'x' });
+      t.click('[data-act="again"]');
+      t.sent.at(-1)?.chunk({ id: 's', delta: '很长的译文。'.repeat(60) });
+      expect(place(t)).toEqual(at);
+      // Back, the place is picked by the translation's own height.
+      t.click(cancelButton);
+      expect(place(t).bottom - place(t).top).toBe(380);
+    });
+  });
+
+  describe('focus and selection', () => {
+    it('gives the page both back when it closes', async () => {
+      const { p } = page();
+      const input = document.body.appendChild(document.createElement('button'));
+      input.focus();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      await t.advance(0);
+      t.click('[data-act="term"]');
+      expect(document.activeElement).toBe(t.host());
+      // As a browser does when a text field takes the focus.
+      document.getSelection()?.removeAllRanges();
+      t.click(cancelButton);
+      expect(document.activeElement).toBe(input);
+      const range = document.getSelection()?.getRangeAt(0);
+      expect([range?.startOffset, range?.endOffset]).toEqual([8, 11]);
+    });
+
+    it('leaves someone who went on in the page where they are', async () => {
+      const { t, q } = await withForm();
+      const input = document.body.appendChild(document.createElement('input'));
+      input.focus();
+      snapshotOf(q, 0, 8);
+      t.click(cancelButton);
+      expect(document.activeElement).toBe(input);
+      expect(document.getSelection()?.toString()).toBe('It shows');
+    });
+
+    it.each([
+      ['cancelled', (t: Setup) => t.click(cancelButton)],
+      ['closed by the palette', (t: Setup) => t.card.close()],
+      ['disposed of', (t: Setup) => t.card.dispose()],
+    ])('gives them back when %s, before the host goes', async (_how, end) => {
+      const { t } = await withForm();
+      expect(document.activeElement).toBe(t.host());
+      document.getSelection()?.removeAllRanges();
+      end(t);
+      expect(document.activeElement).toBe(document.body);
+      expect(document.getSelection()?.toString()).toBe('map');
+    });
+
+    it.each([false, true])(
+      'a card without a selection of its own: the page’s coming back is no new one (pinned: %s)',
+      async (pin) => {
+        const { q } = page();
+        const selection = snapshotOf(q, 0, 8);
+        const t = setup();
+        t.card.open({ source: 'Text from a frame' });
+        await t.advance(0);
+        if (pin) t.click('[data-act="pin"]');
+        t.click('[data-act="term"]');
+        document.getSelection()?.removeAllRanges();
+        t.card.hideDot();
+        gesture();
+        esc();
+        expect(document.getSelection()?.toString()).toBe('It shows');
+        // What the watch makes of it.
+        await t.advance(200);
+        await dot(t, selection);
+        expect(t.view()).toBe('card');
+        expect(t.$('.st')?.textContent).toBe('Text from a frame');
+        expect(t.sent).toHaveLength(1);
+      },
+    );
+  });
+
+  describe('saving', () => {
+    const row = (t: Setup) => t.$('.dn') as HTMLElement;
+    async function added(options: Options = {}, how: { pin?: boolean } = {}) {
+      const made = await withForm(options, how);
+      type(made.t, '地图册');
+      made.t.click(saveButton);
+      await made.t.advance(0);
+      expect(formOpen(made.t)).toBe(false);
+      expect(row(made.t).hidden).toBe(false);
+      // Past the second press of a double click (below).
+      await made.t.advance(400);
+      return made;
+    }
+
+    it('saved with Enter, a click right after it counts', async () => {
+      const { t } = await withForm();
+      t.click('#g');
+      field(t).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }),
+      );
+      await t.advance(0);
+      expect(formOpen(t)).toBe(false);
+      t.click('[data-act="again"]');
+      expect(t.sent).toHaveLength(2);
+    });
+
+    it.each([
+      ['Save', saveButton],
+      ['Cancel', cancelButton],
+    ])('a double click on %s does not close the card, wherever it lands', async (_name, button) => {
+      const { t, q } = await withForm();
+      const outside = () =>
+        q.parentElement?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      t.click(button);
+      await t.advance(0);
+      expect(formOpen(t)).toBe(false);
+      await t.advance(200);
+      t.click('[data-act="close"]');
+      outside();
+      t.run();
+      expect(t.view()).toBe('card');
+      await t.advance(400);
+      outside();
+      t.run();
+      expect(t.view()).not.toBe('card');
+    });
+
+    it('sends the term and nothing to translate; "translate again" sends one request', async () => {
+      const { t } = await added();
+      expect(t.deps.addTerm.mock.calls).toEqual([
+        [{ source: 'map', target: '地图册', lang: 'zh-CN', caseSensitive: false }],
+      ]);
+      expect(row(t).textContent).toBe('已添加，之后翻译时生效重新翻译');
+      t.run(1);
+      expect(t.$('.sr[role="status"]')?.textContent).toBe('已添加，之后翻译时生效');
+      expect(t.$('.tw')?.textContent).toBe('地图');
+      expect(t.sent).toHaveLength(1);
+      t.click('[data-act="again"]');
+      expect(t.sent).toHaveLength(2);
+      expect(t.sent[1]?.payload.items[0]?.text).toBe('map');
+      expect(row(t).hidden).toBe(true);
+    });
+
+    it('"translate again" keeps the engine this card uses', async () => {
+      const { p } = page();
+      const t = setup();
+      t.card.open({ source: 'map', selection: snapshotOf(p, 8, 11) });
+      await t.advance(0);
+      t.click('[data-act="engine"]');
+      t.click('[data-id="google"]');
+      t.click('[data-act="term"]');
+      t.click(saveButton);
+      await t.advance(0);
+      t.click('[data-act="again"]');
+      expect(t.sent.at(-1)?.payload.engine).toBe('google');
+    });
+
+    it('the row stays through the words still coming, beside the translation', async () => {
+      const { t } = await withForm();
+      t.click(cancelButton);
+      await t.advance(400);
+      t.click('[data-act="again"]');
+      t.sent[1]?.chunk({ id: 's', delta: '地' });
+      t.click('[data-act="term"]');
+      t.click(saveButton);
+      await t.advance(0);
+      t.sent[1]?.chunk({ id: 's', delta: '图' });
+      t.sent[1]?.chunk(final('地图'));
+      expect(t.$('.tw')?.textContent).toBe('地图');
+      expect(row(t).hidden).toBe(false);
+      // Another look at the form does not take it away either.
+      t.click('[data-act="term"]');
+      esc();
+      expect(row(t).hidden).toBe(false);
+    });
+
+    it('the row goes with another engine, and with another text', async () => {
+      const one = await added();
+      one.t.click('[data-act="engine"]');
+      one.t.click('[data-id="google"]');
+      expect(row(one.t).hidden).toBe(true);
+      one.t.card.dispose();
+      const { t, q } = await added({}, { pin: true });
+      gesture();
+      await t.advance(500);
+      gesture();
+      await dot(t, snapshotOf(q, 0, 8));
+      expect(t.$('.st')?.textContent).toBe('It shows');
+      expect(row(t).hidden).toBe(true);
+    });
+
+    it('with its selection scrolled away the card stays where it is and shows the row', async () => {
+      const { t } = await withForm();
+      const { x, top } = place(t);
+      line(-200);
+      window.dispatchEvent(new Event('scroll'));
+      t.click(saveButton);
+      await t.advance(300);
+      expect(t.view()).toBe('card');
+      expect(place(t)).toMatchObject({ x, top });
+      expect(row(t).hidden).toBe(false);
+    });
+
+    it('Enter: its keyup finds the focus back in the page, and does nothing there', async () => {
+      const { t } = await withForm();
+      const seen: string[] = [];
+      document.addEventListener('keyup', () => seen.push('keyup'), { once: true });
+      field(t).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }),
+      );
+      await t.advance(0);
+      expect(formOpen(t)).toBe(false);
+      keyup('Enter');
+      expect(seen).toEqual([]);
+      keyup('a');
+      expect(seen).toEqual(['keyup']);
+    });
+
+    it('a refusal keeps the form; its settings button opens the glossary beside it', async () => {
+      const { t } = await withForm();
+      type(t, '地图册');
+      t.deps.addTerm.mockRejectedValueOnce(
+        withUserMessage(appError('config', 'config/glossary-duplicate', 'x')),
+      );
+      t.click(saveButton);
+      await t.advance(0);
+      expect(t.$('.fm [role="alert"]')?.textContent).toContain('已有相同原文的术语。');
+      t.click('.lk');
+      expect(t.deps.openSettings.mock.calls).toEqual([['glossary']]);
+      expect([formOpen(t), t.view(), field(t).value]).toEqual([true, 'card', '地图册']);
+    });
+
+    it('an answer that comes after the card moved on changes nothing', async () => {
+      let answer = () => {};
+      const pending = () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+      const first = await withForm();
+      first.t.deps.addTerm.mockImplementationOnce(pending);
+      first.t.click(saveButton);
+      first.t.card.open({ source: 'It shows', selection: snapshotOf(first.q, 0, 8) });
+      answer();
+      await first.t.advance(0);
+      expect(first.t.$('.st')?.textContent).toBe('It shows');
+      expect(row(first.t).hidden).toBe(true);
+      // Nor to a form opened since.
+      await first.t.advance(400);
+      first.t.click('[data-act="term"]');
+      first.t.deps.addTerm.mockImplementationOnce(pending);
+      first.t.click(saveButton);
+      first.t.card.open({ source: 'map', selection: snapshotOf(first.p, 8, 11) });
+      await first.t.advance(400);
+      first.t.click('[data-act="term"]');
+      answer();
+      await first.t.advance(0);
+      expect(formOpen(first.t)).toBe(true);
+      first.t.card.dispose();
+
+      const { t } = await withForm();
+      t.deps.addTerm.mockImplementationOnce(pending);
+      t.click(saveButton);
+      t.card.close();
+      // Folding away, there is no form to press Enter in.
+      expect(t.$('.fo')).toBeNull();
+      answer();
+      await t.advance(300);
+      t.run();
+      expect(t.host()).toBeNull();
+    });
+
+    it('is for the language shown when it opened, whatever the settings become', async () => {
+      const { t } = await withForm();
+      const shown = t.$('.fo .dir')?.textContent;
+      expect(shown).toContain('简体中文');
+      const watch = t.deps.watchConfig.mock.calls[0] as unknown as [(config: ConfigV1) => void];
+      const next = createDefaultConfig('zh-CN');
+      next.language.target = 'ja';
+      watch[0](next);
+      expect(t.$('#d')?.textContent).toContain('日本語');
+      expect(t.$('.fo .dir')?.textContent).toBe(shown);
+      type(t, '地图册');
+      t.click(saveButton);
+      expect(t.deps.addTerm).toHaveBeenCalledWith(expect.objectContaining({ lang: 'zh-CN' }));
+    });
   });
 });

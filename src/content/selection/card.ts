@@ -10,13 +10,23 @@ import {
 import { canStandIn } from '@/lib/local-translator';
 import type { EngineOptions, TranslateDisposition } from '@/lib/messaging/protocol';
 import isleTokens from '@/styles/tokens-isle.css?inline';
-import { ISLE_TAG, SELECTION_TAG } from '../dom-rules';
+import { ISLE_TAG, OWN_TAG, SELECTION_TAG } from '../dom-rules';
 import { errorText } from '../error-text';
 import { createHost } from '../host';
 import { message, type NoArgKey, uiLocale } from '../i18n';
 import { type ProbeEnv, probeTheme } from '../isle/probe';
 import { createSpring, GROW, retarget, SHRINK, snap, step } from '../isle/spring';
-import { HOST_CSS, HOST_STYLE, isOnTop, isSeen, keepPresses, layerParent, raise } from '../layer';
+import {
+  HOST_CSS,
+  HOST_STYLE,
+  isOnTop,
+  isSeen,
+  keepPresses,
+  keepTyping,
+  layerParent,
+  raise,
+} from '../layer';
+import { restoreFocus, type SavedFocus, saveFocus } from '../palette/focus';
 import type {
   SelectionRuntime,
   SelectionRuntimeDeps,
@@ -49,6 +59,7 @@ import {
 } from './request';
 import { createSpeech, type SpeechEnv } from './speech';
 import { CARD_CSS } from './styles';
+import { createTermForm, MAX_TERM_LENGTH, type TermForm, termFormCopy } from './term-form';
 
 // The selection dot and card (plan 4.3): one element that is the amber dot and, grown,
 // the card. The dot asks nothing of anyone; the card's request starts only when it opens
@@ -111,6 +122,8 @@ interface Current {
   pointer?: { x: number; y: number };
   /** No selection to follow (an iframe's text): the card sits in the upper third. */
   detached: boolean;
+  /** Whether it can become a glossary term: short enough, and text of the page's own. */
+  term: boolean;
   detected?: DetectedLanguages;
 }
 
@@ -127,6 +140,8 @@ const HOVER_MS = 300;
 const FOLD_MS = 170;
 const RADIUS = 14;
 const HEADER = 40;
+/** The term form before anything is measured. */
+const FORM_HEIGHT = 206;
 const LIST_ROW = 34;
 /** List header (28) + footer (24) + padding (10). */
 const LIST_CHROME = 62;
@@ -160,6 +175,7 @@ const PATH = {
   copied: 'M3.5 8.4l3 3 6-6.4',
   speak:
     'M2.8 6.2h2.4L8.6 3.4v9.2L5.2 9.8H2.8zM10.8 6a2.8 2.8 0 0 1 0 4M12.6 4.2a5.3 5.3 0 0 1 0 7.6',
+  term: 'M12.8 11.1H4.5a1.3 1.3 0 0 0 0 2.4h8.3v-11H4.6a1.4 1.4 0 0 0-1.4 1.4v8.4M8.1 4.9v3.6M6.3 6.7h3.6',
   stop: 'M6.1 4.5h3.8a1.6 1.6 0 0 1 1.6 1.6v3.8a1.6 1.6 0 0 1-1.6 1.6H6.1a1.6 1.6 0 0 1-1.6-1.6V6.1a1.6 1.6 0 0 1 1.6-1.6z',
   // The open strokes take no fill: filling the path fills only the pin's head.
   pin: 'M5.2 2.5h5.6M6.3 2.5v4.1L4.4 9.2h7.2L9.7 6.6V2.5zM8 9.2v4.3',
@@ -191,6 +207,12 @@ function sameRange(a: Range | undefined, b: Range | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+/** In one of our translations: no source text of the page's. */
+function inTranslation(node: Node | null): boolean {
+  for (let at = node; at; at = at.parentNode) if (at.nodeName === OWN_TAG) return true;
+  return false;
 }
 
 /** The page isle's host: a direct child of <html> only (a page can put an `et-isle` anywhere). */
@@ -245,7 +267,9 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   const configRead = deps.getConfig().then(
     (value) => {
       config ??= value;
-      if (els) renderHeader();
+      if (!els) return;
+      renderHeader();
+      renderFooter();
     },
     () => {
       // Unreadable: no language gate, the configured engine is the background's.
@@ -323,6 +347,15 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   let tipHideTimer: ReturnType<typeof setTimeout> | undefined;
   let tipClearTimer: ReturnType<typeof setTimeout> | undefined;
   let tipHiddenAt = Number.NEGATIVE_INFINITY;
+
+  /** The term form, in place of the translation while it is open. */
+  let form: TermForm | undefined;
+  /** What the page had when the form took the focus. */
+  let saved: SavedFocus = { element: null };
+  /** The last click on one of its buttons: a double click's second press is not for what is there by then. */
+  let formClickAt = Number.NEGATIVE_INFINITY;
+  /** A term was saved from this card since its last request. */
+  let termAdded = false;
 
   /** The translation shown so far, in paragraphs; appended to while it streams. */
   let shown = '';
@@ -447,10 +480,23 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       chevron,
     );
     const content = node('div');
-    const inner = node('div', { class: 'bi' }, sourceLine, content);
+    // Beside the translation, not in it: the next streamed words would take it away.
+    const again = button('bt', 'again');
+    again.textContent = message('card.retranslate');
+    const added = node(
+      'div',
+      { class: 'dn', hidden: '' },
+      icon(14, PATH.check, { 'stroke-width': '1.7' }),
+      node('span', {}, message('card.termAdded')),
+      again,
+    );
+    const inner = node('div', { class: 'bi' }, sourceLine, content, added);
     const body = node('div', { class: 'bd' }, inner);
     const copy = button('ib', 'copy', { 'data-tip': 'down' });
     const speak = button('ib', 'speak', { 'data-tip': 'down', 'aria-pressed': 'false' });
+    const copyText = termFormCopy();
+    const term = button('ib', 'term', { 'data-tip': 'down', 'aria-label': copyText.title });
+    term.append(icon(16, PATH.term));
     const pinButton = button('ib', 'pin', { 'data-tip': 'down', 'aria-pressed': 'false' });
     const pinIcon = icon(16, PATH.pin);
     const pinPath = pinIcon.firstElementChild as SVGPathElement;
@@ -465,6 +511,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       { class: 'ft' },
       copy,
       speak,
+      term,
       node('span', { class: 'fs' }),
       pinButton,
       close,
@@ -510,8 +557,11 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       sourceText,
       phoneticText,
       content,
+      added,
       copy,
       speak,
+      term,
+      copyText,
       pin: pinButton,
       pinPath,
       close,
@@ -552,6 +602,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     element.setAttribute('lang', uiLocale());
     adoptStyles(shadow);
     keepPresses(shadow);
+    keepTyping(shadow);
     host = element;
     els = build(shadow);
     if (reduce) els.root.setAttribute('data-rm', '');
@@ -850,18 +901,25 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     els.zone.style.top = `${round2(center.y - ZONE_RADIUS)}px`;
   }
 
-  /** Content height without the limit: the card minus the body's visible part plus all of it. */
+  /**
+   * Content height without the limit: the card minus the scrolling part's visible height plus
+   * all of it. That part is the body, or the form's fields (the body is hidden then).
+   */
   function measure() {
     if (!els || view === 'gone') return;
     const { card, body } = els;
-    const measured = Math.ceil(card.offsetHeight - body.clientHeight + body.scrollHeight);
-    const next = measured > 0 ? measured : estimateHeight(current?.source.length ?? 0);
+    const part = form?.fields ?? body;
+    const measured = Math.ceil(card.offsetHeight - part.clientHeight + part.scrollHeight);
+    const rough = form ? FORM_HEIGHT : estimateHeight(current?.source.length ?? 0);
+    const next = measured > 0 ? measured : rough;
     els.body.toggleAttribute(
       'data-more',
       body.scrollHeight - body.scrollTop - body.clientHeight > 4,
     );
     if (next === natural) return;
     natural = next;
+    // An error under the fields: the buttons below it stay in the viewport.
+    if (form && !drag) keepIn();
     if (view === 'card' && !closing && !drag) aim(GROW);
   }
 
@@ -1078,13 +1136,14 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
 
   function renderBody() {
     if (!els || !current) return;
-    const { sourceLine, sourceText, phoneticText, content } = els;
+    const { sourceLine, sourceText, phoneticText, content, added } = els;
     if (sourceText.textContent !== current.source) sourceText.textContent = current.source;
     // The selected text is in its own language; unknown when the detection is unsure.
     setAttr(sourceText, 'lang', reliableLanguage(current.detected) ?? '');
     renderPhonetic(phoneticText);
     setAttr(sourceText, 'aria-expanded', String(sourceOpen));
     sourceLine.toggleAttribute('data-open', sourceOpen);
+    added.hidden = !termAdded;
     if (status === 'loading') {
       textWrap = undefined;
       shown = '';
@@ -1133,7 +1192,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
 
   function renderFooter() {
     if (!els) return;
-    const { copy, speak, pin: pinButton, pinPath } = els;
+    const { copy, speak, term, pin: pinButton, pinPath } = els;
     const canCopy = status === 'done' && disposition === 'translated' && !!text;
     setAttr(copy, 'aria-disabled', String(!canCopy));
     setAttr(copy, 'aria-label', message(copied ? 'card.copied' : 'card.copy'));
@@ -1152,6 +1211,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     setIcon(speak, speaking ? 'stop' : 'speak', () =>
       speaking ? icon(16, PATH.stop, SOLID) : icon(16, PATH.speak),
     );
+    // Not without the language the term would be for (the config is still being read).
+    term.hidden = !(current?.term && targetLanguage());
     setAttr(pinButton, 'aria-pressed', String(pinned));
     setAttr(pinButton, 'aria-label', message(pinned ? 'card.unpin' : 'card.pin'));
     setAttr(pinPath, 'fill', pinned ? 'currentColor' : 'none');
@@ -1301,6 +1362,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     disposition = 'translated';
     phonetic = undefined;
     copied = false;
+    termAdded = false;
     speech.stop();
     if (els) els.body.scrollTop = 0;
     const args = {
@@ -1375,18 +1437,28 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     const rect = snapshot?.rect ?? { left: 0, top: 0, right: 0, bottom: 0 };
     const anchor = snapshot?.anchor ?? { x: 0, y: 0 };
     const released = snapshot?.pointer;
+    const range = snapshot?.range;
     const pointerAt =
       released && Number.isFinite(released.x) && Number.isFinite(released.y)
         ? { x: released.x, y: released.y }
         : undefined;
     return {
       source,
-      range: snapshot?.range,
+      range,
       rect,
       anchor,
       loose: !!pointerAt && pointerAt.x === anchor.x && pointerAt.y === anchor.y,
       pointer: pointerAt,
       detached: !snapshot,
+      term:
+        source.length >= MIN_SOURCE_LENGTH &&
+        source.length <= MAX_TERM_LENGTH &&
+        // A selection may end where a translation starts, holding none of it.
+        !(
+          range &&
+          (inTranslation(range.startContainer) ||
+            (range.endOffset > 0 && inTranslation(range.endContainer)))
+        ),
     };
   }
 
@@ -1482,6 +1554,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
    */
   function close(remember = true) {
     if (view === 'gone' || closing) return;
+    dropForm();
     requests.cancel();
     speech.stop();
     clearSpeechFailed();
@@ -1600,49 +1673,145 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   function togglePin() {
     if (view !== 'card' || closing) return;
     if (!pinned) {
-      const rect = cardRect();
+      const { x, y } = cardRect();
       pinned = true;
-      const kept = clampPinned(rect.x, rect.y, rect.w, viewport);
-      pin = { x: kept.x, y: kept.y };
-      if (placement) placement = { ...placement, maxH: kept.maxH };
+      pin = { x, y };
+      keepIn();
     } else {
       pinned = false;
-      const at = current && locate(current);
-      if (current && at && !isOutOfView(at.rect, viewport)) {
-        // Scrolled while pinned: the dot (and so the card's corner) moves with it.
-        Object.assign(current, at);
-        placement = placeFor(at.rect);
-        left = false;
-      } else if (pin && placement) {
-        // Nothing left to follow: it stays where it is.
-        placement = { ...placement, x: pin.x, y: pin.y, side: 'fixed' };
-        left = true;
-      }
-      pin = undefined;
+      letGo();
     }
     renderAll();
     aim(GROW);
   }
 
+  /** Keeps a card that follows nothing inside the viewport: where it is, or put at `at`. */
+  function keepIn(at = pin ?? placement, w = cardWidth(viewport)) {
+    if (!placement || !at) return;
+    // The form never needs scrolling where the viewport has room for all of it.
+    const kept = clampPinned(at.x, at.y, w, viewport, form && natural);
+    placement = { ...placement, w, ...kept };
+    if (pin) pin = { x: kept.x, y: kept.y };
+    sizeCard();
+  }
+
+  /** The card is no longer held where it was put: back beside its selection if that shows. */
+  function letGo() {
+    const at = current && locate(current);
+    if (current && at && !isOutOfView(at.rect, viewport)) {
+      // Scrolled meanwhile: the dot (and so the card's corner) moves with it.
+      Object.assign(current, at);
+      placement = placeFor(at.rect);
+      left = false;
+    } else if (placement) {
+      // Nothing left to follow: it stays where it is.
+      placement = { ...placement, ...pin, side: 'fixed' };
+      left = true;
+    }
+    pin = undefined;
+  }
+
   function applyDrag() {
     dragFrame = 0;
     if (!drag || !dragTo || !placement) return;
-    const kept = clampPinned(
-      drag.x0 + dragTo.x - drag.sx,
-      drag.y0 + dragTo.y - drag.sy,
-      placement.w,
-      viewport,
-    );
-    pin = { x: kept.x, y: kept.y };
-    if (kept.maxH !== placement.maxH) {
-      placement = { ...placement, maxH: kept.maxH };
-      if (els) els.card.style.maxHeight = `${kept.maxH}px`;
-    }
+    keepIn({ x: drag.x0 + dragTo.x - drag.sx, y: drag.y0 + dragTo.y - drag.sy }, placement.w);
     const goal = target();
     snap(springs.X, goal.x);
     snap(springs.Y, goal.y);
     retarget(springs.H, goal.h, GROW);
     kick();
+  }
+
+  // ---- The term form ------------------------------------------------------------------------
+
+  /**
+   * The form takes the card over, which stays where it is (docs/plans/selection-glossary.md): it
+   * follows its selection no longer, so nothing the page does takes away what is being typed.
+   */
+  function openForm() {
+    const lang = targetLanguage();
+    if (!els || !current?.term || !lang || !placement || form) return;
+    const { root, card, direction } = els;
+    // A selection still being checked is too late.
+    detectToken += 1;
+    speech.stop();
+    clearSpeechFailed();
+    setList(false);
+    hideTip();
+    renderFooter();
+    const { x, y, h } = cardRect();
+    // Above its selection or at the bottom, the card grows upward: its bottom edge stays.
+    const up = !pin && (placement.side === 'above' || placement.side === 'over');
+    const languages = direction.cloneNode(true) as Element;
+    languages.removeAttribute('id');
+    saved = saveFocus(doc);
+    form = createTermForm({
+      win,
+      node,
+      trusted,
+      copy: els.copyText,
+      source: current.source,
+      lang,
+      direction: languages,
+      addTerm: deps.addTerm,
+      openSettings: () => deps.openSettings('glossary'),
+      onSaved: () => leaveForm(true),
+      onCancel: () => leaveForm(),
+      onResize: measure,
+    });
+    draggable(form.header);
+    form.element.addEventListener('click', (event) => {
+      if ((event.target as Element).nodeName === 'BUTTON') formClickAt = now();
+    });
+    card.append(form.element);
+    card.setAttribute('aria-labelledby', 't');
+    root.setAttribute('data-form', '');
+    if (!pin) {
+      placement = { ...placement, side: 'fixed' };
+      left = true;
+    }
+    measure();
+    keepIn({ x, y: up ? y + h - natural : y });
+    aim(GROW);
+    form.focus();
+  }
+
+  /** Whether the focus is in the card, also where the host is inside a page's shadow root. */
+  const hasFocus = () =>
+    !!host && (host.getRootNode() as Document | ShadowRoot).activeElement === host;
+
+  /** Takes the form out, and gives the page its focus and selection back if the card has them. */
+  function dropForm() {
+    if (!form || !els) return;
+    form.end();
+    // Someone who went on in the page stays there.
+    const held = hasFocus();
+    form.element.remove();
+    form = undefined;
+    drag = undefined;
+    els.root.removeAttribute('data-drag');
+    els.root.removeAttribute('data-form');
+    els.card.setAttribute('aria-labelledby', 'd');
+    if (!held) return;
+    // The page's selection coming back is no new selection.
+    quietUntil = now() + QUIET_MS;
+    restoreFocus(doc, saved);
+  }
+
+  /** Back to the translation, beside its selection again unless pinned; it never closes here. */
+  function leaveForm(added = false) {
+    if (!form) return;
+    dropForm();
+    if (added) termAdded = true;
+    renderBody();
+    // The translation's own height, before a place is picked for it.
+    measure();
+    if (!pin) letGo();
+    renderAll();
+    aim(GROW);
+    // Hidden, the body lost its place: the row just added, or the words still coming.
+    if (els && (added || caret)) els.body.scrollTop = els.body.scrollHeight;
+    if (added) announce(message('card.termAdded'));
   }
 
   // ---- Tip --------------------------------------------------------------------------------
@@ -1844,7 +2013,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       sourceOpen = !sourceOpen;
       renderBody();
       measure();
-    } else if (action === 'retry') translate();
+    } else if (action === 'retry' || action === 'again') translate();
+    else if (action === 'term') openForm();
     else if (action === 'settings') {
       close();
       deps.openSettings();
@@ -1862,10 +2032,13 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     const target = event.target as Node | null;
     // The translation itself stays selectable; the body's scrollbar stays draggable.
     if (target && els && (textWrap?.contains(target) || target === els.body)) return;
+    // The form's fields take the focus and the caret.
+    if (target?.nodeName === 'INPUT') return;
     event.preventDefault();
   };
+  const formClicked = () => now() - formClickAt < QUIET_MS;
   const onClick = (event: Event) => {
-    if (!trusted(event)) return;
+    if (!trusted(event) || formClicked()) return;
     const target = (event.target as Element | null)?.closest?.('[data-act]') as HTMLElement | null;
     if (!target || (target as HTMLButtonElement).disabled) return;
     act(target.getAttribute('data-act') ?? '', target);
@@ -1891,8 +2064,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     if (!onDot(pointer)) armed = true;
   };
   const onPointerDownOutside = (event: PointerEvent) => {
-    if (!host || !trusted(event) || event.composedPath().includes(host)) return;
-    if (view === 'card' && !pinned && !closing) close();
+    if (!host || !trusted(event) || event.composedPath().includes(host) || formClicked()) return;
+    if (view === 'card' && !pinned && !closing && !form) close();
     else if (view === 'dot' && !closing) close();
   };
   /** The user's own release (pointer or key) outside the card: a selection they made. */
@@ -1900,6 +2073,22 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     if (!trusted(event) || (host && event.composedPath().includes(host))) return;
     gestureAt = now();
   };
+  /** Escape with the form open: back to the translation, which the next press closes. */
+  function onFormEscape(event: KeyboardEvent) {
+    // The input method's own: it drops the word being composed.
+    if (event.isComposing || event.keyCode === 229) return;
+    const top = !!host && isOnTop(host);
+    if (hasFocus() || (container && top)) {
+      // Saving, too: the browser would close the dialog that holds the card.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) swallowKey(win, event.code || event.key);
+    } else if (!top) {
+      // Meant for the page's dialog over the card.
+      return;
+    }
+    if (!event.repeat && !form?.saving()) leaveForm();
+  }
   const onKeyDown = (event: KeyboardEvent) => {
     // Only closes; the page still sees the key, unless it would close what holds the card too.
     if (event.key !== 'Escape' || !trusted(event) || view === 'gone' || closing) return;
@@ -1907,6 +2096,12 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       drop();
       return;
     }
+    if (form) {
+      onFormEscape(event);
+      return;
+    }
+    // Held since it closed the form: one press, one layer.
+    if (event.repeat) return;
     if (container && view === 'card' && host && isOnTop(host)) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1928,11 +2123,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       return;
     }
     if (placement && (pin || left)) {
-      const { x, y } = pin ?? placement;
-      const w = cardWidth(viewport);
-      const kept = clampPinned(x, y, w, viewport);
-      placement = { ...placement, w, ...kept };
-      if (pin) pin = { x: kept.x, y: kept.y };
+      keepIn();
     } else if (!current || current.detached) placement = placeDetached(natural, viewport);
     else {
       const at = locate(current);
@@ -1978,6 +2169,13 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     drag = undefined;
     els?.root.removeAttribute('data-drag');
   };
+  /** A pinned card moves by this header: its own, or the form's. */
+  function draggable(header: HTMLElement) {
+    header.addEventListener('pointerdown', onHeaderDown);
+    header.addEventListener('pointermove', onHeaderMove);
+    header.addEventListener('pointerup', onHeaderUp);
+    header.addEventListener('pointercancel', onHeaderUp);
+  }
   const onBodyScroll = () => {
     if (!els) return;
     const { body } = els;
@@ -2009,12 +2207,9 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     els.zone.addEventListener('click', onZoneClick);
     els.zone.addEventListener('pointerenter', onZoneEnter);
     els.zone.addEventListener('pointerleave', onZoneLeave);
-    els.header.addEventListener('pointerdown', onHeaderDown);
-    els.header.addEventListener('pointermove', onHeaderMove);
-    els.header.addEventListener('pointerup', onHeaderUp);
-    els.header.addEventListener('pointercancel', onHeaderUp);
+    draggable(els.header);
     els.body.addEventListener('scroll', onBodyScroll, { passive: true });
-    for (const target of [els.engine, els.copy, els.speak, els.pin, els.close]) {
+    for (const target of [els.engine, els.copy, els.speak, els.term, els.pin, els.close]) {
       target.addEventListener('pointerenter', onTipIn);
       target.addEventListener('pointerleave', onTipOut);
       target.addEventListener('pointerdown', onTipPress);
@@ -2050,6 +2245,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     showDot(snapshot) {
       if (disposed || quiet() || isOwn(snapshot.range)) return;
       dropUnseen();
+      // A term is being typed: the user may select in the page meanwhile, to copy from it.
+      if (form) return;
       // Judged now: `selectionchange` also fires for a page script moving the selection.
       const gesture = now() - gestureAt <= GESTURE_MS;
       const source = sourceOf(snapshot);
@@ -2112,6 +2309,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       // The card's own text (its translation is selectable): never translated again.
       if (disposed || isOwn(selection?.range)) return;
       dropUnseen();
+      leaveForm();
       detectToken += 1;
       const source = selection ? sourceOf(selection) : given;
       dismissed = undefined;
@@ -2135,14 +2333,15 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       detectFor(current);
       openCard();
     },
-    close() {
-      if (disposed) return;
+    close(args) {
+      if (disposed || (form && args?.noSelection)) return;
       close();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       detectToken += 1;
+      dropForm();
       unpark();
       requests.dispose();
       speech.stop();

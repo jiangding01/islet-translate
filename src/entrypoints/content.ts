@@ -59,8 +59,8 @@ export default defineContentScript({
           getURL: (file) => browser.runtime.getURL(file as '/page-runtime.js'),
           importModule: (url) => import(/* @vite-ignore */ url),
         });
-    const openSettings = () => {
-      send('options.open', { page: 'services' }).catch(() => {
+    const openSettings = (page: 'services' | 'glossary' = 'services') => {
+      send('options.open', { page }).catch(() => {
         // Background unreachable: nothing more to do from the page.
       });
     };
@@ -97,6 +97,11 @@ export default defineContentScript({
           listEngines,
           detectLanguage: (text) => browser.i18n.detectLanguage(text),
           openSettings,
+          // Not through `send`: its type is the palette's allow-list.
+          addTerm: async (entry) => {
+            const result = await sendMessage('glossary.add', entry);
+            if (!result.ok) throw result.error;
+          },
         },
         read: () => readSelection(document),
         hasFocus: () => document.hasFocus(),

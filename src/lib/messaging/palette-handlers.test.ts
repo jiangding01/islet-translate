@@ -36,17 +36,22 @@ describe('options.open', () => {
     expect(deps.openOptionsPage).toHaveBeenCalledOnce();
   });
 
-  it('opens the services page when asked, and nothing for another page (M4-E2)', async () => {
+  it('opens the services or glossary page when asked, and nothing for another page', async () => {
     const { deps, handlers } = setup();
     expect(await handlers['options.open'](TOP, { page: 'services' })).toEqual({
       ok: true,
       data: null,
     });
     expect(deps.openOptionsPage).toHaveBeenLastCalledWith('services');
-    for (const page of ['general', 'glossary', '', null, 1]) {
+    expect(await handlers['options.open'](TOP, { page: 'glossary' })).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(deps.openOptionsPage).toHaveBeenLastCalledWith('glossary');
+    for (const page of ['general', 'styles', '', null, 1]) {
       expect(await handlers['options.open'](TOP, { page })).toMatchObject(REJECTED);
     }
-    expect(deps.openOptionsPage).toHaveBeenCalledOnce();
+    expect(deps.openOptionsPage).toHaveBeenCalledTimes(2);
   });
 
   it('without a page, opens the options page as before', async () => {

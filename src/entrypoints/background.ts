@@ -69,7 +69,8 @@ export default defineBackground(() => {
     handle(() => ({ version: browser.runtime.getManifest().version })),
   );
   // Config writes are accepted from extension pages only, never from content scripts, but for
-  // the captions switch in YouTube's player.
+  // the captions switch in YouTube's player; so are glossary writes, but for the one entry the
+  // selection card adds.
   onMessage('config.patch', ({ data, sender }) => config['config.patch'](sender, data));
   onMessage('config.reset', ({ data, sender }) => config['config.reset'](sender, data));
   onMessage('captions.setEnabled', ({ data, sender }) =>
@@ -78,6 +79,7 @@ export default defineBackground(() => {
   onMessage('glossary.change', ({ data, sender }) =>
     glossaryHandlers['glossary.change'](sender, data),
   );
+  onMessage('glossary.add', ({ data, sender }) => glossaryHandlers['glossary.add'](sender, data));
   onMessage('secrets.set', ({ data, sender }) => admin['secrets.set'](sender, data));
   onMessage('secrets.status', ({ sender }) => admin['secrets.status'](sender));
   onMessage('provider.test', ({ data, sender }) => admin['provider.test'](sender, data));
@@ -151,11 +153,11 @@ export default defineBackground(() => {
   );
   // The palette's two narrow messages: top frame of a tab only, read or navigate only.
   const palette = createPaletteHandlers({
-    // `openOptionsPage` takes no hash: the services page (the only one the handler lets
-    // through) is a new tab each time, as the popup does.
+    // `openOptionsPage` takes no hash: a named page (the handler lets two through) is a new
+    // tab each time, as the popup does.
     openOptionsPage: async (page) => {
       if (page)
-        await browser.tabs.create({ url: `${browser.runtime.getURL('/options.html')}#services` });
+        await browser.tabs.create({ url: `${browser.runtime.getURL('/options.html')}#${page}` });
       else await browser.runtime.openOptionsPage();
     },
     getAllCommands: () => browser.commands.getAll(),

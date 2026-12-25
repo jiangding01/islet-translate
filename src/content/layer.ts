@@ -184,3 +184,26 @@ export function keepPresses(shadow: ShadowRoot): void {
   const stop = (event: Event) => event.stopPropagation();
   for (const type of PRESSES) shadow.addEventListener(type, stop, { passive: true });
 }
+
+/** Keys, text input, the clipboard and input methods. */
+const TYPING = [
+  'keydown',
+  'keypress',
+  'keyup',
+  'beforeinput',
+  'input',
+  'paste',
+  'copy',
+  'cut',
+  'compositionstart',
+  'compositionupdate',
+  'compositionend',
+];
+
+/**
+ * What is typed into our text fields stops at the shadow root too: the page's shortcuts see none
+ * of it (one listening in the capture phase still learns that a key was pressed).
+ */
+export function keepTyping(shadow: ShadowRoot): void {
+  for (const type of TYPING) shadow.addEventListener(type, (event) => event.stopPropagation());
+}
