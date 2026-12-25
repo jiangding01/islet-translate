@@ -74,7 +74,7 @@ Islet Translate is not in a web store yet. There are three ways to install it.
 
 **From a GitHub Release**
 
-1. Open the [Releases](https://github.com/jiangding01/islet-translate/releases) page and download `Islet-Translate-v<version>-chrome.zip` (for example `Islet-Translate-v0.8.1-chrome.zip`) from the latest release.
+1. Open the [Releases](https://github.com/jiangding01/islet-translate/releases) page and download `Islet-Translate-v<version>-chrome.zip` (for example `Islet-Translate-v0.8.2-chrome.zip`) from the latest release.
 2. Unzip it, open `chrome://extensions`, turn on Developer mode, and choose **Load unpacked**, then select the unzipped folder.
 3. Optional: each release also has a `.sha256` file. Run `sha256sum -c Islet-Translate-v<version>-chrome.zip.sha256` next to the zip (on macOS, `shasum -a 256 -c`) to check the download.
 
@@ -379,6 +379,7 @@ Unit tests sit next to the source they cover and are named `*.test.ts`.
 | ✅ Done | M5 Bilingual YouTube captions: uploaded and automatic captions, and the button in the player |
 | ✅ Done | v0.8.0 as a GitHub Release |
 | ✅ Done | v0.8.1 as a GitHub Release: fixes only |
+| ✅ Done | v0.8.2 as a GitHub Release: fixes only |
 | Later | Article refinement, vocabulary list, bilingual export |
 | Later | M6 TikTok and subtitle files |
 | Later | M7 optional polish |

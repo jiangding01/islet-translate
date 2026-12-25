@@ -6,6 +6,13 @@
 
 ## [未发布]
 
+## [0.8.2] - 2026-12-25
+
+### 本版要点
+- 输入框翻译更稳妥：按下快捷键后马上换到另一个输入框，那里的内容不再被误发、误改；点「还原」后接着打的字不再被覆盖；输入框变成只读后也不再写入。
+- 组合 emoji 保持完整：👩‍💻、👨‍👩‍👧 翻译和润色时不再被拆成几个；波斯语、印地语等文字里影响字形的连接符也会保留。
+- 术语只改大小写也生效：把 `github` 指定为 `GitHub` 后，单独成段的标题、链接和划词卡片都会按你写的显示。
+
 ### 修复
 - 按下输入翻译或润色的快捷键后马上点进另一个输入框，不再把那个框里的内容发出去、替换成译文；这次操作会直接取消（#139）。
 - 点「还原」后立刻接着打字，刚打的字不再被原文覆盖（#139）。
@@ -430,7 +437,8 @@
 ### 文档
 - 2026-11-12：整理分模块技术方案 `docs/design/00–15`，把前期逆向研究资料归档。
 
-[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.8.1...HEAD
+[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/jiangding01/islet-translate/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/jiangding01/islet-translate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jiangding01/islet-translate/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jiangding01/islet-translate/compare/v0.6.0...v0.7.0
