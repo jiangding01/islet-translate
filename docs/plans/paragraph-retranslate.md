@@ -2,7 +2,7 @@
 
 > 来源：路线图 [`2026-12-20-greenfield-design-and-roadmap.md`](../reviews/2026-12-20-greenfield-design-and-roadmap.md) 第 3 节第 4 项；[`2026-12-25-gpt-review-verification.md`](../reviews/2026-12-25-gpt-review-verification.md) 第 3 节「建议做」第 2 项。
 > 原型：[译屿界面原型](https://claude.ai/artifact/GJTgsP7SFHmhP6M2SczwTp)的「单段重新翻译」页（`ParagraphRedo.dc.html`，A 区可点）。
-> 状态：用户 2026-12-25 批准，已实现，见文末「实施记录」。
+> 状态：用户 2026-12-25 批准，已实现（#142），见文末「实施记录」。
 
 ## 目标
 
