@@ -126,7 +126,7 @@ export function hasRoomBelow({ kind, root, seg }: Unit, win: Window): boolean {
   const style = win.getComputedStyle(root);
   const { display, fontSize, textOverflow, whiteSpace } = style;
   if (whiteSpace !== 'nowrap' || textOverflow !== 'ellipsis') return false;
-  if (/^inline|flex|grid/.test(display)) return false;
+  if (/^(?:inline|flex|grid)/.test(display)) return false;
   // The old flex box, a row unless told otherwise: the translation would go beside the title.
   if (display === '-webkit-box' && style.webkitBoxOrient !== 'vertical') return false;
   // A sidebar folded to its icons: one character to a line.
