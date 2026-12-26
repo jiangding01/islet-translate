@@ -49,6 +49,7 @@
 4. 单行标题也能翻译（文章列表、目录等被网站锁成单行的标题，用户 2026-12-20 提出）：已完成（#144），方案 [`docs/plans/single-line-titles.md`](docs/plans/single-line-titles.md)。放行规则在 `src/content/single-line.ts`，只判定一次、之后不重判，改规则前先读方案里的「实施记录」和 known-issues 第 3 节「单行标题」。
 5. GPT 审查里值得做的两项新功能：划词加入术语库已完成（#141，方案 [`docs/plans/selection-glossary.md`](docs/plans/selection-glossary.md)）；单段重新翻译与换引擎已完成（#142，方案 [`docs/plans/paragraph-retranslate.md`](docs/plans/paragraph-retranslate.md)）。同一主题批次已随 v0.9.0 发布，下一主题待用户定。
 6. 仍有效的已知限制与后续项（按住 Ctrl 手势、冷却计时、流式思维链缺口、观察项等）见 [`docs/known-issues.md`](docs/known-issues.md)，动到相关代码前先读。
+7. 译文排版的两处小优化（整段斜体的中文改正体、中英文之间自动留白，用户 2026-12-26 同意记录）：等单行标题翻译试用完，和试用中发现的问题合成一批，先出方案；取舍与依据见 [`docs/known-issues.md`](docs/known-issues.md) 第 5 节。
 
 ## 5. 坑与注意事项
 - **改 content（常驻引导层、监听、按需模块的 loader）前先评估体积**：上限 8 KB、余约 0.08 KB。超了先问「这段代码是不是每个网页都得跑」，能按需、按站点加载就挪走，确实不行才请用户批准，一次提到整数 KB。其余包不用为体积精简代码；但新增运行时依赖，或一次改动让某个包变大四分之一以上，要先告诉用户。
