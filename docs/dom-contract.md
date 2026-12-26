@@ -30,6 +30,6 @@
 ## 不在约定里（可能随时改变，不要依赖）
 
 - YouTube 双语字幕显示时播放器上的 `data-et-captions` 属性，以及字幕层、播放器按钮 `data-et` 的取值。
-- `data-et-s`（译文样式：`faded`、`underline`、`highlight` 等）、`data-et-host`（宿主是否深色）、`data-et-unclamp`（解除行数截断）、`data-et-flow`（只看译文时译文与列表符号等同行）。
+- `data-et-s`（译文样式：`faded`、`underline`、`highlight` 等）、`data-et-host`（宿主是否深色）、`data-et-unclamp`（解除行数截断）、`data-et-flow`（只看译文时译文与列表符号、标题旁边的日期等同行）、`data-et-line`（被网站锁成单行的标题下面的译文，自己换行）。
 - 只看译文时写到原文元素上的内联 `style`（把 margin、padding、宽高等钉成像素或百分比，以及 `--et-mk`、`--et-bf`、`--et-bl`、`--et-af`、`--et-al` 几个变量），以及 `et-tr` 上的 CSS 变量（`--et-fs`、`--et-lh`、`--et-ls`、`--et-ws`）和 `dir="auto"`。
 - 注入的样式表内容、动画。

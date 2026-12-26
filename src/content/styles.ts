@@ -1,9 +1,14 @@
+import { FORMULA } from './dom-rules';
+
 // The one stylesheet injected into pages. Specificity is raised by repeating the
 // attribute; only display, margin, decoration, background, opacity and font-size
 // are set (plus, in translation-only, the line height and text spacing the zeroed root
 // would otherwise pass down), everything else is inherited from the host so
 // translations read native. One exception: an inline translation may always wrap, or a
 // nowrap tooltip near the edge would grow until the page scrolls sideways.
+// Below a title pinned to one line (`data-et-line`) a translation wraps too, copies of the
+// page's own nowrap links included, and takes no part in the title's width: what sits beside
+// the title stays where it is.
 // Translation-only holds while the translation is there (`:has`): one the page threw away
 // must not leave an empty paragraph, not even when nobody is left to put it back.
 
@@ -11,9 +16,15 @@
 // contract for tools that read the DOM without CSS (docs/dom-contract.md).
 export const STYLE_ATTR = 'data-et';
 
+/** Copied into a translation as they are: code and formulas keep their own line breaking. */
+const KEPT = `code,kbd,samp,var,${FORMULA}`;
+
 const CSS = `
 et-tr[data-et-s][data-et-s]{display:block;margin:.25em 0 0;padding:0;border:0;font:inherit;color:inherit;text-align:inherit}
 et-tr[data-et-s][data-et-inline]{display:inline;margin:0 0 0 .3em;text-wrap-mode:wrap}
+et-tr[data-et-s][data-et-line]{text-wrap-mode:wrap;overflow-wrap:break-word}
+et-tr[data-et-line] :not(:is(${KEPT}),:is(${KEPT}) *){text-wrap-mode:wrap!important}
+:not([data-et-only])>et-tr[data-et-s][data-et-line]{box-sizing:border-box;inline-size:0;min-inline-size:100%}
 et-tr[data-et-s="faded"][data-et-s]{opacity:.72}
 et-tr[data-et-s="faded"][data-et-host="dark"]{opacity:.78}
 et-tr[data-et-s="underline"][data-et-s]{text-decoration:underline dotted 1px oklch(0.52 0.12 60 / .7);text-underline-offset:.28em;text-decoration-skip-ink:none}
@@ -29,6 +40,7 @@ et-tr[data-et-state="skipped"][data-et-host="dark"]{color:oklch(0.7 0.012 75)}
 et-tr[data-et-state="error"] button{all:unset;cursor:pointer;margin-left:.4em;padding:0 3px;border-radius:4px;text-decoration:underline;text-underline-offset:3px}
 et-tr[data-et-state="error"] button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 et-tr[data-et-state="loading"][data-et-state]{display:inline-block;box-sizing:border-box;width:.5em;height:.5em;margin:0 0 0 .3em;padding:0;border:0;border-radius:50%;background:oklch(0.52 0.12 60);vertical-align:.1em;contain:layout style paint;pointer-events:none;animation:et-breathe 1.2s ease-in-out infinite}
+et-tr[data-et-state="loading"][data-et-state][data-et-line]{display:block;margin:.5em 0}
 et-tr[data-et-state="loading"][data-et-host="dark"]{background:oklch(0.82 0.15 78)}
 @keyframes et-breathe{0%,100%{opacity:.3}50%{opacity:1}}
 @media (prefers-reduced-motion:reduce){et-tr[data-et-state="loading"][data-et-state]{animation:none;opacity:.7}}

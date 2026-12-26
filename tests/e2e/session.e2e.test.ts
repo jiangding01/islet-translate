@@ -294,7 +294,7 @@ describe('session', () => {
     h.assertNoErrors();
   });
 
-  it('adds no translation where the author pinned one line, and translates the rest', async () => {
+  it('adds no translation where one line has no room to grow, and translates the rest', async () => {
     await h.openPage('layout-safety.html');
     await h.tell('page.toggle');
     await waitFor(
@@ -304,15 +304,15 @@ describe('session', () => {
     await waitFor(
       () =>
         h.evaluate<boolean>(
-          `!!document.querySelector('#ellipsis et-tr[data-et-s]') && !!document.querySelector('#plain et-tr[data-et-s]')`,
+          `['#title', '#ellipsis', '#plain'].every((id) => document.querySelector(id + ' et-tr[data-et-s]'))`,
         ),
-      { message: 'the two ordinary paragraphs to be translated' },
+      { message: 'the title and the two ordinary paragraphs to be translated' },
     );
     // Quiet period: a request for a locked unit would have gone out with the rest.
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(await h.evaluate<boolean>(`!!document.querySelector('#nav > et-tr')`)).toBe(false);
-    expect(await h.evaluate<boolean>(`!!document.querySelector('#title et-tr')`)).toBe(false);
-    for (const locked of ['Pricing and plans', 'Quarterly subscription']) {
+    expect(await h.evaluate<boolean>(`!!document.querySelector('#button et-tr')`)).toBe(false);
+    for (const locked of ['Pricing and plans', 'Show more']) {
       expect(h.google.texts.some((text) => text.includes(locked))).toBe(false);
     }
     h.assertNoErrors();

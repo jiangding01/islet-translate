@@ -212,7 +212,8 @@ function isCodeToolbar(el: Element): boolean {
 }
 
 /** Rendered formulas: kept whole, since what shows and what holds the text are different parts. */
-const FORMULA = 'math,mjx-container,.katex,.MathJax,.MathJax_CHTML,.MathJax_SVG,.mwe-math-element';
+export const FORMULA =
+  'math,mjx-container,.katex,.MathJax,.MathJax_CHTML,.MathJax_SVG,.mwe-math-element';
 // Called on the prototype: a form field named "matches" would shadow the form's own method.
 export const isFormula = (el: Element): boolean => Element.prototype.matches.call(el, FORMULA);
 
@@ -372,7 +373,8 @@ const NO_WRAP = /^(nowrap|pre)$/;
 
 /**
  * Whether the author pinned the unit's root to one line, so a translation must not be
- * added to it (it would push the layout or be cut off). Reads only the root's own computed
+ * added to it (it would push the layout or be cut off), unless it is a title that can grow
+ * (`hasRoomBelow` in single-line.ts). Reads only the root's own computed
  * style: `white-space` is inherited, so it is already resolved there.
  * - Appended inline (a run, or a flex / grid root, matching how render decides): `nowrap`
  *   or `pre` locks it.

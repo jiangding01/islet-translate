@@ -480,6 +480,61 @@ describe('renderer: translation only', () => {
   });
 });
 
+describe('renderer: titles pinned to one line', () => {
+  const pinned: StyleReader = (el) => {
+    const { whiteSpace, textOverflow } = (el as HTMLElement).style;
+    return { display: readStyle(el)?.display ?? '', whiteSpace, textOverflow };
+  };
+  const LINE = 'white-space:nowrap;text-overflow:ellipsis';
+  async function title(style: string) {
+    document.body.innerHTML = `<div style="${style}">A title in a list</div>`;
+    const before = document.body.innerHTML;
+    const [unit] = await discoverUnits(document.body, { readStyle: pinned });
+    if (!unit) throw new Error('no unit');
+    const options = { win: window, style: 'faded', target: 'zh-CN', readStyle: pinned } as const;
+    const renderer = createRenderer(options);
+    const marks = () =>
+      ['data-et-line', 'data-et-flow'].filter((name) =>
+        unit.root.querySelector('et-tr')?.hasAttribute(name),
+      );
+    return { unit, renderer, before, marks };
+  }
+
+  it('marks the translation, and keeps it on the line in translation-only', async () => {
+    const { unit, renderer, before, marks } = await title(LINE);
+    await renderer.insert([{ unit, translation: '列表里的标题' }]);
+    expect(marks()).toEqual(['data-et-line']);
+    await renderer.setMode('translation');
+    expect(marks()).toEqual(['data-et-line', 'data-et-flow']);
+    await renderer.setMode('bilingual');
+    expect(marks()).toEqual(['data-et-line']);
+    await renderer.restoreAll();
+    expect(document.body.innerHTML).toBe(before);
+  });
+
+  it('marks the failure note and the waiting dot too', async () => {
+    const { unit, renderer, marks } = await title(LINE);
+    await renderer.fail(unit, () => undefined);
+    expect(marks()).toEqual(['data-et-line']);
+    await renderer.showLoading(unit);
+    expect(unit.root.querySelector('et-tr[data-et-state="loading"]')).not.toBeNull();
+    expect(marks()).toEqual(['data-et-line']);
+  });
+
+  it.each([
+    // Translated all the same when the reader holds Ctrl over it, as an item of the row.
+    ['a flex row', `display:flex;${LINE}`],
+    ['a paragraph that wraps', ''],
+    ['a nowrap paragraph without an ellipsis', 'white-space:nowrap'],
+  ])('not in %s', async (_name, style) => {
+    const { unit, renderer, marks } = await title(style);
+    await renderer.fail(unit, () => undefined);
+    expect(marks()).toEqual([]);
+    await renderer.insert([{ unit, translation: '译文' }]);
+    expect(marks()).toEqual([]);
+  });
+});
+
 describe('renderer: translation only, markers and generated content', () => {
   /** What a browser would answer for the root and its pseudo-elements. */
   function stubStyles(root: Element, answers: Record<string, Record<string, string>>) {
