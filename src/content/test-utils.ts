@@ -47,3 +47,102 @@ export function fakeState(element: Element, selector: string): () => void {
     proto.matches = matches;
   };
 }
+
+/**
+ * happy-dom has no layout: answers from inline styles alone. `data-box="left,top,width,height"`
+ * is an element's rect (otherwise 100 by 20 at the corner), `data-text-width` how wide its text
+ * is, `data-moving` (or `data-moved`, once over: with both) the property an
+ * animation of it changes. Until the returned function is called.
+ */
+export function fakeLayout(): () => void {
+  // The most derived one: happy-dom defines some of these on both.
+  const proto = HTMLElement.prototype;
+  const box = (el: Element) =>
+    (el.getAttribute('data-box') ?? '0,0,100,20').split(',').map(Number) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+  const define = (name: string, descriptor: PropertyDescriptor) => {
+    const before = Object.getOwnPropertyDescriptor(proto, name);
+    Object.defineProperty(proto, name, { configurable: true, ...descriptor });
+    return () => {
+      if (before) Object.defineProperty(proto, name, before);
+      else Reflect.deleteProperty(proto, name);
+    };
+  };
+  const undo = [
+    define('getBoundingClientRect', {
+      value(this: Element) {
+        const [left, top, width, height] = box(this);
+        return { left, top, width, height, right: left + width, bottom: top + height };
+      },
+    }),
+    define('clientWidth', {
+      get(this: Element) {
+        return box(this)[2];
+      },
+    }),
+    define('scrollWidth', {
+      get(this: Element) {
+        return Number(this.getAttribute('data-text-width') ?? box(this)[2]);
+      },
+    }),
+    define('clientHeight', {
+      get(this: Element) {
+        return box(this)[3];
+      },
+    }),
+    define('computedStyleMap', {
+      value(this: HTMLElement) {
+        return {
+          get: (name: string) => {
+            const value = this.style.getPropertyValue(name);
+            const [, number, unit] = /^([\d.]+)(px|%)$/.exec(value) ?? [];
+            return unit
+              ? { value: Number(number), unit: unit === '%' ? 'percent' : unit }
+              : { value: value || 'auto' };
+          },
+        };
+      },
+    }),
+    define('getAnimations', {
+      value(this: Element) {
+        const property = this.getAttribute('data-moving');
+        if (!property) return [];
+        const playState = this.hasAttribute('data-moved') ? 'finished' : 'running';
+        return [
+          { playState, effect: { getKeyframes: () => [{ [property]: '0' }, { [property]: '1' }] } },
+        ];
+      },
+    }),
+  ];
+  const real = window.getComputedStyle;
+  window.getComputedStyle = ((el: HTMLElement, pseudo?: string) => {
+    if (pseudo) return real.call(window, el, pseudo);
+    const own = el.style;
+    const defaults: Record<string, string> = {
+      fontSize: '16px',
+      display: /^(A|SPAN|B|TIME)$/.test(el.tagName) ? 'inline' : 'block',
+      position: 'static',
+      overflowY: 'visible',
+      whiteSpace: 'normal',
+      textOverflow: 'clip',
+      flexDirection: 'row',
+      gridTemplateColumns: 'none',
+      backgroundColor: 'transparent',
+    };
+    return new Proxy(own, {
+      get(target, name) {
+        const value = Reflect.get(target, name);
+        if (typeof value === 'function') return value.bind(target);
+        return value || defaults[String(name)] || value;
+      },
+    });
+  }) as typeof window.getComputedStyle;
+  return () => {
+    window.getComputedStyle = real;
+    for (const restore of undo) restore();
+  };
+}

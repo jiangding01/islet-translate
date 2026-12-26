@@ -5,13 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Layout safety fixture</title>
     <!--
-      Manual check for the single-line layout guard (docs/plans/m3b.md, section 2). Content
+      Manual check for the single-line layout guard (docs/plans/m3b.md, section 2, and
+      docs/plans/single-line-titles.md). Content
       scripts run on http(s) only, so serve this folder:
         python3 -m http.server 8765 --directory tests/fixtures
       then open http://localhost:8765/layout-safety.html with the dev build loaded.
-      Translate the page: the nowrap navigation row and the truncated card title stay as they
-      are (no translation added); the card feature, the ellipsis-only paragraph and the plain
-      nowrap paragraph are translated as usual.
+      Translate the page: the nowrap navigation row and the truncated button stay as they are (no
+      translation added); the truncated card title keeps its one line, with the translation
+      below it; the card feature, the ellipsis-only paragraph and the plain nowrap paragraph are
+      translated as usual.
     -->
     <style>
       body {
@@ -34,6 +36,15 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .button {
+        display: flex;
+        width: fit-content;
+        align-items: center;
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 6px;
+        background: #eee;
       }
       .features {
         list-style: none;
@@ -60,6 +71,7 @@
         <li id="feature"><svg width="12" height="12" aria-hidden="true"></svg>Unlimited projects</li>
       </ul>
     </div>
+    <a class="button" href="#"><span class="truncate" id="button">Show more blog posts</span></a>
     <p class="ellipsis-only" id="ellipsis">This paragraph has an ellipsis style only, so it wraps normally.</p>
     <p class="nowrap-block" id="plain">This plain paragraph has nowrap but no ellipsis.</p>
   </body>

@@ -28,6 +28,7 @@ import { routeKeyOf, watchMutations } from './mutations';
 import { pageIsInLanguage, sampleText } from './page-language';
 import { createRenderer, inViewport, type Reading, type Renderer, type Result } from './render';
 import type { RegionKind } from './runtime-contract';
+import { hasRoomBelow } from './single-line';
 import { attachStyles, injectStyles, removeStyles } from './styles';
 
 // One page-translation session: discovery → viewport queue → Port requests →
@@ -444,6 +445,8 @@ export function createPageSession(deps: SessionDeps): PageSession {
       // Held paragraphs and regions have no viewport observer: the real viewport alone decides.
       const near = scope === 'units' || visibleRoots.has(unit.root);
       if (!unfinished(unit) || !near || !inView(unit.root)) continue;
+      // The dot goes below a title (render.ts): a whole list would jump for it, then again.
+      if (isSingleLineLocked(unit, readStyle)) continue;
       shown.add(unit);
       void renderer.showLoading(unit);
     }
@@ -479,8 +482,6 @@ export function createPageSession(deps: SessionDeps): PageSession {
   function want(unit: Unit, chosen = false): boolean {
     // Too long: counted and marked in the page, never sent (before any cache lookup).
     if (unit.skipped || isExcluded(unit)) return false;
-    // The author pinned it to one line: no request, no loading dots, no count.
-    if (!chosen && isSingleLineLocked(unit, readStyle)) return false;
     if (
       queued.has(unit) ||
       sent.has(unit) ||
@@ -491,6 +492,9 @@ export function createPageSession(deps: SessionDeps): PageSession {
     ) {
       return false;
     }
+    // The author pinned it to one line, and it is no title with room below: no request, no
+    // loading dots, no count. Before the cache: a button may say the same as a title.
+    if (!chosen && isSingleLineLocked(unit, readStyle) && !hasRoomBelow(unit, win)) return false;
     const cached = redoneOf(unit) ?? translations.get(unit.seg.text);
     if (cached !== undefined) {
       queueRender(unit, cached);
@@ -1704,7 +1708,7 @@ export function createPageSession(deps: SessionDeps): PageSession {
           retry([unit]);
           added = true;
         } else if (want(unit)) {
-          // No `chosen`: a paragraph pinned to one line stays as the page scan leaves it.
+          // No `chosen`: what is pinned to one line is treated as the page scan does.
           added = true;
           // Asked for just now: the dot shows at once on what is on screen.
           if (inView(unit.root)) showNow(unit);

@@ -5,6 +5,7 @@ import type { Unit } from './discover';
 import {
   isFlexOrGrid,
   isFormula,
+  isSingleLineLocked,
   isSkipped,
   OWN_TAG,
   type StyleReader,
@@ -35,6 +36,8 @@ interface Rendered {
   unit: Unit;
   el: HTMLElement;
   inline: boolean;
+  /** Below a title pinned to one line: wraps, and never widens the title. */
+  line: boolean;
   failed: boolean;
   /** Code, a formula or a big picture did not survive the engine: the source stays in view. */
   lossy?: boolean;
@@ -44,6 +47,13 @@ interface Rendered {
   only?: { original: string | null; applied: string | null };
   unclamped?: Element;
   animation?: Animation;
+}
+
+/** Where a unit's translation goes, by the layout of its root. */
+interface Placing {
+  flexRoot: boolean;
+  inline: boolean;
+  line: boolean;
 }
 
 export interface Result {
@@ -250,7 +260,7 @@ export function createRenderer(options: RenderOptions): Renderer {
   }
 
   // Contract (docs/dom-contract.md): tag, `lang`, `data-et-inline`.
-  function makeElement(dark: boolean, inline: boolean): HTMLElement {
+  function makeElement(dark: boolean, { inline, line }: Placing): HTMLElement {
     const el = doc.createElement('et-tr');
     el.setAttribute('data-et-s', style);
     el.setAttribute('lang', options.target);
@@ -258,7 +268,14 @@ export function createRenderer(options: RenderOptions): Renderer {
     el.setAttribute('dir', 'auto');
     if (dark) el.setAttribute('data-et-host', 'dark');
     if (inline) el.setAttribute('data-et-inline', '');
+    if (line) el.setAttribute('data-et-line', '');
     return el;
+  }
+
+  function placingOf(unit: Unit): Placing {
+    const flexRoot = unit.kind === 'block' && isFlexOrGrid(unit.root, readStyle);
+    const inline = unit.kind === 'run' || flexRoot;
+    return { flexRoot, inline, line: !inline && isSingleLineLocked(unit, readStyle) };
   }
 
   /** Cancels a pending showLoading; a dot already written stays until the write phase removes it. */
@@ -336,7 +353,7 @@ export function createRenderer(options: RenderOptions): Renderer {
     letterSpacing: string;
     wordSpacing: string;
     pins: [string, string][];
-    /** The translation shares a line with a marker or generated text, or sits on a baseline. */
+    /** The translation shares a line with a marker, generated text, or what is beside its title. */
     flow: boolean;
   };
   // font-size:0 also zeroes the root's own em/ch lengths (`max-width: 80ch` would
@@ -387,7 +404,7 @@ export function createRenderer(options: RenderOptions): Renderer {
     // pseudo-elements read them; the page may drop them with the attribute, the translation's
     // own (below) not.
     const listItem = style.display?.includes('list-item') ?? false;
-    let flow = listItem || style.display === 'table-cell';
+    let flow = record.line || listItem || style.display === 'table-cell';
     if (listItem) pins.push(['--et-mk', win.getComputedStyle(root, '::marker').fontSize]);
     for (const [pseudo, size, height] of GENERATED) {
       const { content, fontSize, lineHeight, display } = win.getComputedStyle(root, pseudo);
@@ -621,7 +638,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       return;
     }
     const dark = isDark(unit.root);
-    const flexRoot = unit.kind === 'block' && isFlexOrGrid(unit.root, readStyle);
+    const placing = placingOf(unit);
     if (disposed) return;
     const dropped = dropsOf(unit);
     await frame();
@@ -636,11 +653,12 @@ export function createRenderer(options: RenderOptions): Renderer {
     const previous = rendered.get(unit);
     if (previous) detach(previous);
     clearLoading(unit);
-    const inline = unit.kind === 'run' || flexRoot;
+    const { inline, line } = placing;
     const record: Rendered = {
       unit,
-      el: makeElement(dark, inline),
+      el: makeElement(dark, placing),
       inline,
+      line,
       failed: !skippedNote,
       skipped: skippedNote,
     };
@@ -650,7 +668,7 @@ export function createRenderer(options: RenderOptions): Renderer {
     // Plugin UI, not translation: the interface language, not makeElement's target one.
     record.el.setAttribute('lang', uiLocale());
     fill(record.el);
-    place(record, flexRoot);
+    place(record, placing.flexRoot);
     rendered.set(unit, record);
     if (!skippedNote) appear(record, 0);
   }
@@ -683,7 +701,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       const plans: {
         result: Result;
         dropped: number;
-        flexRoot: boolean;
+        placing: Placing;
         visible: boolean;
         dark: boolean;
         clamp?: Element;
@@ -699,11 +717,10 @@ export function createRenderer(options: RenderOptions): Renderer {
         // A formula or code may have changed since it was sent: the page's own goes in.
         Object.assign(unit, reading);
         cancelLoading(unit);
-        const flexRoot = unit.kind === 'block' && isFlexOrGrid(unit.root, readStyle);
         plans.push({
           result,
           dropped: dropsOf(unit),
-          flexRoot,
+          placing: placingOf(unit),
           visible: inViewport(unit.root, win),
           dark: isDark(unit.root),
           clamp: findClamp(unit.root, win, unclamped),
@@ -718,7 +735,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       const onlyReadings: OnlyReading[] = [];
       const fresh: Rendered[] = [];
       let staggered = 0;
-      for (const { result, dropped, flexRoot, visible, dark, clamp, big } of plans) {
+      for (const { result, dropped, placing, visible, dark, clamp, big } of plans) {
         const { unit, translation, fade } = result;
         // Forgotten while waiting for the frame: its successor gets its own translation.
         if (dropsOf(unit) !== dropped) continue;
@@ -727,13 +744,14 @@ export function createRenderer(options: RenderOptions): Renderer {
         const swapped = has(unit);
         if (previous) detach(previous);
         clearLoading(unit);
-        const inline = unit.kind === 'run' || flexRoot;
+        const { inline, line } = placing;
         const rebuilt = restoreTranslation(translation, unit.seg, doc, big);
         const content = rebuilt ?? plainTranslation(translation, unit.seg, doc);
         const record: Rendered = {
           unit,
-          el: makeElement(dark, inline),
+          el: makeElement(dark, placing),
           inline,
+          line,
           failed: false,
           lossy:
             !rebuilt &&
@@ -746,7 +764,7 @@ export function createRenderer(options: RenderOptions): Renderer {
             ),
         };
         record.el.append(content);
-        place(record, flexRoot);
+        place(record, placing.flexRoot);
         if (clamp) {
           unclamp(clamp);
           record.unclamped = clamp;
@@ -799,7 +817,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       if (existing) existing.token = token;
       else loadings.set(unit, { token });
       const dark = isDark(unit.root);
-      const flexRoot = unit.kind === 'block' && isFlexOrGrid(unit.root, readStyle);
+      const { flexRoot, line } = placingOf(unit);
       await frame();
       const entry = loadings.get(unit);
       if (!entry || entry.token !== token || has(unit) || disposed) return;
@@ -823,8 +841,10 @@ export function createRenderer(options: RenderOptions): Renderer {
       el.setAttribute('translate', 'no');
       el.setAttribute('lang', uiLocale());
       if (dark) el.setAttribute('data-et-host', 'dark');
+      // Below the title too: at the end of its line it would be cut off.
+      if (line) el.setAttribute('data-et-line', '');
       entry.el = el;
-      place({ unit, el, inline: true, failed: false }, flexRoot);
+      place({ unit, el, inline: true, line, failed: false }, flexRoot);
     },
 
     hideLoading(unit) {

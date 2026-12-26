@@ -15,6 +15,7 @@ import type { StyleReader } from './dom-rules';
 import { type MutationWatchOptions, watchMutations } from './mutations';
 import { IDLE_PAGE_STATE } from './runtime-contract';
 import { createPageSession, isEngineLevel, type SessionDeps } from './session';
+import { fakeLayout } from './test-utils';
 
 /** Every `segment` call, discovery's and the renderer's: a rescan must not segment kept units again. */
 const segmenting = vi.hoisted(() => ({ calls: 0 }));
@@ -2975,8 +2976,19 @@ describe('page session: single-line layouts', () => {
     '<p id="plain" style="white-space:nowrap">Plain nowrap block paragraph.</p>' +
     '</div>';
 
-  it('sends nothing for locked units and translates the ordinary ones', async () => {
-    const t = setup(MARKUP, undefined, { createReadStyle: () => fakeStyles });
+  const LINE = 'white-space:nowrap;text-overflow:ellipsis;overflow:hidden';
+  let undoLayout: () => void;
+  beforeEach(() => {
+    undoLayout = fakeLayout();
+  });
+  afterEach(() => undoLayout());
+
+  it('sends nothing for locked units, and translates titles with room and the ordinary ones', async () => {
+    const t = setup(
+      `${MARKUP}<div style="height:32px"><div id="button" style="${LINE}">Show more blog posts</div></div>`,
+      undefined,
+      { createReadStyle: () => fakeStyles },
+    );
     await t.session.start();
     t.show();
     await vi.waitFor(() => expect(t.port.calls.length).toBeGreaterThan(0));
@@ -2984,16 +2996,75 @@ describe('page session: single-line layouts', () => {
     const sent = t.sentTexts().join('\n');
     expect(sent).not.toContain('Pricing Plans');
     expect(sent).not.toContain('Locked flex row');
-    expect(sent).not.toContain('Truncated card title');
+    expect(sent).not.toContain('Show more');
+    expect(sent).toContain('Truncated card title');
     expect(sent).toContain('Nested block');
     expect(sent).toContain('Unlimited projects');
     expect(sent).toContain('Only ellipsis here');
     expect(sent).toContain('Plain nowrap block');
     expect(t.session.state()).toMatchObject({ failed: 0 });
     expect(t.session.state().skipped ?? 0).toBe(0);
-    for (const id of ['nav', 'row', 'title']) {
+    for (const id of ['nav', 'row', 'button']) {
       expect(document.querySelector(`#${id} et-tr`)).toBeNull();
     }
+  });
+
+  it('leaves a button alone that says the same as a translated title', async () => {
+    const t = setup(
+      `<div id="title" style="${LINE}">How we review code</div>` +
+        `<div style="height:32px"><div id="button" style="${LINE}">How we review code</div></div>`,
+      undefined,
+      { createReadStyle: () => fakeStyles },
+    );
+    const el = (id: string) => document.getElementById(id) as HTMLElement;
+    await t.session.start();
+    t.show([el('title')]);
+    await vi.waitFor(() => expect(t.port.calls).toHaveLength(1));
+    t.port.calls[0]?.answer();
+    await vi.waitFor(() => expect(translations()).toEqual(['译:How we review code']));
+    t.show([el('button')]);
+    await wait(80);
+    expect(el('button').querySelector('et-tr')).toBeNull();
+    expect(t.port.calls).toHaveLength(1);
+  });
+
+  it('puts no waiting dot on a title, but swaps its failure note for one on retry, asking once', async () => {
+    const t = setup(
+      `<div id="title" style="${LINE}">How we review code</div><p id="p">An ordinary paragraph.</p>`,
+      undefined,
+      {
+        createReadStyle: () => fakeStyles,
+        inViewport: () => true,
+        loadingDelayMs: 0,
+        loadingScanMs: 10,
+      },
+    );
+    const dot = (id: string) => document.querySelector(`#${id} et-tr[data-et-state="loading"]`);
+    await t.session.start();
+    t.show();
+    await vi.waitFor(() => expect(dot('p')).not.toBeNull());
+    await wait(60);
+    expect(dot('title')).toBeNull();
+    const call = t.port.calls[0] as Call;
+    const item = call.payload.items.find(({ text }) => text === 'How we review code');
+    call.onChunk?.({
+      id: item?.id ?? '',
+      error: appError('provider', 'provider/bad-response', 'bad'),
+    });
+    call.finish({ status: 'done', data: { total: 2, failed: 1 } });
+    const note = () =>
+      document.querySelector<HTMLElement>('#title et-tr[data-et-state="error"] button');
+    await vi.waitFor(() => expect(note()).not.toBeNull());
+    const before = t.port.calls.length;
+    note()?.click();
+    await vi.waitFor(() => expect(dot('title')).not.toBeNull());
+    expect(note()).toBeNull();
+    await wait(80);
+    const again = t.port.calls
+      .slice(before)
+      .flatMap(({ payload }) => payload.items)
+      .filter(({ text }) => text === 'How we review code');
+    expect(again).toHaveLength(1);
   });
 });
 
