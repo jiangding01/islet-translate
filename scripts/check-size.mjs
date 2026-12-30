@@ -133,14 +133,14 @@ for (const entry of entries) {
   });
 }
 
-// Not JS: the phonetic table shards (scripts/build-phonetics.mjs), fetched by the background
-// one at a time as words need them. Each shard has its own budget, and so does each accent's
-// whole table (v4 measured about 1.39MB British and 0.78MB American).
+// Not JS: the dictionary table shards (scripts/build-phonetics.mjs, build-senses.mjs), fetched
+// by the background one at a time as words need them. Each shard has its own budget, and so
+// does each whole table (measured: about 1.39MB British, 0.78MB American, 0.87MB senses).
 const SHARD_BUDGET = 40 * KB;
-const TABLE_BUDGET = 2048 * KB;
-for (const [name, dir] of [
-  ['phonetic-gb', 'dict/gb'],
-  ['phonetic-us', 'dict/us'],
+for (const [name, dir, tableBudget] of [
+  ['phonetic-gb', 'dict/gb', 2048 * KB],
+  ['phonetic-us', 'dict/us', 2048 * KB],
+  ['senses-zh', 'dict/zh', 1024 * KB],
 ]) {
   let shards = [];
   try {
@@ -150,7 +150,7 @@ for (const [name, dir] of [
   }
   if (shards.length === 0) {
     failed = true;
-    rows.push({ entry: name, gzip: '-', budget: TABLE_BUDGET, status: 'MISSING' });
+    rows.push({ entry: name, gzip: '-', budget: tableBudget, status: 'MISSING' });
     continue;
   }
   const sizes = await Promise.all(shards.map((file) => gzipSize(`${dir}/${file}`)));
@@ -161,9 +161,9 @@ for (const [name, dir] of [
   console.log(
     `  ${name.padEnd(18)} ${shards.length} shards, largest ${(largest / KB).toFixed(2)} KB`,
   );
-  const ok = total <= TABLE_BUDGET && over.length === 0;
+  const ok = total <= tableBudget && over.length === 0;
   if (!ok) failed = true;
-  rows.push({ entry: name, gzip: total, budget: TABLE_BUDGET, status: ok ? 'ok' : 'OVER' });
+  rows.push({ entry: name, gzip: total, budget: tableBudget, status: ok ? 'ok' : 'OVER' });
   rows.push({
     entry: `${name} max`,
     gzip: largest,

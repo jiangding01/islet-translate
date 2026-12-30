@@ -257,17 +257,18 @@ for (const file of contentFiles) {
   }
 }
 
-// The phonetic tables (src/lib/phonetic/lookup.ts) are read by the background only, shard by
-// shard: packaged with their sources and licenses, and never web accessible.
-const PHONETIC_DIRS = ['dict/gb', 'dict/us'];
-const PHONETIC_FILES = [
+// The dictionary tables (src/lib/phonetic/) are read by the background only, shard by shard:
+// packaged with their sources and licenses, and never web accessible.
+const DICT_DIRS = ['dict/gb', 'dict/us', 'dict/zh'];
+const DICT_FILES = [
   'dict/SOURCES.txt',
+  'dict/SENSES.txt',
   'dict/ECDICT-LICENSE.txt',
   'dict/ipa-dict-LICENSE.txt',
   'dict/cmudict-ipa-LICENSE.txt',
   'dict/CMUdict-LICENSE.txt',
 ];
-for (const dir of PHONETIC_DIRS) {
+for (const dir of DICT_DIRS) {
   const shards = (await readdir(resolve(output, dir))).filter((name) => name.endsWith('.tsv'));
   assert.ok(shards.length > 0, `${dir} has no shards`);
 }
@@ -276,11 +277,16 @@ assert.match(
   /^# phonetic tables · build-phonetics v\d+\n/,
   'dict/SOURCES.txt must start with its "# phonetic tables · build-phonetics <version>" line',
 );
+assert.match(
+  await readFile(resolve(output, 'dict/SENSES.txt'), 'utf8'),
+  /^# sense tables · build-senses v\d+\n/,
+  'dict/SENSES.txt must start with its "# sense tables · build-senses <version>" line',
+);
 assert.ok(
   !manifest.web_accessible_resources.some((entry) =>
     entry.resources.some((resource) => resource.startsWith('dict/') || resource.includes('*')),
   ),
-  'No phonetic table may be a web accessible resource',
+  'No dictionary table may be a web accessible resource',
 );
 
 // Third-party notices ship with the extension (icon path data from lobe-icons and Tabler
@@ -293,7 +299,7 @@ assert.equal(
 );
 
 const files = [
-  ...PHONETIC_FILES,
+  ...DICT_FILES,
   ...runtimeFiles,
   manifest.background.service_worker,
   manifest.action.default_popup,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type Accent, createPhoneticLookup, lemmaCandidates, parsePhoneticTable } from './lookup';
+import { lemmaCandidates } from './lemma';
+import { type Accent, createPhoneticLookup, parsePhoneticTable } from './lookup';
 import { shardKey } from './shard';
 
 const GB = [

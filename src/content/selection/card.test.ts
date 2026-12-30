@@ -2258,6 +2258,147 @@ describe('phonetic', () => {
   });
 });
 
+describe('dictionary senses', () => {
+  const SAID = {
+    own: ['a. 上述的'],
+    base: { word: 'say', lines: ['vt. 说, 讲', 'n. 意见, 发言权'] },
+  };
+  async function openWord(t: ReturnType<typeof setup>) {
+    const { p } = page();
+    await dot(t, snapshotOf(p, 8, 11));
+    t.click('.zn');
+  }
+  const box = (t: ReturnType<typeof setup>) => t.$('.sn') as HTMLElement;
+  const texts = (t: ReturnType<typeof setup>) => [...box(t).children].map((el) => el.textContent);
+
+  it('lists its own senses, then the headword and its senses, under the translation', async () => {
+    const t = setup();
+    await openWord(t);
+    expect(box(t).hidden).toBe(true);
+    t.sent[0]?.chunk({ id: 's', phonetic: { uk: 'sed' }, senses: SAID });
+    t.sent[0]?.chunk(final('说'));
+    expect(box(t).hidden).toBe(false);
+    expect(texts(t)).toEqual(['a.', '上述的', 'say', 'vt.', '说, 讲', 'n.', '意见, 发言权']);
+    // Chinese and English, whatever the UI language the card host carries.
+    expect(box(t).lang).toBe('zh-CN');
+    expect(t.$('.hw')?.getAttribute('lang')).toBe('en');
+    expect(t.$('.tx')?.textContent).toBe('说');
+    const position = t.$('.tw')?.compareDocumentPosition(box(t)) ?? 0;
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('splits off the part of speech however ECDICT writes it; a line without one stands alone', async () => {
+    const t = setup();
+    await openWord(t);
+    const own = [
+      'vt.用链锯割',
+      'vt.& vi. 用母乳喂养',
+      'vt.,vi. (使)呈褐色',
+      '电视',
+      '[计] 顺序',
+      '[亚瑟王传奇] 湖上夫人',
+      'n.',
+    ];
+    t.sent[0]?.chunk({ id: 's', phonetic: {}, senses: { own } });
+    expect([...box(t).querySelectorAll('.ps')].map((el) => el.textContent)).toEqual([
+      'vt.',
+      'vt.& vi.',
+      'vt.,vi.',
+      '[计]',
+    ]);
+    expect(texts(t)).toContain('顺序');
+    expect([...box(t).querySelectorAll('.wd')].map((el) => el.textContent)).toEqual([
+      '电视',
+      '[亚瑟王传奇] 湖上夫人',
+      'n.',
+    ]);
+  });
+
+  it('shows them while the translation is on its way, and beside its error', async () => {
+    const t = setup();
+    await openWord(t);
+    t.sent[0]?.chunk({ id: 's', phonetic: {}, senses: SAID });
+    // One line, as tall as the word's translation will be.
+    expect(t.$('.sk')?.children).toHaveLength(1);
+    expect(box(t).hidden).toBe(false);
+    t.sent[0]?.finish({
+      status: 'error',
+      error: withUserMessage(appError('network', 'network/timeout', 'slow')),
+    });
+    await t.advance(0);
+    expect(t.$('.er')).not.toBeNull();
+    expect(texts(t)).toContain('上述的');
+  });
+
+  it('keeps the two-line skeleton for a sentence, or another target language', async () => {
+    const sentence = setup();
+    await dot(sentence, snapshotOf(page().p));
+    sentence.click('.zn');
+    expect(sentence.$('.sk')?.children).toHaveLength(2);
+    sentence.card.dispose();
+    const japanese = setup({
+      config: (config) => {
+        config.language.target = 'ja';
+      },
+    });
+    await openWord(japanese);
+    expect(japanese.sent[0]?.payload.phonetic).toBe(true);
+    expect(japanese.$('.sk')?.children).toHaveLength(2);
+  });
+
+  it('clears them on a retranslation and for a new selection', async () => {
+    const t = setup();
+    await openWord(t);
+    t.sent[0]?.chunk({ id: 's', phonetic: {}, senses: SAID });
+    t.click('[data-act="engine"]');
+    await t.advance(0);
+    t.click('[data-id="google"]');
+    expect(box(t).hidden).toBe(true);
+    expect(texts(t)).toEqual([]);
+    t.sent[1]?.chunk({ id: 's', phonetic: {}, senses: SAID });
+    expect(box(t).hidden).toBe(false);
+    t.click('[data-act="pin"]');
+    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    t.card.showDot(snapshotOf(page().q, 0, 8));
+    await t.advance(0);
+    expect(box(t).hidden).toBe(true);
+  });
+
+  it('copies the translation alone, but lets the senses be selected', async () => {
+    const writeClipboard = vi.fn(async () => {});
+    const t = setup({ writeClipboard });
+    await openWord(t);
+    t.sent[0]?.chunk({ id: 's', phonetic: {}, senses: SAID });
+    t.sent[0]?.chunk(final('说'));
+    t.click('[data-act="copy"]');
+    expect(writeClipboard).toHaveBeenCalledExactlyOnceWith('说');
+    const press = (selector: string) => {
+      const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      t.$(selector)?.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(press('.sn span')).toBe(false);
+    expect(press('.hd')).toBe(true);
+  });
+
+  it('does not scroll the translation away to follow it when senses are below', async () => {
+    const t = setup();
+    await openWord(t);
+    const body = t.$('.bd') as HTMLElement;
+    Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 210 });
+    Object.defineProperty(body, 'clientHeight', { configurable: true, value: 200 });
+    t.sent[0]?.chunk({ id: 's', phonetic: {}, senses: SAID });
+    t.sent[0]?.chunk({ id: 's', delta: '说' });
+    expect(body.scrollTop).toBe(0);
+    // Without senses it follows, as before.
+    t.click('[data-act="engine"]');
+    await t.advance(0);
+    t.click('[data-id="google"]');
+    t.sent[1]?.chunk({ id: 's', delta: '说' });
+    expect(body.scrollTop).toBeGreaterThan(0);
+  });
+});
+
 /** Switches the getMessage stub to the en copy (vitest.setup puts zh_CN back each test). */
 async function switchToEnglish() {
   const getMessage = createGetMessage(await loadLocales(), 'en');
@@ -2766,12 +2907,12 @@ describe('term form (docs/plans/selection-glossary.md)', () => {
       async (pin) => {
         const { p } = page();
         const t = setup();
-        // Room for the translation below, not for the form.
+        // Room for the translation below, not for the form (nor for one word's senses).
         line(600);
-        const selection = snapshotOf(p, 8, 11);
+        const selection = snapshotOf(p, 2, 11);
         selection.rect = { left: 100, top: 600, right: 300, bottom: 624 };
         selection.anchor = { x: 300, y: 624 };
-        t.card.open({ source: 'map', selection });
+        t.card.open({ source: 'paper map', selection });
         await t.advance(0);
         if (pin) t.click('[data-act="pin"]');
         expect(place(t).top).toBe(624);

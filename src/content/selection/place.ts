@@ -46,14 +46,18 @@ export const DOT_OFFSET = 7;
 
 export const cardWidth = (viewport: Size) => Math.min(CARD_WIDTH, viewport.w - 2 * EDGE);
 
+/** The dictionary senses of one word: four lines, their gaps and the rule above them. */
+const SENSES_HEIGHT = 106;
+
 /**
  * A rough height before anything is measured, from the source length: header (40),
- * source line (27), the translation's lines (24 each), padding (14) and footer (40).
+ * source line (27), the translation's lines (24 each), padding (14) and footer (40), and
+ * the senses when they may come (the side the card opens on is not changed afterwards).
  */
-export function estimateHeight(sourceLength: number, width = CARD_WIDTH): number {
+export function estimateHeight(sourceLength: number, senses = false): number {
   const chars = Math.max(2, Math.round(sourceLength * 0.6));
-  const lines = Math.max(1, Math.ceil((chars * 9) / (width - 28)));
-  return Math.min(CARD_MAX_HEIGHT, 121 + lines * 24);
+  const lines = Math.max(1, Math.ceil((chars * 9) / (CARD_WIDTH - 28)));
+  return Math.min(CARD_MAX_HEIGHT, 121 + lines * 24 + (senses ? SENSES_HEIGHT : 0));
 }
 
 type Point = { x: number; y: number };

@@ -91,6 +91,53 @@ describe('selection', () => {
     h.assertNoErrors();
   });
 
+  it('lists the dictionary senses under the translation, headword included', async () => {
+    await h.openPage('e2e-article.html');
+    await h.evaluate(`document.querySelector('#word').textContent = 'The children waited.'`);
+    await openCard('#word', 'children');
+    await waitFor(async () => (await cardText('.tw')).includes('【MOCK】'), {
+      message: 'the translation',
+    });
+    await waitFor(async () => (await cardText('.sn')) !== '', { message: 'the senses' });
+    expect(await cardText('.hw')).toBe('child');
+    expect(await cardText('.sn')).toContain('孩子, 产物, 追随者');
+    // Drawn below the translation, inside the card, with nothing cut off at its right.
+    const box = await h.shadow<{ gap: number; inside: boolean; over: number }>(
+      HOST,
+      `(root) => {
+        const sn = root.querySelector('.sn');
+        const s = sn.getBoundingClientRect();
+        const c = root.querySelector('.cn').getBoundingClientRect();
+        return {
+          gap: s.top - root.querySelector('.tw').getBoundingClientRect().bottom,
+          inside: s.bottom <= c.bottom && s.right <= c.right,
+          over: sn.scrollWidth - sn.clientWidth,
+        };
+      }`,
+    );
+    expect(box).toEqual({ gap: 11, inside: true, over: 0 });
+    h.assertNoErrors();
+  });
+
+  it('still lists the senses when the engine fails', async () => {
+    h.mockGoogle(() => 500);
+    try {
+      await h.openPage('e2e-article.html');
+      await h.evaluate(`document.querySelector('#word').textContent = 'She went home.'`);
+      await openCard('#word', 'went');
+      // Ahead of the failure: the request is retried for a few seconds first.
+      await waitFor(async () => (await cardText('.hw')) === 'go', { message: 'the senses' });
+      await waitFor(async () => (await cardText('.er')) !== '', {
+        timeout: 20_000,
+        message: 'the error',
+      });
+      expect(await cardText('.sn')).toContain('去, 走');
+    } finally {
+      h.mockGoogle();
+    }
+    h.assertNoErrors();
+  });
+
   it('keeps the dot at the end of the text, and its size, when the window changes', async () => {
     const wide = { width: 1280, height: 600 };
     const place = async () => {
@@ -387,7 +434,8 @@ describe('term form', () => {
     await h.evaluate(
       `scrollTo(0, document.querySelector('#word').getBoundingClientRect().bottom + scrollY - ${height - 190})`,
     );
-    await openCard('#word', 'serendipity');
+    // Two words: room is kept below for the senses of one.
+    await openCard('#word', 'pure serendipity');
     const card = await waitFor(() => rectOf('.cn'), { message: 'the card at rest' });
     expect(card.y).toBeGreaterThan(height - 200);
     await clickPart('[data-act="term"]');

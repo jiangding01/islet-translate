@@ -52,7 +52,7 @@
 | 控制条（灵岛） | 翻译时，一个小条贴在网页边缘。<br>可以切换显示方式、重试没译出的段落，并只为本页更换引擎；末尾的 ⌘ 按钮打开指令台。<br>可停靠在右侧、左侧或底部。 | <img src="docs/assets/readme/zh-isle.png" width="240" alt="停靠在右侧的控制条"> |
 | 单段翻译 | 不必翻译整页：指针停在段落上，按住 Ctrl（macOS 为 ⌃）约 0.6 秒，只翻译这一段，再按住还原；可在设置中改为 Alt（macOS 为 ⌥ Option）或关闭。<br>此时灵岛不出现，面板仍显示「翻译此页」；之后再开整页翻译，已译的段会沿用。<br>整页翻译进行中，同样的手势可以还原已译的段并不再翻译它，或立即翻译还没轮到的段。 | <sub>示例图待补充</sub> |
 | 单段重新翻译 | 某一段译得不好？鼠标在译文上停一下，行尾出现「↻」按钮，点开可以「再译一次」，或换个引擎只译这一段。<br>旧译文一直留着，译好才替换；整页引擎和其他段落不变。没译出的段落也可以这样换个引擎再试。 | <sub>示例图待补充</sub> |
-| 划词卡片与音标 | 选中外文，选区末尾出现琥珀小点；点击或停留片刻，翻译卡片就长出来。右键菜单和快捷键同样可用。<br>AI 引擎的译文边生成边显示。卡片可以换引擎、折叠原文、复制译文、朗读原文，也可以固定并拖动。<br>词译得不对时，点卡片底部的「添加术语」，当场指定译法或保持原样，再点「重新翻译」。<br>选中单个英文单词时显示 **UK** / **US** 音标，来自离线词表（约 17.5 万 / 11.7 万词），点击按对应口音朗读。 | <img src="docs/assets/readme/zh-card.png" width="240" alt="划词卡片，单词带英美音标"> |
+| 划词卡片与音标 | 选中外文，选区末尾出现琥珀小点；点击或停留片刻，翻译卡片就长出来。右键菜单和快捷键同样可用。<br>AI 引擎的译文边生成边显示。卡片可以换引擎、折叠原文、复制译文、朗读原文，也可以固定并拖动。<br>词译得不对时，点卡片底部的「添加术语」，当场指定译法或保持原样，再点「重新翻译」。<br>选中单个英文单词时显示 **UK** / **US** 音标，来自离线词表（约 17.5 万 / 11.7 万词），点击按对应口音朗读。译成简体中文时，译文下面还会列出词性和常见释义，变形词附上原形，同样来自离线词表（约 3.7 万词）。 | <img src="docs/assets/readme/zh-card.png" width="240" alt="划词卡片，单词带英美音标"> |
 | 指令台 | 在任何网页上按 `⌃⇧K`（Windows / Linux 为 `Alt+Shift+K`），焦点在输入框里也行，或点灵岛上的 ⌘ 按钮，弹出一个指令输入框（灵岛在页面上时贴着它展开）：翻译此页、显示原文、切换双语 / 只看译文、重试失败的段落、为本页选择翻译服务、打开设置；翻译此页 / 显示原文的行尾显示当前生效的快捷键。输入即过滤，↑↓ 选择、Enter 执行、Esc 返回。<br>输入其他文字后按 Enter 即可就地翻译：译文流式显示在列表上方，输入已经是目标语言时反过来翻译：译成英文，目标语言本身是英文时译成浏览器界面语言；按 ↓ 再按 Enter 复制译文，以 `/` 开头则只搜索指令。<br>「选择要翻译的区域」只翻译框住的一块（↑ 扩大、↓ 缩小、Enter 确认、Esc 取消）；整页翻译时「选择不翻译的区域」把侧栏、评论区等排除在外。<br>在指令台里打的字不会触发网页自己的快捷键；关闭后焦点和选区原样还给网页。 | <sub>示例图待补充</sub> |
 | 输入翻译 | 在网页输入框里写好了中文？macOS 按 `⌃⇧I`（Windows / Linux 为 `Alt+Shift+Y`，可在 `chrome://extensions/shortcuts` 修改），或在输入框上右键选「翻译此输入框」，整框译成「输入翻译目标语言」（默认 English，在设置 → 通用里改）并替换原文；`⌘Z` / `Ctrl+Z` 可撤销，输入框下方的小气泡里也有「还原」。翻译服务、风格和术语跟随整页翻译的设置。<br>输入框里的文字不进翻译缓存；翻译途中继续打字、开始用输入法或离开输入框，这次翻译就作废。编辑器不接受写入，或框里有链接、图片、引用时，原文不动，气泡里给「复制译文」。不处理密码、验证码、邮箱、网址、电话等输入框和代码编辑器；最多 2000 字。 | <sub>示例图待补充</sub> |
 | 润色 | 在输入框上右键选「润色此输入框」，用 AI 服务把整框文字改通顺，保持原文的语言、意思和语气；换行、Markdown 符号、链接、@提及、代码和 emoji 原样保留。写回、`⌘Z` / `Ctrl+Z` 撤销和气泡里的「还原」与输入翻译相同。<br>只支持 AI 引擎（OpenAI、DeepSeek、Gemini 或自定义服务）：默认引擎是 Google 或 Chrome 本地翻译时，气泡提示「润色需要 AI 服务」并给「去设置」。结果换了语言（如中文润色成英文）或看起来不完整时不写回，只给「复制结果」；已经通顺的文字显示「已经很通顺，不用改」。不使用翻译风格与术语库，不进翻译缓存；没有默认快捷键。<br>输入框上的右键菜单有两项以上时，Chrome 会把扩展的几项收进一个子菜单：「翻译此输入框」「润色此输入框」（有选区时还有「翻译选中文字」）。 | <sub>示例图待补充</sub> |
@@ -252,11 +252,12 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   └── dom-contract.md          # 扩展留在网页里的标记，供第三方工具读取
 ├── public/
 │   ├── icon/                    # 扩展图标
-│   └── dict/                    # 音标分片（gb/、us/）、来源与许可文件
+│   └── dict/                    # 音标分片（gb/、us/）、中文释义分片（zh/）、来源与许可文件
 ├── scripts/
 │   ├── audit-allowlist.json     # 运行时依赖审计的限期豁免清单
 │   ├── build-icons.mjs          # 生成扩展图标
 │   ├── build-phonetics.mjs      # 从 ECDICT 与 ipa-dict 生成音标分片（手动运行）
+│   ├── build-senses.mjs         # 从 ECDICT 生成中文释义分片（手动运行）
 │   ├── check-audit.mjs          # 运行时依赖审计，拦截高危公告
 │   ├── check-build.mjs          # 校验构建产物中的 manifest、入口资源与语言文件
 │   ├── check-contrast.mjs       # 颜色 token 对比度校验
@@ -317,7 +318,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   │   ├── ui-locale.ts         # 界面文案的实际语言与 <html lang>
 │   │   ├── config/              # schema、宽松解析、仓库、客户端与 useConfig
 │   │   ├── messaging/           # 类型化消息、handle/call、Port 传输层、发送方校验
-│   │   ├── phonetic/            # 英文音标：写法转换、分片查找、变形推导
+│   │   ├── phonetic/            # 英文单词：音标、中文释义、分片查找、变形推导
 │   │   └── translate/           # 翻译核心（只在后台使用）：provider、调度器、缓存、密钥
 │   ├── locales/                 # en.yml（默认）、zh_CN.yml 与 zh_TW.yml，构建时生成 _locales 与类型
 │   └── styles/                  # 设计 token、基础样式、主题切换
@@ -405,6 +406,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 | [M3a 划词翻译方案](docs/plans/m3a-selection.md) | 小点与卡片、流式、选区一致性 |
 | [引擎供应商图标](docs/plans/provider-icons.md) | 图标数据、下发方式与体积 |
 | [英文单词音标](docs/plans/phonetics-en.md) | 数据来源、写法转换、分片、朗读卡死修复 |
+| [词典态与生词本](docs/plans/vocabulary-and-dictionary.md) | 释义的数据与清洗、查询、卡片显示；生词本的设计 |
 | [界面多语言](docs/plans/i18n.md) | 语言文件、规则与校验脚本 |
 | [页面 DOM 约定（对外）](docs/dom-contract.md) | 译文插进网页后留下的标记，供网页导出等第三方工具读取；修改属于不兼容变更 |
 | [Codex 复核核实](docs/reviews/2026-11-17-core-findings-verification.md) | 核心实现问题的核实结论与修复排期 |
@@ -425,5 +427,5 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 
 - 供应商图标：[lobe-icons](https://github.com/lobehub/lobe-icons)（MIT）
 - 面板设置齿轮：[Tabler Icons](https://github.com/tabler/tabler-icons)（MIT）
-- 英音音标：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）
+- 英音音标与简体中文释义：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）
 - 美音音标：[ipa-dict](https://github.com/open-dict-data/ipa-dict)（MIT），基于 [cmudict-ipa](https://github.com/lingz/cmudict-ipa)（MIT）和 [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict)（BSD 类许可）
