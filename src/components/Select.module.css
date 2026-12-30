@@ -75,6 +75,11 @@
   color: var(--et-color-muted);
   font-size: var(--et-fs-caption);
 }
+.quiet:hover,
+.quiet[aria-expanded="true"] {
+  background: var(--et-color-surface);
+  color: var(--et-color-text);
+}
 /* The quiet control carries its label: stacked over the value, where a row would leave
    the engine name no room in the 280px panel footer. */
 .quiet:has(> .name:not([hidden])) {
@@ -91,11 +96,6 @@
   color: var(--et-color-faint);
   font-size: calc(var(--et-fs-caption) - 2px);
   white-space: nowrap;
-}
-.quiet:hover,
-.quiet[aria-expanded="true"] {
-  background: var(--et-color-surface);
-  color: var(--et-color-text);
 }
 
 /* ---------------------------------------------------------------- list */

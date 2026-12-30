@@ -77,10 +77,6 @@
     background-color var(--et-dur-fast) var(--et-ease-out),
     transform var(--et-dur-fast) var(--et-ease-out);
 }
-.primary:active,
-.secondary:active {
-  transform: scale(0.985);
-}
 .primary {
   border: 0;
   background: var(--et-color-accent);
@@ -98,6 +94,10 @@
 }
 .secondary:hover {
   background: var(--et-color-surface);
+}
+.primary:active,
+.secondary:active {
+  transform: scale(0.985);
 }
 .kbd {
   flex-shrink: 0;
