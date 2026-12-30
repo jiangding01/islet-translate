@@ -188,9 +188,10 @@ const SOLID = { fill: 'currentColor', stroke: 'none' };
 const SENSE_LANGUAGE: LanguageCode = 'zh-CN';
 /**
  * `n. 银行`, `vt.用链锯割`, `vt.& vi. 喂养`: the part of speech, then the senses; or a field,
- * `[计] 浏览程序`. A longer label, as in `[亚瑟王传奇] …`, would squeeze the senses.
+ * `[计] 浏览程序`. A longer label, as in `[亚瑟王传奇] …`, would squeeze the senses. Spaces belong
+ * to one place only: `\s*[&,]?\s*` would try every split of them when the line does not match.
  */
-const PART_OF_SPEECH = /^((?:[a-z]+\.\s*[&,]?\s*)+|\[[^\]]{1,4}\]\s*)(.*)$/;
+const PART_OF_SPEECH = /^((?:[a-z]+\.\s*(?:[&,]\s*)?)+|\[[^\]]{1,4}\]\s*)(.*)$/;
 
 /** Chrome's on-device engine. */
 const LOCAL: Engine = 'chrome-local';

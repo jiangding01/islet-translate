@@ -2258,6 +2258,9 @@ describe('phonetic', () => {
   });
 });
 
+/** The real clock: the tests' own stands still. */
+const realNow = performance.now.bind(performance);
+
 describe('dictionary senses', () => {
   const SAID = {
     own: ['a. 上述的'],
@@ -2312,6 +2315,16 @@ describe('dictionary senses', () => {
       '[亚瑟王传奇] 湖上夫人',
       'n.',
     ]);
+  });
+
+  it('does not hang on a long run of parts of speech it cannot split off', async () => {
+    const t = setup();
+    await openWord(t);
+    const line = `a.${'\ta.'.repeat(24)}x\n`;
+    const start = realNow();
+    t.sent[0]?.chunk({ id: 's', phonetic: {}, senses: { own: [line] } });
+    expect(realNow() - start).toBeLessThan(500);
+    expect(box(t).querySelector('.wd')?.textContent).toBe(line);
   });
 
   it('shows them while the translation is on its way, and beside its error', async () => {
