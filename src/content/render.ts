@@ -12,7 +12,7 @@ import {
   VERBATIM_TAGS,
 } from './dom-rules';
 import { message, uiLocale } from './i18n';
-import { plainTranslation, restoreTranslation, segment } from './segment';
+import { collectLeaves, plainTranslation, restoreTranslation, segment } from './segment';
 
 // Puts translations into the page and takes them out again. Never rewrites or
 // moves host nodes: only inserts <et-tr> and sets a few attributes, all undone
@@ -157,6 +157,31 @@ function findClamp(
     current = current.parentElement;
   }
   return undefined;
+}
+
+/**
+ * From this share of its letters and digits on, a paragraph counts as all in italics: a long
+ * italic one may hold an upright title or page number. Measured on real pages, see
+ * docs/plans/translation-typography.md.
+ */
+const ITALIC_SHARE = 0.94;
+const LETTERS = /[\p{L}\p{N}]/gu;
+
+/** Whether italics are the look of the whole paragraph, not emphasis on a part of it. */
+function isAllItalic({ root, nodes }: Unit, win: Window): boolean {
+  const isItalic = (el: Element | null) =>
+    !!el && /^(?:italic|oblique)/.test(win.getComputedStyle(el).fontStyle);
+  if (isItalic(root)) return true;
+  let all = 0;
+  let italic = 0;
+  for (const leaf of collectLeaves(nodes)) {
+    if (leaf === 'atom') continue;
+    const count = leaf.data.match(LETTERS)?.length ?? 0;
+    if (count === 0) continue;
+    all += count;
+    if (isItalic(leaf.parentElement)) italic += count;
+  }
+  return all > 0 && italic >= all * ITALIC_SHARE;
 }
 
 /** A picture taller than this is not repeated beside its original; badges and emoji are. */
@@ -704,6 +729,8 @@ export function createRenderer(options: RenderOptions): Renderer {
         placing: Placing;
         visible: boolean;
         dark: boolean;
+        /** Chinese has no italics: slanted characters are hard to read. */
+        upright: boolean;
         clamp?: Element;
         big: ReadonlySet<Element>;
       }[] = [];
@@ -723,6 +750,7 @@ export function createRenderer(options: RenderOptions): Renderer {
           placing: placingOf(unit),
           visible: inViewport(unit.root, win),
           dark: isDark(unit.root),
+          upright: options.target.startsWith('zh') && isAllItalic(unit, win),
           clamp: findClamp(unit.root, win, unclamped),
           big: new Set(unit.seg.marks.map(({ source }) => source).filter(isBigPicture)),
         });
@@ -735,7 +763,7 @@ export function createRenderer(options: RenderOptions): Renderer {
       const onlyReadings: OnlyReading[] = [];
       const fresh: Rendered[] = [];
       let staggered = 0;
-      for (const { result, dropped, placing, visible, dark, clamp, big } of plans) {
+      for (const { result, dropped, placing, visible, dark, upright, clamp, big } of plans) {
         const { unit, translation, fade } = result;
         // Forgotten while waiting for the frame: its successor gets its own translation.
         if (dropsOf(unit) !== dropped) continue;
@@ -763,6 +791,7 @@ export function createRenderer(options: RenderOptions): Renderer {
                   (source.tagName !== 'svg' && !!source.textContent?.trim())),
             ),
         };
+        if (upright) record.el.setAttribute('data-et-upright', '');
         record.el.append(content);
         place(record, placing.flexRoot);
         if (clamp) {

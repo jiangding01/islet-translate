@@ -50,7 +50,7 @@ const trailingSeparators = (separators: string) => new RegExp(`(^|\\s)[${separat
 type Leaf = Text | 'atom';
 
 /** Text nodes in document order, with verbatim elements as atoms; mirrors what `segment` visits. */
-function collectLeaves(nodes: readonly Node[]): Leaf[] {
+export function collectLeaves(nodes: readonly Node[]): Leaf[] {
   const leaves: Leaf[] = [];
   const walk = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {

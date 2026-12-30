@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { LanguageCode } from '@/lib/languages';
 import { createGetMessage, loadLocales } from '../../scripts/i18n-messages.mjs';
 import { discoverUnits } from './discover';
 import {
@@ -23,11 +24,11 @@ const readStyle: StyleReader = (el) => {
   return { display: el.tagName === 'DIV' || el.tagName === 'BODY' ? 'block' : 'inline' };
 };
 
-async function setup(markup: string) {
+async function setup(markup: string, target: LanguageCode = 'zh-CN') {
   document.body.innerHTML = markup;
   const before = document.body.innerHTML;
   const units = await discoverUnits(document.body, { readStyle });
-  const renderer = createRenderer({ win: window, style: 'faded', target: 'zh-CN', readStyle });
+  const renderer = createRenderer({ win: window, style: 'faded', target, readStyle });
   return { units, renderer, before };
 }
 
@@ -1624,5 +1625,107 @@ describe('sweep: what the page copied of translated paragraphs', () => {
     );
     renderer.sweep(document.querySelector('form') as Element);
     expect(document.querySelector('form et-tr')).toBeNull();
+  });
+});
+
+describe('renderer: a paragraph all in italics', () => {
+  const I = 'style="font-style: italic"';
+  const N = 'style="font-style: normal"';
+  const LONG =
+    'It is a truth universally acknowledged, that a single man must be in want of a wife. ';
+
+  async function marked(markup: string, target?: LanguageCode, translation = '译文') {
+    const { units, renderer, before } = await setup(markup, target);
+    await renderer.insert(units.map((unit) => ({ unit, translation })));
+    const all = [...document.querySelectorAll('et-tr')];
+    expect(all.length).toBeGreaterThan(0);
+    const result = all.map((el) => el.hasAttribute('data-et-upright'));
+    await renderer.restoreAll();
+    expect(document.body.innerHTML).toBe(before);
+    return result;
+  }
+
+  it.each([
+    ['set on the paragraph', `<p ${I}>For other uses, see the page.</p>`],
+    ['oblique', '<p style="font-style: oblique 10deg">For other uses, see the page.</p>'],
+    ['one element around all of it', `<p><em ${I}>The whole note is here.</em></p>`],
+    ['several elements in a row', `<p><i ${I}>The first part,</i> <i ${I}>and the second.</i></p>`],
+    ['punctuation outside', `<p>[<i ${I}>Copyright 1894 by the author</i>.]</p>`],
+    ['an upright title in a long one', `<p><i ${I}>${LONG}<b ${N}>Emma</b></i></p>`],
+    [
+      'an upright page number',
+      `<p><span style="position: absolute">12</span><i ${I}>${LONG}</i></p>`,
+    ],
+    [
+      'upright words in an italic paragraph',
+      `<p ${I}>Main article: <b ${N}>The Beatles in Hamburg</b></p>`,
+    ],
+    [
+      'code left out of the count',
+      `<p><i ${I}>Run it now:</i> <code>npm install --global</code></p>`,
+    ],
+  ])('marks the translation: %s', async (_, markup) => {
+    expect(await marked(markup)).toEqual([true]);
+    expect(await marked(markup, 'zh-TW')).toEqual([true]);
+  });
+
+  it.each([
+    ['no italics', '<p>The best tools disappear.</p>'],
+    ['a word in a sentence', `<p>The best tools <em ${I}>disappear</em> when used.</p>`],
+    ['the first half', `<p><em ${I}>The first half is here,</em> the second one is not.</p>`],
+    ['a title and its year', `<p><i ${I}>Abbey Road</i> (1969)</p>`],
+  ])('leaves it alone: %s', async (_, markup) => {
+    expect(await marked(markup)).toEqual([false]);
+  });
+
+  it('leaves it alone when the page does not tell its font style', async () => {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      return new Proxy(style, {
+        get: (_, name) => (name === 'fontStyle' ? '' : Reflect.get(style, name, style)),
+      });
+    });
+    expect(await marked('<p>The best tools disappear.</p>')).toEqual([false]);
+  });
+
+  it.each(['en', 'ja', 'ko'] as const)('leaves a translation into %s alone', async (target) => {
+    expect(await marked(`<p ${I}>Une note entière en italique.</p>`, target)).toEqual([false]);
+  });
+
+  it('goes by the paragraph around an inline run', async () => {
+    const run = (style: string) =>
+      `<div ${style}>A line of text here.<div>And a block.</div></div>`;
+    expect(await marked(run(I))).toEqual([true, true]);
+    expect(await marked(run(N))).toEqual([false, false]);
+  });
+
+  it('reads the page again for each translation, in either mode', async () => {
+    const { units, renderer } = await setup(`<p ${I}>The whole note is here.</p>`);
+    const [unit] = units;
+    if (!unit) throw new Error('no unit');
+    const upright = () => document.querySelector('et-tr')?.hasAttribute('data-et-upright');
+    await renderer.insert([{ unit, translation: '第一次' }]);
+    expect(upright()).toBe(true);
+    await renderer.setMode('translation');
+    await renderer.insert([{ unit, translation: '第二次' }]);
+    expect(document.querySelectorAll('et-tr')).toHaveLength(1);
+    expect(upright()).toBe(true);
+    (unit.root as HTMLElement).style.fontStyle = 'normal';
+    await renderer.insert([{ unit, translation: '第三次' }]);
+    expect(upright()).toBe(false);
+  });
+
+  it('does not mark the notes and the loading dot', async () => {
+    const { units, renderer } = await setup(`<p ${I}>The whole note is here.</p>`);
+    const [unit] = units;
+    if (!unit) throw new Error('no unit');
+    const upright = () => document.querySelector('et-tr')?.hasAttribute('data-et-upright');
+    await renderer.showLoading(unit);
+    expect(upright()).toBe(false);
+    await renderer.fail(unit, () => {});
+    expect(upright()).toBe(false);
+    await renderer.skip(unit);
+    expect(upright()).toBe(false);
   });
 });
