@@ -6,6 +6,13 @@
 
 ## [未发布]
 
+## [0.10.0] - 2026-12-30
+
+### 本版要点
+- 单行标题也能翻译：文章列表、目录里被网站锁成一行、超出显示省略号的标题，现在多数也有译文了。原文仍是一行，译文完整显示在下面，旁边的日期不会被挤动。只有一两个词的条目多数仍不翻译。
+- YouTube 字幕更通顺：一句话太长、分几屏显示时，现在整句一起翻译，再按译文的标点分到各屏，上下两屏多数能接上。附近没有合适标点的几屏，会共用一段译文。
+- 中文译文更好读：整页翻译成中文时，原文整段是斜体的，译文改用正体；汉字与字母、数字紧贴着的地方，自动留一点空（需要 Chrome 140 或更新版本）。
+
 ### 新增
 - 单行标题也能翻译：文章列表、目录里被网站锁成一行、超出显示省略号的标题，整页翻译时也有译文。原文仍是一行，译文完整显示在下面，放不下就换行，旁边的日期不会被挤动。按钮、标签和高度写死的行照旧不翻译。一两个词的条目（如目录里的 “Overview”）除非用了标题标签，否则没有译文（#144）。
 
@@ -457,7 +464,8 @@
 ### 文档
 - 2026-11-12：整理分模块技术方案 `docs/design/00–15`，把前期逆向研究资料归档。
 
-[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.9.0...HEAD
+[未发布]: https://github.com/jiangding01/islet-translate/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/jiangding01/islet-translate/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jiangding01/islet-translate/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/jiangding01/islet-translate/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/jiangding01/islet-translate/compare/v0.8.0...v0.8.1
