@@ -9,6 +9,9 @@ const EDGES = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 /** Letters a–z, with at most one apostrophe inside (o'clock). */
 const WORD = /^[a-z]+(?:'[a-z]+)?$/;
 
+/** The word itself, in its own case: apostrophes straight, the edges and a final `'s` gone. */
+const bare = (text: string) => text.replace(/’/g, "'").replace(EDGES, '').replace(/'s$/i, '');
+
 /**
  * The lookup key for a single English word: curly apostrophes made straight, lowercase,
  * leading and trailing punctuation dropped, then a final `'s`. Undefined for anything that
@@ -17,6 +20,12 @@ const WORD = /^[a-z]+(?:'[a-z]+)?$/;
 export function phoneticKey(text: string): string | undefined {
   // Not worth normalizing: no single word is this long.
   if (text.length > MAX_WORD_LENGTH * 2) return undefined;
-  const word = text.replace(/’/g, "'").toLowerCase().replace(EDGES, '').replace(/'s$/, '');
+  const word = bare(text).toLowerCase();
   return word.length <= MAX_WORD_LENGTH && WORD.test(word) ? word : undefined;
+}
+
+/** Two letters or more, all capitals (`CORS`, but not `PCs`): likely an abbreviation. */
+export function isAllCaps(text: string): boolean {
+  const word = bare(text);
+  return /[A-Z].*[A-Z]/.test(word) && !/[a-z]/.test(word);
 }

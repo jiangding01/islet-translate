@@ -8,6 +8,7 @@ import {
   DOT_OFFSET,
   dotAt,
   EDGE,
+  estimateHeight,
   GAP,
   isOutOfView,
   MIN_ROOM,
@@ -38,6 +39,21 @@ describe('dotAt: the dot at the bottom right of the last character', () => {
   it('keeps the dot inside the viewport', () => {
     expect(clampDot({ x: -5, y: 900 }, VIEW)).toEqual({ x: 12, y: 790 });
     expect(dotAt({ x: 1279, y: 799 }, VIEW)).toEqual({ x: 1268, y: 790 });
+  });
+});
+
+describe('estimateHeight', () => {
+  it('leaves room for the dictionary senses, within the limit', () => {
+    expect(estimateHeight(4)).toBe(145);
+    expect(estimateHeight(4, true)).toBe(145 + 106);
+    expect(estimateHeight(5000, true)).toBe(CARD_MAX_HEIGHT);
+  });
+
+  it('puts a card with senses above when they would not fit below', () => {
+    const selection = line(560);
+    const dot = pt(600, 584);
+    expect(placeCard(selection, dot, estimateHeight(4), VIEW).side).toBe('below');
+    expect(placeCard(selection, dot, estimateHeight(4, true), VIEW).side).toBe('above');
   });
 });
 

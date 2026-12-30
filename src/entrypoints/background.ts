@@ -26,6 +26,7 @@ import {
   isExtensionPageSender,
 } from '@/lib/messaging/sender';
 import { createPhoneticLookup } from '@/lib/phonetic/lookup';
+import { createSenseLookup } from '@/lib/phonetic/senses';
 import { createSiteMemoryStore } from '@/lib/site-memory';
 import { createAdminHandlers } from '@/lib/translate/admin';
 import { createTranslationCache } from '@/lib/translate/cache';
@@ -46,6 +47,7 @@ export default defineBackground(() => {
     secrets,
     cache,
     lookupPhonetic: createPhoneticLookup(),
+    lookupSenses: createSenseLookup(),
     getGlossary: async () => (await glossary.snapshot()).entries,
   });
   const config = createConfigHandlers({ repo, extensionRoot: browser.runtime.getURL('/') });

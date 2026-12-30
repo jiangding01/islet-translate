@@ -31,7 +31,13 @@ export type RequestEvent =
   | { kind: 'error'; error: AppError }
   | { kind: 'too-long' }
   /** The source word's British / American IPA (no slashes); `lemma`: the headword's readings. */
-  | { kind: 'phonetic'; uk?: string; us?: string; lemma?: string };
+  | {
+      kind: 'phonetic';
+      uk?: string;
+      us?: string;
+      lemma?: string;
+      senses?: { own?: string[]; base?: { word: string; lines: string[] } };
+    };
 
 export interface TranslateArgs {
   source: string;
@@ -161,7 +167,7 @@ export function createCardRequests(deps: CardRequestDeps): CardRequests {
         if ('phonetic' in chunk) {
           // Not a result: it may come after the final chunk, until the request ends.
           const { uk, us } = chunk.phonetic;
-          onEvent({ kind: 'phonetic', uk, us, lemma: chunk.lemma });
+          onEvent({ kind: 'phonetic', uk, us, lemma: chunk.lemma, senses: chunk.senses });
           return;
         }
         if (finished) return;

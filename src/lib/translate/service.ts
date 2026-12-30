@@ -13,6 +13,7 @@ import {
   type TranslateRequest,
 } from '@/lib/messaging/protocol';
 import type { LookupPhonetic } from '@/lib/phonetic/lookup';
+import type { LookupSenses } from '@/lib/phonetic/senses';
 import { phoneticKey } from '@/lib/phonetic/word';
 import type { TranslationCache } from './cache';
 import { makeCacheKey, sha256Hex, stableStringify } from './cache-key';
@@ -53,8 +54,10 @@ export interface TranslateServiceDeps {
   checkPermission?: (engine: Engine, baseURL: string) => Promise<Result<unknown>>;
   /** Shared scheduler; by default the service creates its own. */
   scheduler?: Scheduler;
-  /** British / American IPA for `phonetic` requests; without it they get no phonetic chunk. */
+  /** British / American IPA for `phonetic` requests; without it they get none. */
   lookupPhonetic?: LookupPhonetic;
+  /** Dictionary senses for `phonetic` requests into Simplified Chinese. */
+  lookupSenses?: LookupSenses;
   /**
    * The glossary entries (M4-C): the background passes the repository's snapshot, the same
    * array until the glossary changes (terms are compiled per array). Omitted: no glossary.
@@ -309,25 +312,39 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
   const { cache } = deps;
   let sequence = 0;
 
+  /** The word's senses, when the request is into Simplified Chinese (the only ones packaged). */
+  async function lookupSensesFor(request: TranslateRequest, text: string) {
+    if (!deps.lookupSenses) return undefined;
+    const target = request.target ?? (await deps.getConfig()).language.target;
+    return target === 'zh-CN' ? deps.lookupSenses(text) : undefined;
+  }
+
   /** Emits the phonetic chunk of a `phonetic` request, if any; never rejects. */
   async function lookupPhoneticFor(
     request: TranslateRequest,
     emit: (chunk: TranslateChunk) => void,
   ): Promise<void> {
     const item = request.items[0];
-    if (!request.phonetic || !deps.lookupPhonetic || !item || request.items.length !== 1) return;
+    if (!request.phonetic || !item || request.items.length !== 1) return;
     // The background's own word check: the flag alone is not trusted.
     if (phoneticKey(item.text) === undefined) return;
-    try {
-      const hit = await deps.lookupPhonetic(item.text);
-      if (!hit || (!hit.uk && !hit.us)) return;
-      const phonetic: { uk?: string; us?: string } = {};
-      if (hit.uk) phonetic.uk = hit.uk;
-      if (hit.us) phonetic.us = hit.us;
-      emit(hit.lemma ? { id: item.id, phonetic, lemma: hit.lemma } : { id: item.id, phonetic });
-    } catch {
-      // A phonetic is an extra: it never fails the translation.
-    }
+    // Both are extras: neither fails the translation, nor the other.
+    const missing = () => undefined;
+    const [hit, senses] = await Promise.all([
+      deps.lookupPhonetic?.(item.text).catch(missing),
+      lookupSensesFor(request, item.text).catch(missing),
+    ]);
+    const phonetic: { uk?: string; us?: string } = {};
+    if (hit?.uk) phonetic.uk = hit.uk;
+    if (hit?.us) phonetic.us = hit.us;
+    const read = phonetic.uk !== undefined || phonetic.us !== undefined;
+    if (!read && !senses) return;
+    emit({
+      id: item.id,
+      phonetic,
+      ...(read && hit?.lemma && { lemma: hit.lemma }),
+      ...(senses && { senses }),
+    });
   }
 
   /** In-flight requests per caller; an entry is removed when it drops to zero. */
@@ -365,7 +382,22 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
       await phonetic;
       return { total: request.items.length, failed };
     };
+    try {
+      return await translateItems(request, signal, caller, emit, done);
+    } catch (error) {
+      // The word's senses still show beside the error; a cancelled request frees its slot now.
+      if (!signal.aborted) await phonetic;
+      throw error;
+    }
+  }
 
+  async function translateItems(
+    request: TranslateRequest,
+    signal: AbortSignal,
+    caller: string,
+    emit: (chunk: TranslateChunk) => void,
+    done: () => Promise<TranslateDone>,
+  ): Promise<TranslateDone> {
     // 1. Preprocess: blank items are returned as they are, without a request.
     const pending: Pending[] = [];
     for (const item of request.items) {

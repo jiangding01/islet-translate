@@ -7,6 +7,7 @@ import type { GlossaryEntry } from '@/lib/glossary/types';
 import { createPortClient, type PortLike, servePort } from '@/lib/messaging/port';
 import type { TranslateChunk, TranslateDone, TranslateRequest } from '@/lib/messaging/protocol';
 import type { PhoneticHit } from '@/lib/phonetic/lookup';
+import type { SenseHit } from '@/lib/phonetic/senses';
 import { createTranslationCache, openCacheDb } from './cache';
 import type { ItemOutcome } from './codec';
 import type { DetectLanguage } from './language';
@@ -1274,6 +1275,120 @@ describe('translate service: phonetic', () => {
     expect(await pending).toMatchObject({ code: 'network/aborted' });
     await flush();
     expect(emit).not.toHaveBeenCalled();
+  });
+});
+
+// ------------------------------------------------------------ dictionary senses
+
+describe('translate service: senses', () => {
+  const BANK: SenseHit = { own: ['n. 银行, 堤, 岸'] };
+  const readings = async (): Promise<PhoneticHit> => ({ uk: 'bæŋk' });
+  const phoneticOf = (chunks: TranslateChunk[]) => chunks.filter((chunk) => 'phonetic' in chunk);
+
+  it('sends the readings and the senses in one chunk', async () => {
+    const lookupSenses = vi.fn(async () => BANK);
+    const { run } = setup({ lookupPhonetic: readings, lookupSenses });
+    const result = await run({ items: items('bank'), phonetic: true, target: 'zh-CN' });
+    expect(lookupSenses).toHaveBeenCalledExactlyOnceWith('bank');
+    expect(phoneticOf(result.chunks)).toEqual([
+      { id: 'i0', phonetic: { uk: 'bæŋk' }, senses: BANK },
+    ]);
+  });
+
+  it('sends senses without readings, and readings when the senses fail', async () => {
+    const alone = await setup({
+      lookupPhonetic: async () => ({ lemma: 'x' }),
+      lookupSenses: async () => BANK,
+    }).run({ items: items('bank'), phonetic: true, target: 'zh-CN' });
+    expect(phoneticOf(alone.chunks)).toEqual([{ id: 'i0', phonetic: {}, senses: BANK }]);
+    const failed = await setup({
+      lookupPhonetic: readings,
+      lookupSenses: async () => {
+        throw new Error('boom');
+      },
+    }).run({ items: items('bank'), phonetic: true, target: 'zh-CN' });
+    expect(phoneticOf(failed.chunks)).toEqual([{ id: 'i0', phonetic: { uk: 'bæŋk' } }]);
+    const noReadings = await setup({
+      lookupPhonetic: async () => {
+        throw new Error('boom');
+      },
+      lookupSenses: async () => BANK,
+    }).run({ items: items('bank'), phonetic: true, target: 'zh-CN' });
+    expect(phoneticOf(noReadings.chunks)).toEqual([{ id: 'i0', phonetic: {}, senses: BANK }]);
+    for (const { chunks } of [alone, failed, noReadings]) {
+      expect(chunks).toContainEqual(expect.objectContaining({ disposition: 'translated' }));
+    }
+  });
+
+  it('looks them up only for a word into Simplified Chinese, asked for with the flag', async () => {
+    const lookupSenses = vi.fn(async () => BANK);
+    const { run, config } = setup({ lookupPhonetic: readings, lookupSenses });
+    await run({ items: items('bank'), target: 'zh-CN' });
+    await run({ items: items('bank', 'road'), phonetic: true, target: 'zh-CN' });
+    await run({ items: items('river bank'), phonetic: true, target: 'zh-CN' });
+    for (const target of ['zh-TW', 'ja', 'en'] as const) {
+      const result = await run({ items: items('bank'), phonetic: true, target });
+      expect(phoneticOf(result.chunks)).toEqual([{ id: 'i0', phonetic: { uk: 'bæŋk' } }]);
+    }
+    expect(lookupSenses).not.toHaveBeenCalled();
+    // Without a target of its own, the request goes by the config.
+    config.language.target = 'ja';
+    await run({ items: items('bank'), phonetic: true });
+    expect(lookupSenses).not.toHaveBeenCalled();
+    config.language.target = 'zh-CN';
+    await run({ items: items('bank'), phonetic: true });
+    expect(lookupSenses).toHaveBeenCalledTimes(1);
+  });
+
+  it('still sends the readings when the config cannot be read', async () => {
+    const { run } = setup({
+      lookupPhonetic: readings,
+      lookupSenses: async () => BANK,
+      getConfig: async () => {
+        throw appError('config', 'config/read-failed', 'boom');
+      },
+    });
+    const result = await run({ items: items('bank'), phonetic: true });
+    expect(result.outcome.status).toBe('error');
+    expect(phoneticOf(result.chunks)).toEqual([{ id: 'i0', phonetic: { uk: 'bæŋk' } }]);
+  });
+
+  it('sends them before the error of an engine that is not set up', async () => {
+    let answer: (hit: SenseHit) => void = () => undefined;
+    const { request } = setup({
+      lookupSenses: () =>
+        new Promise<SenseHit>((resolve) => {
+          answer = resolve;
+        }),
+      getAdapter: () => {
+        throw appError('config', 'config/engine-unknown', 'no such engine');
+      },
+    });
+    const handle = request({ items: items('bank'), phonetic: true, target: 'zh-CN' });
+    let settled = false;
+    void handle.outcome.then(() => {
+      settled = true;
+    });
+    await flush();
+    expect(settled).toBe(false);
+    answer(BANK);
+    expect(await handle.outcome).toMatchObject({ status: 'error' });
+    expect(handle.chunks).toEqual([{ id: 'i0', phonetic: {}, senses: BANK }]);
+  });
+
+  it('does not wait for them once the request is cancelled', async () => {
+    const { service, providers } = setup({ lookupSenses: () => new Promise(() => undefined) });
+    providers.handlers.google = hang;
+    const controller = new AbortController();
+    const pending = service
+      .translate(
+        { items: items('bank'), phonetic: true, target: 'zh-CN' },
+        { signal: controller.signal, emit: vi.fn() },
+      )
+      .catch((error: unknown) => error);
+    await vi.waitFor(() => expect(providers.calls.length).toBeGreaterThan(0));
+    controller.abort();
+    expect(await pending).toMatchObject({ code: 'network/aborted' });
   });
 });
 

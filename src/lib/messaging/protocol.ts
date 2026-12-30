@@ -213,9 +213,10 @@ export interface TranslateRequest {
   /** Skip the same-language check: the user explicitly asked (menu, shortcut). */
   force?: true;
   /**
-   * Also send the item's British and American IPA in a `phonetic` chunk when it is a single
-   * English word the bundled tables know. Single item only (ignored otherwise); never part of the cache
-   * key. The caller decides whether the text is English.
+   * Also send the item's British and American IPA, and into Simplified Chinese its dictionary
+   * senses, in a `phonetic` chunk when it is a single English word the bundled tables know.
+   * Single item only (ignored otherwise); never part of the cache key. The caller decides
+   * whether the text is English.
    */
   phonetic?: true;
   /**
@@ -254,7 +255,8 @@ export type TranslateDisposition = 'translated' | 'unchanged' | 'same-language';
  * One final chunk per item, in completion order. Stream requests may send `reset`
  * (drop the increments received so far: a new attempt starts) and `delta`
  * (append) chunks before it; the final chunk replaces whatever was accumulated.
- * A `phonetic` request may also get one `phonetic` chunk, before or after the final
+ * A `phonetic` request may also get one `phonetic` chunk (the word's readings, and into
+ * Simplified Chinese its dictionary senses; either may be missing), before or after the final
  * chunk but always before the request ends; it is not a result, so consumers must test
  * for it (like `delta` / `reset`) before treating a chunk as final.
  * A page (non-stream) request may get one `revoked` chunk after an item's translated
@@ -268,10 +270,16 @@ export type TranslateChunk =
   | { id: string; reset: true }
   | { id: string; revoked: string }
   /**
-   * British and American IPA without slashes, at least one of them. `lemma` is set only
-   * when the readings are the headword's (the form's own could not be derived).
+   * British and American IPA without slashes, and the senses: at least one of the three.
+   * `lemma` is set only when the readings are the headword's (the form's own could not be
+   * derived). `senses`: Simplified Chinese, the word's own and its headword's.
    */
-  | { id: string; phonetic: { uk?: string; us?: string }; lemma?: string };
+  | {
+      id: string;
+      phonetic: { uk?: string; us?: string };
+      lemma?: string;
+      senses?: { own?: string[]; base?: { word: string; lines: string[] } };
+    };
 
 export interface TranslateDone {
   total: number;

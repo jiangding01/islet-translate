@@ -184,6 +184,15 @@ const PATH = {
 };
 const SOLID = { fill: 'currentColor', stroke: 'none' };
 
+/** The only language the dictionary has senses in (the background decides; this makes room). */
+const SENSE_LANGUAGE: LanguageCode = 'zh-CN';
+/**
+ * `n. 银行`, `vt.用链锯割`, `vt.& vi. 喂养`: the part of speech, then the senses; or a field,
+ * `[计] 浏览程序`. A longer label, as in `[亚瑟王传奇] …`, would squeeze the senses. Spaces belong
+ * to one place only: `\s*[&,]?\s*` would try every split of them when the line does not match.
+ */
+const PART_OF_SPEECH = /^((?:[a-z]+\.\s*(?:[&,]\s*)?)+|\[[^\]]{1,4}\]\s*)(.*)$/;
+
 /** Chrome's on-device engine. */
 const LOCAL: Engine = 'chrome-local';
 
@@ -310,8 +319,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   let text = '';
   let disposition: TranslateDisposition = 'translated';
   let error: AppError | undefined;
-  /** The source word's British / American IPA, shown after it on the source line. */
-  let phonetic: { uk?: string; us?: string; lemma?: string } | undefined;
+  /** The source word's British / American IPA (after it on the source line) and senses. */
+  let phonetic: Omit<Extract<RequestEvent, { kind: 'phonetic' }>, 'kind'> | undefined;
   let options: EngineOptions | undefined;
   let optionsFailed = false;
   let loadingEngines: Promise<void> | undefined;
@@ -361,6 +370,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   let shown = '';
   let textWrap: HTMLElement | undefined;
   let caret: HTMLElement | undefined;
+  /** The senses drawn in the card now. */
+  let sensesShown: NonNullable<typeof phonetic>['senses'];
 
   const requests = createCardRequests({ port, currentSource: () => current?.source });
 
@@ -490,7 +501,9 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       node('span', {}, message('card.termAdded')),
       again,
     );
-    const inner = node('div', { class: 'bi' }, sourceLine, content, added);
+    // The senses are Chinese, whatever the card's own language is.
+    const senses = node('div', { class: 'sn', lang: 'zh-CN', hidden: '' });
+    const inner = node('div', { class: 'bi' }, sourceLine, content, senses, added);
     const body = node('div', { class: 'bd' }, inner);
     const copy = button('ib', 'copy', { 'data-tip': 'down' });
     const speak = button('ib', 'speak', { 'data-tip': 'down', 'aria-pressed': 'false' });
@@ -557,6 +570,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       sourceText,
       phoneticText,
       content,
+      senses,
       added,
       copy,
       speak,
@@ -680,6 +694,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     host?.remove();
     host = undefined;
     els = undefined;
+    sensesShown = undefined;
   }
 
   /**
@@ -910,7 +925,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     const { card, body } = els;
     const part = form?.fields ?? body;
     const measured = Math.ceil(card.offsetHeight - part.clientHeight + part.scrollHeight);
-    const rough = form ? FORM_HEIGHT : estimateHeight(current?.source.length ?? 0);
+    const rough = form ? FORM_HEIGHT : estimateHeight(current?.source.length ?? 0, sensesMayCome());
     const next = measured > 0 ? measured : rough;
     els.body.toggleAttribute(
       'data-more',
@@ -1065,8 +1080,9 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       caret = node('span', { class: 'cr', 'aria-hidden': 'true' });
       (textWrap.lastElementChild ?? textWrap).append(caret);
       const { body } = els;
-      // Follow the end while it streams, unless the reader scrolled up.
-      if (body.scrollHeight - body.scrollTop - body.clientHeight < 24)
+      // Follow the end while it streams, unless the reader scrolled up, or the end is the
+      // word's senses.
+      if (!phonetic?.senses && body.scrollHeight - body.scrollTop - body.clientHeight < 24)
         body.scrollTop = body.scrollHeight;
     }
   }
@@ -1092,6 +1108,29 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       blocks.push(say);
     }
     into.replaceChildren(...blocks);
+  }
+
+  /** The word's dictionary senses, rebuilt only when they change; hidden without any. */
+  function renderSenses(into: HTMLElement) {
+    const senses = phonetic?.senses;
+    if (sensesShown === senses) return;
+    sensesShown = senses;
+    into.hidden = !senses;
+    const parts: HTMLElement[] = [];
+    const add = (lines: string[] = []) => {
+      for (const line of lines) {
+        const [, part, rest] = PART_OF_SPEECH.exec(line) ?? [];
+        if (part && rest)
+          parts.push(node('span', { class: 'ps' }, part.trim()), node('span', {}, rest));
+        else parts.push(node('span', { class: 'wd' }, line));
+      }
+    };
+    add(senses?.own);
+    if (senses?.base) {
+      parts.push(node('span', { class: 'hw', lang: 'en' }, senses.base.word));
+      add(senses.base.lines);
+    }
+    into.replaceChildren(...parts);
   }
 
   function renderNotice(words: string) {
@@ -1136,7 +1175,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
 
   function renderBody() {
     if (!els || !current) return;
-    const { sourceLine, sourceText, phoneticText, content, added } = els;
+    const { sourceLine, sourceText, phoneticText, content, senses, added } = els;
     if (sourceText.textContent !== current.source) sourceText.textContent = current.source;
     // The selected text is in its own language; unknown when the detection is unsure.
     setAttr(sourceText, 'lang', reliableLanguage(current.detected) ?? '');
@@ -1144,6 +1183,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     setAttr(sourceText, 'aria-expanded', String(sourceOpen));
     sourceLine.toggleAttribute('data-open', sourceOpen);
     added.hidden = !termAdded;
+    renderSenses(senses);
     if (status === 'loading') {
       textWrap = undefined;
       shown = '';
@@ -1151,7 +1191,8 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
         node(
           'div',
           { class: 'sk', 'aria-hidden': 'true' },
-          node('span', { style: 'width:92%' }),
+          // One line for a word whose senses may already be below: its translation moves nothing.
+          ...(sensesMayCome() ? [] : [node('span', { style: 'width:92%' })]),
           node('span', { style: 'width:58%' }),
         ),
       );
@@ -1355,6 +1396,23 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     measure();
   }
 
+  function asksPhonetic(): boolean {
+    return (
+      !!current &&
+      wantsPhonetic({
+        source: current.source,
+        target: targetLanguage(),
+        detected: reliableLanguage(current.detected),
+        pageLanguage: doc.documentElement.lang,
+      })
+    );
+  }
+
+  /** Whether the background may send senses: Simplified Chinese only, or not known yet. */
+  function sensesMayCome(): boolean {
+    return (targetLanguage() ?? SENSE_LANGUAGE) === SENSE_LANGUAGE && asksPhonetic();
+  }
+
   function translate() {
     if (!current) return;
     status = 'loading';
@@ -1369,12 +1427,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       source: current.source,
       engine: engineOverride,
       force,
-      phonetic: wantsPhonetic({
-        source: current.source,
-        target: targetLanguage(),
-        detected: reliableLanguage(current.detected),
-        pageLanguage: doc.documentElement.lang,
-      }),
+      phonetic: asksPhonetic(),
     };
     // Events can arrive synchronously (too long, loading): number them once it is known.
     let id = 0;
@@ -1515,7 +1568,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     show();
     viewport = readViewport();
     const cur = current;
-    natural = estimateHeight(cur.source.length);
+    natural = estimateHeight(cur.source.length, sensesMayCome());
     placement = cur.detached ? placeDetached(natural, viewport) : placeFor(cur.rect);
     pin = undefined;
     pinned = false;
@@ -2030,8 +2083,13 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   /** Inside the shadow: keep the page's selection and focus (plan 4.3 rule 10). */
   const keep = (event: Event) => {
     const target = event.target as Node | null;
-    // The translation itself stays selectable; the body's scrollbar stays draggable.
-    if (target && els && (textWrap?.contains(target) || target === els.body)) return;
+    // The translation and the senses stay selectable; the body's scrollbar stays draggable.
+    if (
+      target &&
+      els &&
+      (textWrap?.contains(target) || els.senses.contains(target) || target === els.body)
+    )
+      return;
     // The form's fields take the focus and the caret.
     if (target?.nodeName === 'INPUT') return;
     event.preventDefault();

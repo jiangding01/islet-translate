@@ -286,6 +286,14 @@ describe('phonetic (single English words)', () => {
     ]);
   });
 
+  it('passes the senses on with the phonetic, with or without readings', () => {
+    const t = setup();
+    t.start('said', { phonetic: true });
+    const senses = { own: ['a. 上述的'], base: { word: 'say', lines: ['vt. 说, 讲'] } };
+    t.sent[0]?.chunk({ id: 's', phonetic: {}, senses });
+    expect(t.events.at(-1)).toEqual({ kind: 'phonetic', senses });
+  });
+
   it('drops the phonetic of a request the card moved on from', () => {
     const t = setup();
     t.start('map', { phonetic: true });
