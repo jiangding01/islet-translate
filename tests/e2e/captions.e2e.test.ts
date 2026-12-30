@@ -176,6 +176,78 @@ describe('YouTube captions', () => {
     ).toBe(true);
   });
 
+  it('translates a sentence of three screens as one, and holds it still', async () => {
+    // 21 words, 400 ms apart, and a full stop: too long for one screen, and for two.
+    const words = Array.from({ length: 21 }, (_, i) => `sentence${i}${i === 20 ? '.' : ''}`);
+    const events = Array.from({ length: 5 }, (_, i) => ({
+      tStartMs: i * 15_000,
+      dDurationMs: 9000,
+      segs: words.map((word, n) => ({
+        utf8: n ? ` ${word}` : word,
+        ...(n && { tOffsetMs: n * 400 }),
+      })),
+    }));
+    await h.openYouTube(() => JSON.stringify({ events }));
+    await h.evaluate(`fake.state.track.kind = 'asr', fake.load('${A}')`);
+    const whole = words.join(' ');
+    const seen = new Map<string, string>();
+    await waitFor(
+      async () => {
+        const [original = '', translation] = (await shown()) ?? [];
+        if (translation === mockTranslate(whole)) {
+          const place = await h.shadow<string>(
+            'div[data-et]',
+            `(root) => {
+              const { left, top, width, height } = root.querySelector('.t').getBoundingClientRect();
+              return [root.querySelector('.o').textContent, left, top, width, height].join('|');
+            }`,
+          );
+          const [at = '', ...box] = place.split('|');
+          seen.set(at, box.join());
+        }
+        return original.endsWith('sentence20.') && seen.size === 3;
+      },
+      { timeout: 20_000, message: 'three screens under one translation' },
+    );
+    expect([...seen.keys()].join(' ')).toBe(whole);
+    expect(new Set(seen.values()).size).toBe(1);
+    expect(new Set(h.google.texts)).toEqual(new Set([whole]));
+  });
+
+  it('parts the translation among the screens where it has commas', async () => {
+    const words = Array.from(
+      { length: 21 },
+      (_, i) => `sentence${i}${i === 20 ? '.' : i % 7 === 6 ? ',' : ''}`,
+    );
+    const events = Array.from({ length: 5 }, (_, i) => ({
+      tStartMs: i * 15_000,
+      dDurationMs: 9000,
+      segs: words.map((word, n) => ({
+        utf8: n ? ` ${word}` : word,
+        ...(n && { tOffsetMs: n * 400 }),
+      })),
+    }));
+    await h.openYouTube(() => JSON.stringify({ events }));
+    await h.evaluate(`fake.state.track.kind = 'asr', fake.load('${A}')`);
+    const seen = new Map<string, string>();
+    await waitFor(
+      async () => {
+        const [original = '', translation] = (await shown()) ?? [];
+        if (translation) seen.set(original, translation);
+        return original.endsWith('sentence20.') && seen.size === 3;
+      },
+      { timeout: 20_000, message: 'three screens, each with its own clause' },
+    );
+    const clauses = [0, 7, 14].map((from) => words.slice(from, from + 7).join(' '));
+    expect([...seen.keys()]).toEqual(clauses);
+    expect([...seen.values()]).toEqual(
+      clauses.map((clause, i) =>
+        i ? mockTranslate(clause).replace('【MOCK】', '') : mockTranslate(clause),
+      ),
+    );
+    expect(new Set(h.google.texts)).toEqual(new Set([words.join(' ')]));
+  });
+
   it('leaves captions in the target language to the player', async () => {
     await h.openYouTube(byVideo);
     await h.evaluate(`fake.state.track.lang = 'zh-Hans', fake.load('${A}')`);

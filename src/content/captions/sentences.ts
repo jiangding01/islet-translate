@@ -3,7 +3,9 @@ import { joinText, textWidth } from './text';
 
 // Joins captions into sentences: subtitles break lines for reading speed, in the middle of a
 // sentence, and half a sentence translates badly. Local rules only: caption text is never sent
-// anywhere to be split (docs/plans/m5-youtube-captions.md, section 4).
+// anywhere to be split (docs/plans/m5-youtube-captions.md, section 4). A sentence too long for one
+// screen shows on several, but is translated as one, and the translation is parted among them again
+// where it has punctuation (docs/plans/captions-whole-sentence.md).
 
 export interface Sentence {
   /** Milliseconds. Never overlaps the next sentence. */
@@ -12,6 +14,8 @@ export interface Sentence {
   text: string;
   /** Shown as it is, never translated: a sound, lyrics between notes, or nothing one could read. */
   plain: boolean;
+  /** One screen of a sentence too long for it: the next one goes on. */
+  joined?: true;
 }
 
 const MAX_WIDTH = 84;
@@ -106,7 +110,7 @@ export function toSentences(segments: readonly CaptionSegment[], automatic = fal
   let line = '';
   let until = 0;
   /** Ends the sentence after `count` pieces; the others begin the next one. */
-  const close = (count = open.length, plain = false) => {
+  const close = (count = open.length, plain = false, joined = false) => {
     const [first] = open;
     if (!first) return;
     const pieces = open.slice(0, count);
@@ -115,6 +119,7 @@ export function toSentences(segments: readonly CaptionSegment[], automatic = fal
       end: endOf(pieces),
       text: joinText(pieces.map(({ text }) => text)),
       plain,
+      ...(joined && { joined }),
     });
     open = open.slice(count);
     line = joinText(open.map(({ text }) => text));
@@ -137,7 +142,7 @@ export function toSentences(segments: readonly CaptionSegment[], automatic = fal
       open[0] &&
       (start - open[0].start > MAX_MS || textWidth(joinText([line, text])) > MAX_WIDTH)
     ) {
-      close(automatic ? cutOf(open, segment, restOf(segments, index)) : open.length);
+      close(automatic ? cutOf(open, segment, restOf(segments, index)) : open.length, false, true);
     }
     open.push({ ...segment, text });
     line = joinText([line, text]);
@@ -146,11 +151,108 @@ export function toSentences(segments: readonly CaptionSegment[], automatic = fal
   }
   close();
   for (const [index, sentence] of sentences.entries()) {
-    sentence.end = Math.min(sentence.end, sentences[index + 1]?.start ?? Number.POSITIVE_INFINITY);
+    const next = sentences[index + 1]?.start ?? Number.POSITIVE_INFINITY;
+    sentence.end = Math.min(sentence.end, next);
     const shown = sentence.end - sentence.start;
     sentence.plain ||= sentence.text.length > Math.min(MAX_CHARS, shown * MAX_CHARS_PER_MS);
+    // Stays up through a breath. After the line above, which is about how fast it was spoken.
+    if (sentence.joined) sentence.end = next;
   }
   return sentences;
+}
+
+/** Up this long, it is a slide more than speech: several would share one translation for minutes. */
+const ALONE_MS = 10_000;
+/** Such captions fill the box by themselves. Two lines of 42 characters are 85 wide. */
+const ALONE_WIDTH = 120;
+
+/** What is translated as one. */
+export interface Whole extends Sentence {
+  /** What shows of the original at a time. */
+  screens: readonly Sentence[];
+}
+
+/** The sentences to translate: the screens of each put together again, up to `most` of them. */
+export function toWhole(screens: readonly Sentence[], most: number): Whole[] {
+  const whole: Whole[] = [];
+  let run: Sentence[] = [];
+  const close = () => {
+    // Shared out evenly: 2 and 2 screens rather than 3 and a lone one.
+    let from = 0;
+    for (let groups = Math.ceil(run.length / most); groups > 0; groups -= 1) {
+      const group = run.slice(from, from + Math.ceil((run.length - from) / groups));
+      const [first, last] = [group[0], group.at(-1)] as [Sentence, Sentence];
+      const text = joinText(group.map((screen) => screen.text));
+      whole.push({ start: first.start, end: last.end, text, plain: first.plain, screens: group });
+      from += group.length;
+    }
+    run = [];
+  };
+  for (const screen of screens) {
+    const { start, end, text, plain, joined } = screen;
+    const alone = plain || end - start > ALONE_MS || textWidth(text) > ALONE_WIDTH;
+    if (alone) close();
+    run.push(screen);
+    if (alone || !joined) close();
+  }
+  close();
+  return whole;
+}
+
+/**
+ * Where a translation may be parted: after punctuation and the quotes or brackets it closes. Not
+ * next to a straight quote, which may open or close; nor within `1,000` or `10:30`. `、` is left
+ * out: in Chinese it stands between the words of a list. Each run is looked at from its start
+ * only: a model gone astray may write thousands of dots.
+ */
+const MARKS =
+  /(?<![，。；：！？…])[，。；：！？…]+[”’」』）》】]*(?![，。；：！？…”’」』）》】,;:.!?)\]"'])|(?<![,;:.!?])[,;:.!?]+[”’)\]]*(?=\s)/g;
+/** How far a mark may be from where the screen changes, as a share of the translation. */
+const REACH = 0.12;
+
+/**
+ * What of `translation` goes with the screen at `index`, so that it does not run ahead of the
+ * original. The languages order their words differently, so nothing is parted but at punctuation;
+ * where there is none about as far into the translation as the original has come, the screens
+ * before and after show the same.
+ */
+export function partOf(translation: string, screens: readonly Sentence[], index: number): string {
+  if (screens.length < 2) return translation;
+  const widths = screens.map(({ text }) => textWidth(text));
+  const original = widths.reduce((sum, width) => sum + width, 0);
+  const last = translation.trimEnd().length;
+  const marks: { end: number; width: number }[] = [];
+  let total = 0;
+  let counted = 0;
+  for (const mark of translation.matchAll(MARKS)) {
+    const end = mark.index + mark[0].length;
+    if (end >= last) break;
+    // Long enough for any abbreviation, which may follow a Chinese letter without a space.
+    const [word = ''] = /[A-Za-z.]*$/.exec(translation.slice(Math.max(0, end - 9), end)) ?? [];
+    if (ABBREVIATION.test(word)) continue;
+    total += textWidth(translation.slice(counted, end));
+    counted = end;
+    marks.push({ end, width: total });
+  }
+  total += textWidth(translation.slice(counted));
+  let from = 0;
+  let said = 0;
+  for (const [screen, width] of widths.slice(0, -1).entries()) {
+    said += width;
+    const goal = (said / original) * total;
+    let cut = 0;
+    let nearest = REACH * total;
+    for (const { end, width: at } of marks) {
+      const distance = Math.abs(at - goal);
+      if (end <= from || distance > nearest) continue;
+      cut = end;
+      nearest = distance;
+    }
+    if (!cut) continue;
+    if (index <= screen) return translation.slice(from, cut).trim();
+    from = cut;
+  }
+  return translation.slice(from).trim();
 }
 
 /** The last sentence that has started at `time`, which may be over already; -1 before the first. */

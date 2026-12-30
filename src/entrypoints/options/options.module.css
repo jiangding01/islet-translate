@@ -208,6 +208,10 @@
     border-color var(--et-dur-fast) var(--et-ease-out),
     background-color var(--et-dur-fast) var(--et-ease-out);
 }
+.addButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .addButton:hover:not(:disabled) {
   border-color: var(--et-color-border-strong);
   background: var(--et-color-surface);
@@ -687,6 +691,10 @@
   align-items: center;
   justify-content: center;
 }
+.styleCardActions .iconButton {
+  width: var(--et-h-control-xs);
+  height: var(--et-h-control-xs);
+}
 .iconButton:hover:not(:disabled) {
   background: var(--et-color-surface);
   color: var(--et-color-text);
@@ -762,13 +770,13 @@
   flex-shrink: 0;
   transition: background-color var(--et-dur-fast) var(--et-ease-out);
 }
-.testButton:hover:not(:disabled, [aria-disabled="true"]) {
-  background: var(--et-color-accent-hover);
-}
 .testButton:disabled,
 .testButton[aria-disabled="true"] {
   cursor: default;
   opacity: 0.38;
+}
+.testButton:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--et-color-accent-hover);
 }
 .stripTrack {
   position: absolute;
@@ -1223,9 +1231,6 @@ fieldset.chips {
   outline: 2px solid var(--et-color-focus);
   outline-offset: 2px;
 }
-.styleOption > .sample {
-  flex-grow: 1;
-}
 .styleName {
   display: flex;
   align-items: center;
@@ -1264,6 +1269,9 @@ fieldset.chips {
 .sample[data-host="dark"] {
   --host-bg: #0f1115;
   --host-text: #e6e8eb;
+}
+.styleOption > .sample {
+  flex-grow: 1;
 }
 .preview {
   padding: 14px 16px;
@@ -1408,10 +1416,6 @@ fieldset.chips {
   right: 8px;
   display: flex;
   gap: 2px;
-}
-.styleCardActions .iconButton {
-  width: var(--et-h-control-xs);
-  height: var(--et-h-control-xs);
 }
 .styleConfirm {
   display: flex;
@@ -1615,10 +1619,6 @@ fieldset.chips {
 }
 .addButton[aria-expanded="true"] {
   border-color: var(--et-color-accent-ink);
-}
-.addButton:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 .menu {
   position: absolute;
