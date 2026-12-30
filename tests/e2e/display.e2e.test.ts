@@ -195,3 +195,74 @@ describe('after the extension went away', () => {
     ).not.toContain('0px');
   });
 });
+
+describe('typography of translations into Chinese', () => {
+  const fontStyles = (ids: string[]) =>
+    h.evaluate<Record<string, string>>(`Object.fromEntries(${JSON.stringify(ids)}.map((id) => {
+      const [paragraph, inner = ''] = id.split(' ');
+      const el = document.querySelector('#' + paragraph + ' et-tr' + (inner && ' ' + inner));
+      return [id, getComputedStyle(el).fontStyle];
+    }))`);
+
+  it('is upright where the whole original is in italics, and only there', async () => {
+    await show(`<style>.note, em { font-style: italic } .katex i { font-style: italic }</style>
+      <p id="note" class="note">For other uses, see <a href="#x">the other page</a> about it.</p>
+      <p id="wrapped"><em>The whole note is <b>inside one</b> element.</em></p>
+      <p id="formula" class="note">The value of <span class="katex"><i>x</i></span> is not known.</p>
+      <p id="word">Only one word <em>here</em> is stressed by the author.</p>`);
+    const markup = await h.evaluate<string>('document.body.innerHTML');
+    await translate(4);
+    const ids = ['note', 'note a', 'wrapped', 'wrapped em', 'wrapped b', 'formula', 'formula i'];
+    const expected = {
+      note: 'normal',
+      'note a': 'normal',
+      wrapped: 'normal',
+      'wrapped em': 'normal',
+      'wrapped b': 'normal',
+      formula: 'normal',
+      'formula i': 'italic',
+      word: 'normal',
+      'word em': 'italic',
+    };
+    expect(await fontStyles([...ids, 'word', 'word em'])).toEqual(expected);
+    await showOnly();
+    expect(await fontStyles([...ids, 'word', 'word em'])).toEqual(expected);
+    await h.tell('page.toggle');
+    await waitFor(async () => (await state()).phase === 'idle', { message: 'the original' });
+    expect(await h.evaluate<string>('document.body.innerHTML')).toBe(markup);
+    h.assertNoErrors();
+  });
+
+  /** Width of the words on show, not of their box: a translation is as wide as its paragraph. */
+  const extraWidth = (id: string) =>
+    h.evaluate<number>(`(() => {
+      const el = document.querySelector('#${id} et-tr');
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const width = () => range.getBoundingClientRect().width;
+      const spaced = width();
+      el.style.textAutospace = 'no-autospace';
+      const plain = width();
+      el.style.removeProperty('text-autospace');
+      return spaced - plain;
+    })()`);
+  const PAGE = '<p id="tight">The first sentence here.</p><p id="loose">The second one here.</p>';
+  const mockTight = (text: string) => (text.includes('first') ? '使EMI剥离' : '使 EMI 剥离');
+
+  it.each(['zh-CN', 'zh-TW'])('puts a little space around letters in %s', async (target) => {
+    await prepare(h, { target });
+    h.mockGoogle(mockTight);
+    await show(PAGE);
+    await translate(2);
+    expect(await extraWidth('tight')).toBeGreaterThan(1);
+    expect(Math.abs(await extraWidth('loose'))).toBeLessThan(0.1);
+  });
+
+  it('leaves Korean as it is written', async () => {
+    await prepare(h, { target: 'ko' });
+    h.mockGoogle(() => 'API를 사용합니다');
+    await show(PAGE);
+    await translate(2);
+    expect(await extraWidth('tight')).toBe(0);
+  });
+});

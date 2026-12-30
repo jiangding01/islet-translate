@@ -9,6 +9,9 @@ import { FORMULA } from './dom-rules';
 // Below a title pinned to one line (`data-et-line`) a translation wraps too, copies of the
 // page's own nowrap links included, and takes no part in the title's width: what sits beside
 // the title stays where it is.
+// Translations into Chinese: upright where the whole original is in italics (`data-et-upright`,
+// copies of the page's own <em> included), and a little space between Chinese and the letters or
+// digits next to it. That one never for Korean, where a particle must touch the word before it.
 // Translation-only holds while the translation is there (`:has`): one the page threw away
 // must not leave an empty paragraph, not even when nobody is left to put it back.
 
@@ -24,6 +27,8 @@ et-tr[data-et-s][data-et-s]{display:block;margin:.25em 0 0;padding:0;border:0;fo
 et-tr[data-et-s][data-et-inline]{display:inline;margin:0 0 0 .3em;text-wrap-mode:wrap}
 et-tr[data-et-s][data-et-line]{text-wrap-mode:wrap;overflow-wrap:break-word}
 et-tr[data-et-line] :not(:is(${KEPT}),:is(${KEPT}) *){text-wrap-mode:wrap!important}
+et-tr[data-et-upright],et-tr[data-et-upright] :not(:is(${KEPT}),:is(${KEPT}) *){font-style:normal!important}
+et-tr[data-et-s][lang|="zh"]:not([data-et-state]){text-autospace:normal}
 :not([data-et-only])>et-tr[data-et-s][data-et-line]{box-sizing:border-box;inline-size:0;min-inline-size:100%}
 et-tr[data-et-s="faded"][data-et-s]{opacity:.72}
 et-tr[data-et-s="faded"][data-et-host="dark"]{opacity:.78}
