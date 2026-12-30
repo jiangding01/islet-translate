@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_SEGMENTS, parseCaptions } from './parse';
-import { sentenceAt, toSentences } from './sentences';
+import { partOf, type Sentence, sentenceAt, toSentences, toWhole } from './sentences';
 import { joinText, textWidth } from './text';
 
 const event = (tStartMs: unknown, dDurationMs: unknown, ...texts: string[]) => ({
@@ -689,6 +689,249 @@ describe('toSentences, automatic captions', () => {
       'thank you',
       'yes',
     ]);
+  });
+});
+
+describe('a sentence too long for one screen', () => {
+  const wide = 'x'.repeat(50);
+  /** Captions of 2 s each, `gap` ms apart. */
+  const spaced = (gap: number, ...texts: string[]) =>
+    texts.map((text, i) => ({ start: i * (2000 + gap), end: i * (2000 + gap) + 2000, text }));
+  const joined = (...segments: Parameters<typeof toSentences>[0]) =>
+    toSentences(segments).map((screen) => screen.joined);
+
+  it('is marked where it goes on, and stays up until it does', () => {
+    expect(toSentences(spaced(500, wide, wide, `${wide}.`, 'Next.'))).toEqual([
+      { start: 0, end: 2500, text: wide, plain: false, joined: true },
+      { start: 2500, end: 5000, text: wide, plain: false, joined: true },
+      { start: 5000, end: 7000, text: `${wide}.`, plain: false },
+      { start: 7500, end: 9500, text: 'Next.', plain: false },
+    ]);
+    // Too long, not too wide.
+    expect(joined(...lines(...'abcdefghij'))).toEqual([true, undefined]);
+  });
+
+  it('is so in automatic captions, too', () => {
+    const words = Array.from({ length: 40 }, (_, i) => ({
+      start: i * 300,
+      end: i * 300 + 1000,
+      text: `word${i}`,
+    }));
+    const screens = toSentences(words, true);
+    expect(screens.length).toBeGreaterThan(2);
+    expect(screens.map((screen) => screen.joined)).toEqual([
+      ...screens.slice(1).map(() => true),
+      undefined,
+    ]);
+  });
+
+  it('ends at a full stop, a pause, a sound, and where someone else speaks', () => {
+    expect(joined(...lines(`${wide}.`, wide))).toEqual([undefined, undefined]);
+    expect(joined(...spaced(501, wide, wide))).toEqual([undefined, undefined]);
+    expect(joined(...lines(wide, '[Music]', wide))).toEqual([undefined, undefined, undefined]);
+    expect(joined(...lines(wide, `>> ${wide}`))).toEqual([undefined, undefined]);
+  });
+
+  it('is judged by how long it was spoken, not by how long it stays up', () => {
+    const [dense] = toSentences([
+      { start: 0, end: 600, text: 'x'.repeat(80) },
+      { start: 1050, end: 3000, text: 'and the rest' },
+    ]);
+    expect(dense).toMatchObject({ end: 1050, joined: true, plain: true });
+  });
+});
+
+describe('toWhole', () => {
+  /** Screens of 2 s; `+` at the end: the sentence goes on. */
+  const screens = (...texts: string[]): Sentence[] =>
+    texts.map((text, i) => ({
+      start: i * 2000,
+      end: (i + 1) * 2000,
+      text: text.replace('+', ''),
+      plain: false,
+      ...(text.endsWith('+') && { joined: true as const }),
+    }));
+  const whole = (most: number, list: Sentence[]) => toWhole(list, most).map(({ text }) => text);
+
+  it('puts the screens of a sentence together again', () => {
+    const list = screens('One.', 'a+', 'b+', 'c.', '字+', '字。');
+    expect(toWhole(list, 3)).toEqual([
+      { start: 0, end: 2000, text: 'One.', plain: false, screens: list.slice(0, 1) },
+      { start: 2000, end: 8000, text: 'a b c.', plain: false, screens: list.slice(1, 4) },
+      { start: 8000, end: 12_000, text: '字字。', plain: false, screens: list.slice(4) },
+    ]);
+  });
+
+  it('shares out a sentence of too many screens evenly', () => {
+    const run = (count: number) =>
+      screens(...Array.from({ length: count }, (_, i) => `${i}${i < count - 1 ? '+' : ''}`));
+    expect(whole(3, run(3))).toEqual(['0 1 2']);
+    expect(whole(3, run(4))).toEqual(['0 1', '2 3']);
+    expect(whole(3, run(5))).toEqual(['0 1 2', '3 4']);
+    expect(whole(3, run(7))).toEqual(['0 1 2', '3 4', '5 6']);
+    expect(whole(2, run(2))).toEqual(['0 1']);
+    expect(whole(2, run(3))).toEqual(['0 1', '2']);
+    expect(whole(2, run(5))).toEqual(['0 1', '2 3', '4']);
+  });
+
+  it('leaves alone what is not translated, stays up long, or is very wide', () => {
+    const list = (change: Partial<Sentence>) =>
+      screens('a+', 'b+', 'c+', 'd+', 'e.').map((screen, i) =>
+        i === 2 ? { ...screen, ...change } : screen,
+      );
+    const apart = ['a b', 'c', 'd e.'];
+    expect(whole(3, list({ plain: true }))).toEqual(apart);
+    expect(toWhole(list({ plain: true }), 3)[1]?.plain).toBe(true);
+    expect(whole(3, list({ end: 14_000 }))).toEqual(['a b c', 'd e.']);
+    expect(whole(3, list({ end: 14_001 }))).toEqual(apart);
+    expect(whole(3, list({ text: 'x'.repeat(120) }))[0]).toBe(`a b ${'x'.repeat(120)}`);
+    expect(whole(3, list({ text: 'x'.repeat(121) }))).toEqual(['a b', 'x'.repeat(121), 'd e.']);
+    expect(whole(3, list({ text: '字'.repeat(61) }))).toEqual(['a b', '字'.repeat(61), 'd e.']);
+  });
+});
+
+describe('partOf', () => {
+  /** What each screen shows of `translation`; the originals are as wide as `widths` says. */
+  const parts = (translation: string, ...widths: number[]) => {
+    const screens = widths.map((width) => ({ text: 'x'.repeat(width) }) as Sentence);
+    return screens.map((_, index) => partOf(translation, screens, index));
+  };
+
+  it('gives each screen the clause that goes with it', () => {
+    const texts = [
+      "I'd like to have a little rummage in there with you now",
+      'and just pull a few tools out that you might like to take away and play with,',
+      'which will increase the power of your speaking.',
+    ];
+    const screens = texts.map((text) => ({ text }) as Sentence);
+    const translation =
+      '我现在想和你一起翻查一下，拿出一些你可能想拿走玩的工具，这会增加你说话的力量。';
+    expect(texts.map((_, index) => partOf(translation, screens, index))).toEqual([
+      '我现在想和你一起翻查一下，',
+      '拿出一些你可能想拿走玩的工具，',
+      '这会增加你说话的力量。',
+    ]);
+  });
+
+  it('leaves the translation of a single screen as it is', () => {
+    expect(parts(' 一二，三四。 ', 40)).toEqual([' 一二，三四。 ']);
+  });
+
+  it('shows the same on several screens where there is no mark to part it at', () => {
+    expect(parts('一二三四五六七八。', 40, 40)).toEqual([
+      '一二三四五六七八。',
+      '一二三四五六七八。',
+    ]);
+    // Only near the first change, then only near the second.
+    expect(parts('一二三，四五六七八九。', 40, 40, 40)).toEqual([
+      '一二三，',
+      '四五六七八九。',
+      '四五六七八九。',
+    ]);
+    expect(parts('一二三四五六七，八九。', 40, 40, 40)).toEqual([
+      '一二三四五六七，',
+      '一二三四五六七，',
+      '八九。',
+    ]);
+  });
+
+  it('parts at the nearest mark, up to 12% of the width away', () => {
+    const at = (before: number) => `${'字'.repeat(before - 1)}，${'字'.repeat(100 - before)}`;
+    for (const before of [38, 50, 62]) {
+      expect(parts(at(before), 40, 40)[0]).toBe(`${'字'.repeat(before - 1)}，`);
+    }
+    for (const before of [37, 63]) expect(parts(at(before), 40, 40)[0]).toBe(at(before));
+    // Two within reach of the middle, 10.5 characters in: after 8 and 10, then after 10 and 12.
+    expect(parts('一二三四五六七，八，九十一二三四五六七八。', 40, 40)[0]).toBe(
+      '一二三四五六七，八，',
+    );
+    expect(parts('一二三四五六七八九，十，一二三四五六七八。', 40, 40)[0]).toBe(
+      '一二三四五六七八九，',
+    );
+  });
+
+  it('never uses a mark twice', () => {
+    // The one mark is within reach of both changes.
+    expect(parts('一二三四五，六七八九十', 45, 10, 45)).toEqual([
+      '一二三四五，',
+      '六七八九十',
+      '六七八九十',
+    ]);
+  });
+
+  it('goes by width: Chinese letters count twice', () => {
+    expect(parts('字字字，abcdefgh', 40, 40)[0]).toBe('字字字，');
+    expect(
+      partOf(
+        '一二三四，五六七八。',
+        [{ text: '字'.repeat(20) }, { text: 'x'.repeat(40) }] as Sentence[],
+        0,
+      ),
+    ).toBe('一二三四，');
+  });
+
+  it('knows a mark from a character within a word, a number or a name', () => {
+    const cut = (left: string, right: string) => {
+      const [first, second] = parts(left + right, textWidth(left) * 9, textWidth(right) * 9);
+      return first === left.trim() && second === right.trim();
+    };
+    for (const [left, right] of [
+      ['他想了一下。', '然后走了出去'],
+      ['他想了一下……', '然后走了出去'],
+      ['他说：“我知道。”', '然后走了出去'],
+      ['他说（真的。）', '然后走了出去'],
+      ['他想了一下说：', '“你好吗朋友”'],
+      ['When it rains,', ' we stay at home.'],
+      ['He said “no.”', ' And then he left.'],
+      ['Is it really so?!', ' And then he left.'],
+      ['우리는 집에 갔다.', ' 그리고 잠을 잤다'],
+      ['We stayed at home.', ' And then we slept'],
+    ] as const) {
+      expect([left, cut(left, right)]).toEqual([left, true]);
+    }
+    for (const [left, right] of [
+      ['通过呼吸、', '姿势和练习'],
+      ['一共有 1,', '000 个人来了'],
+      ['一共有 3.', '5 个百分点啊'],
+      ['时间是 10:', '30 左右开始'],
+      ['We talked to Mr.', ' Smith about it.'],
+      ['He lives in the U.S.', ' and works there.'],
+      ['感谢Dr.', ' Smith的帮助'],
+      // A straight quote may open or close.
+      ['他想了一下说，', '"你好吗朋友"'],
+      ['He said "no."', ' And then he left'],
+      ['他说(真的。', ')然后走了出去'],
+      ['他说（真的。', '）然后走了出去'],
+    ] as const) {
+      expect([left, cut(left, right)]).toEqual([left, false]);
+    }
+  });
+
+  it('leaves nothing out, and no spaces around', () => {
+    expect(parts('When it rains, we stay at home, and sleep.', 40, 40, 30)).toEqual([
+      'When it rains,',
+      'we stay at home,',
+      'and sleep.',
+    ]);
+    // The last mark is near the end, where no screen changes.
+    expect(parts('一二三四五六七八九，一二三四五六七八，九。', 40, 40)[1]).toBe(
+      '一二三四五六七八，九。',
+    );
+  });
+
+  it('is quick with thousands of marks in a row', () => {
+    const began = performance.now();
+    for (const run of ['.', '…', '，']) {
+      for (const after of ['x', '"x', ' x']) parts(run.repeat(50_000) + after, 40, 40);
+    }
+    expect(performance.now() - began).toBeLessThan(1000);
+  });
+
+  it('has something to show on every screen', () => {
+    expect(parts('一二三四五六七八。 ', 90, 10)).toEqual(
+      ['一二三四五六七八。 ', '一二三四五六七八。 '].map((text) => text.trim()),
+    );
+    expect(parts('。', 40, 40)).toEqual(['。', '。']);
   });
 });
 

@@ -9,12 +9,12 @@ import { createCaptionsButton } from './button';
 import { type CaptionsPort, createFeed, type Feed } from './feed';
 import { createCaptionsLayer } from './layer';
 import { parseCaptions } from './parse';
-import { type Sentence, sentenceAt, toSentences } from './sentences';
+import { partOf, type Sentence, sentenceAt, toSentences, toWhole, type Whole } from './sentences';
 
 // Ties the player to the caption box (docs/plans/m5-youtube-captions.md, section 3). `check`
 // decides whether our captions show, from what the player says at that moment; `render` puts up
-// the sentence being spoken. Whenever anything is missing or fails, YouTube's own captions are
-// what the viewer sees.
+// the screen being spoken, and what goes with it of the translation of its sentence. Whenever
+// anything is missing or fails, YouTube's own captions are what the viewer sees.
 
 const PLAYER = '#movie_player';
 const CC_BUTTON = '.ytp-subtitles-button';
@@ -28,6 +28,9 @@ const MAX_WAIT_MS = 60_000;
 /** `HTMLMediaElement.readyState`: below it, the video waits for data. */
 const HAVE_CURRENT_DATA = 2;
 const HAVE_FUTURE_DATA = 3;
+/** Screens translated as one. Chinese keeps to two lines or so; English runs much longer. */
+const MAX_SCREENS = 3;
+const MAX_SCREENS_ENGLISH = 2;
 
 export interface CaptionsSessionOptions {
   deps: CaptionsRuntimeDeps;
@@ -46,8 +49,10 @@ interface Current {
   key: string;
   videoId: string;
   file?: CapturedCaptions;
-  sentences: Sentence[];
-  feed?: Feed;
+  /** What shows of the original at a time: a long sentence takes several. */
+  screens: Sentence[];
+  /** With the sentences it translates: how they are put together depends on the target, too. */
+  feed?: Feed & { sentences: Whole[] };
 }
 
 /** A change here makes the translations we have the wrong ones. */
@@ -181,7 +186,7 @@ export function createCaptionsSession({
     if (!videoId || !track) return false;
     const key = captionsKey(videoId, track);
     if (current && current.key !== key) drop();
-    current ??= { key, videoId, sentences: [] };
+    current ??= { key, videoId, screens: [] };
     // Switching the captions off and on is how a viewer says "try again".
     if (captionsOn && !wasOn) current.feed?.resume();
     if (!captionsOn || state?.live) return false;
@@ -190,17 +195,22 @@ export function createCaptionsSession({
     if (!file || broken.has(file)) return false;
     if (file !== current.file) {
       current.feed?.dispose();
-      current = { key, videoId, file, sentences: [] };
+      current = { key, videoId, file, screens: [] };
       const automatic = file.kind === 'asr';
-      current.sentences = toSentences(parseCaptions(file.body, automatic), automatic);
+      current.screens = toSentences(parseCaptions(file.body, automatic), automatic);
     }
-    return current.sentences.length > 0;
+    return current.screens.length > 0;
   }
 
   function feedOf(shown: Current, { language, translation }: ConfigV1): Feed {
-    shown.feed ??= createFeed({
+    if (shown.feed) return shown.feed;
+    const sentences = toWhole(
+      shown.screens,
+      language.target === 'en' ? MAX_SCREENS_ENGLISH : MAX_SCREENS,
+    );
+    const feed = createFeed({
       port,
-      sentences: shown.sentences,
+      sentences,
       source: (shown.file && normalizeLanguage(textLanguage(shown.file))) ?? 'auto',
       target: language.target,
       engine: translation.engine,
@@ -209,6 +219,7 @@ export function createCaptionsSession({
       onStop: explain,
       onGone: dispose,
     });
+    shown.feed = { ...feed, sentences };
     return shown.feed;
   }
 
@@ -281,19 +292,23 @@ export function createCaptionsSession({
     if (disposed || !showing) return;
     guarded(() => {
       if (!player || !video || !current?.file || !config) return hide();
-      const { sentences, feed, file } = current;
+      const { screens, feed, file } = current;
       const at = time(video);
-      const index = sentenceAt(sentences, at);
-      const sentence = sentences[index];
-      const spoken = sentence !== undefined && at < sentence.end;
+      const index = sentenceAt(screens, at);
+      const screen = screens[index];
+      const spoken = screen !== undefined && at < screen.end;
+      const whole = feed && spoken ? sentenceAt(feed.sentences, at) : -1;
+      const translation = feed?.translation(whole);
+      const parts = feed?.sentences[whole]?.screens;
       layer.show(player, {
-        original: spoken ? sentence.text : undefined,
+        original: spoken ? screen.text : undefined,
         lang: textLanguage(file),
-        translation: spoken ? feed?.translation(index) : undefined,
+        translation:
+          translation && screen && parts && partOf(translation, parts, parts.indexOf(screen)),
         target: config.language.target,
         notice: noticeText(),
       });
-      const next = spoken ? sentence.end : sentences[index + 1]?.start;
+      const next = spoken ? screen.end : screens[index + 1]?.start;
       if (next === undefined || video.paused || video.readyState < HAVE_FUTURE_DATA) return;
       // Reads the clock again when it fires, rather than trusting its own.
       const wait = (next - at) / Math.max(0.25, video.playbackRate);

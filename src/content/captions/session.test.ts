@@ -455,6 +455,137 @@ describe('jumps', () => {
   });
 });
 
+describe('a sentence on several screens', () => {
+  const part = (name: string) => `${name} ${'x'.repeat(50)}`;
+  const said = (...names: string[]) => names.map(part).join(' ');
+  /** a, b and c are one sentence with short pauses, d another one, e and f a third. */
+  const texts = [part('a'), part('b'), `${part('c')}.`, 'D.', part('e'), `${part('f')}.`];
+  const events = texts.map((utf8, i) => ({
+    tStartMs: i * 5000,
+    dDurationMs: i === 2 ? 4000 : 4700,
+    segs: [{ utf8 }],
+  }));
+  const long = file({ body: JSON.stringify({ events }) });
+  const first = `T:${said('a', 'b', 'c')}.`;
+  const third = `T:${said('e', 'f')}.`;
+
+  it('is asked for once, whole, and a translation without marks stays while the original moves on', async () => {
+    const { sent } = await start([long]);
+    expect(sent.map((request) => request.texts)).toEqual([
+      [`${said('a', 'b', 'c')}.`, 'D.', `${said('e', 'f')}.`],
+    ]);
+    await sent[0]?.answer();
+    for (const [seconds, original] of [
+      [1, part('a')],
+      [4.8, part('a')], // A breath in the middle of the sentence.
+      [5, part('b')],
+      [9.9, part('b')],
+      [10, `${part('c')}.`],
+    ] as const) {
+      await playTo(seconds);
+      expect(shown()).toEqual([original, first, '']);
+    }
+    await playTo(14.5);
+    expect(shown()).toBeUndefined();
+  });
+
+  it('changes screens on time between two timeupdates', async () => {
+    const { sent } = await start([long]);
+    await sent[0]?.answer();
+    setVideo({ currentTime: 5 });
+    vi.advanceTimersByTime(4000);
+    expect(shown()).toEqual([part('b'), first, '']);
+  });
+
+  it('does not lend its translation to the sentences after it', async () => {
+    const { sent } = await start([long]);
+    await sent[0]?.answer();
+    await playTo(16);
+    expect(shown()).toEqual(['D.', 'T:D.', '']);
+    setVideo({ currentTime: 26 });
+    fire('seeked');
+    expect(shown()).toEqual([`${part('f')}.`, third, '']);
+  });
+
+  it('is asked for whole when playback starts in the middle of it', async () => {
+    setVideo({ currentTime: 11 });
+    const { sent } = await start([long]);
+    expect(sent[0]?.texts[0]).toBe(`${said('a', 'b', 'c')}.`);
+    await sent[0]?.answer();
+    expect(shown()).toEqual([`${part('c')}.`, first, '']);
+  });
+
+  it('keeps its request until all of it has been said', async () => {
+    const only = { events: events.slice(0, 3) };
+    const { sent } = await start([file({ body: JSON.stringify(only) })]);
+    await playTo(13);
+    expect(sent[0]?.cancel).not.toHaveBeenCalled();
+    await sent[0]?.answer();
+    expect(shown()).toEqual([`${part('c')}.`, first, '']);
+  });
+
+  it('shows the clause of each screen where the translation has marks to part it at', async () => {
+    const { sent } = await start([long]);
+    const [whole, , other] = sent[0]?.ids ?? [];
+    const reply = (id = '', text = '') =>
+      sent[0]?.chunk({ id, text, disposition: 'translated', cached: false });
+    await playTo(6);
+    // It comes in the middle of the sentence: the clause of now, not the first.
+    reply(whole, '甲甲甲甲，乙乙乙乙，丙丙丙丙。');
+    reply(other, '戊戊戊戊，己己己己。');
+    expect(shown()).toEqual([part('b'), '乙乙乙乙，', '']);
+    for (const [seconds, translation] of [
+      [1, '甲甲甲甲，'],
+      [4.8, '甲甲甲甲，'],
+      [5, '乙乙乙乙，'],
+      [10, '丙丙丙丙。'],
+      [21, '戊戊戊戊，'],
+      [26, '己己己己。'],
+    ] as const) {
+      await playTo(seconds);
+      expect(shown()?.[1]).toBe(translation);
+    }
+    expect(sent).toHaveLength(1);
+  });
+
+  it('parts each half of a sentence of four screens by its own screens', async () => {
+    const four = ['a', 'b', 'c', 'd'].map((name, i) => ({
+      tStartMs: i * 5000,
+      dDurationMs: 4700,
+      segs: [{ utf8: part(name) }],
+    }));
+    const { sent } = await start([file({ body: JSON.stringify({ events: four }) })]);
+    expect(sent[0]?.texts).toEqual([said('a', 'b'), said('c', 'd')]);
+    const reply = (index: number, text: string) =>
+      sent[0]?.chunk({
+        id: sent[0].ids[index] ?? '',
+        text,
+        disposition: 'translated',
+        cached: false,
+      });
+    reply(0, '甲甲甲甲，乙乙乙乙，');
+    reply(1, '丙丙丙丙，丁丁丁丁。');
+    const seen: (string | undefined)[] = [];
+    for (const seconds of [1, 6, 11, 16]) {
+      await playTo(seconds);
+      seen.push(shown()?.[1]);
+    }
+    expect(seen).toEqual(['甲甲甲甲，', '乙乙乙乙，', '丙丙丙丙，', '丁丁丁丁。']);
+  });
+
+  it('is put together anew for another target language: English runs longer', async () => {
+    state = { ...(state as State), track: { ...EN, lang: 'fr' } };
+    const { sent } = await start([{ ...long, lang: 'fr' }]);
+    await sent[0]?.answer();
+    pushConfig((c) => (c.language.target = 'en'));
+    expect(shown()).toEqual([part('a'), '', '']);
+    expect(sent[1]?.texts).toEqual([said('a', 'b'), `${part('c')}.`, 'D.', `${said('e', 'f')}.`]);
+    await sent[1]?.answer();
+    await playTo(11);
+    expect(shown()).toEqual([`${part('c')}.`, `T:${part('c')}.`, '']);
+  });
+});
+
 describe('failures', () => {
   const failure = error('provider/unauthorized', { userMessage: 'Bad key.' });
 
@@ -469,6 +600,17 @@ describe('failures', () => {
     expect(sent).toHaveLength(2);
     await sent[1]?.fail(failure);
     expect(shown()).toEqual(['One.', '', '']);
+  });
+
+  it('explains in a pause without the translation of what was said', async () => {
+    const { sent } = await start();
+    const [one = '', two = ''] = sent[0]?.ids ?? [];
+    sent[0]?.chunk({ id: one, text: '一。', disposition: 'translated', cached: false });
+    sent[0]?.chunk({ id: two, error: failure });
+    await playTo(3);
+    expect(shown()?.[1]).toBe('一。');
+    await playTo(4.5);
+    expect(shown()?.slice(0, 2)).toEqual(['', '']);
   });
 
   it('keeps the explanation until the tab is looked at', async () => {
