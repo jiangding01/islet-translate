@@ -128,7 +128,7 @@
       - **引擎供应商图标**（2026-11-17 用户确认效果图和方案）：已实现，见 `docs/plans/provider-icons.md`。设置页「添加服务」对话框里的预设单选项还没有图标，需要时再补。
           - Dependabot：TypeScript 7 已设为忽略（`@dependabot ignore this major version`）。以后单独升级时，需要修改 `src/entrypoints/options/providers.ts:37` 的 Uint8Array 类型。
   - ~~**单行标题也能翻译**（用户 2026-12-20 手验时提出并同意记录）~~ 已完成（#144），方案与实施记录见 `docs/plans/single-line-titles.md`，剩余限制见第 3 节「单行标题」。
-  - ~~**译文排版的两处小优化**（用户 2026-12-26 同意记录）~~ 已完成，方案与实施记录见 `docs/plans/translation-typography.md`，剩余限制见第 3 节「中文译文的排版」。没做的几项：
+  - ~~**译文排版的两处小优化**（用户 2026-12-26 同意记录）~~ 已完成（#148），方案与实施记录见 `docs/plans/translation-typography.md`，剩余限制见第 3 节「中文译文的排版」。没做的几项：
       - 不做，试用觉得别扭再说：标题译文不继承负字距（样例从两行变三行，末行只剩两个字）；列表里拉开译文与下一条的距离（会撑高页面）；标题译文 `text-wrap: balance`。
   - M3 的输入翻译要兼容 Lexical、ProseMirror、Draft.js、Slate、Quill 等富文本编辑器；M5 的字幕以当前时间 ±10 秒为滚动窗口预取。
 
