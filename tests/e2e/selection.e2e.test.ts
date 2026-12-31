@@ -119,6 +119,55 @@ describe('selection', () => {
     h.assertNoErrors();
   });
 
+  it('keeps the page selection through clicks and drags on the translation and the senses', async () => {
+    await h.openPage('e2e-article.html');
+    await h.evaluate(`document.querySelector('#word').textContent = 'The children waited.'`);
+    await openCard('#word', 'children');
+    await waitFor(async () => (await cardText('.tw')).includes('【MOCK】'), {
+      message: 'the translation',
+    });
+    await waitFor(async () => (await cardText('.sn')) !== '', { message: 'the senses' });
+    for (const part of ['.tx', '.sn span:last-child']) {
+      // The card is still growing at first: a press would go through to the page.
+      const box = await waitFor(
+        () =>
+          h.shadow<{ x: number; y: number; right: number } | null>(
+            HOST,
+            `(root) => {
+              const part = root.querySelector('${part}');
+              const range = document.createRange();
+              range.selectNodeContents(part);
+              const r = range.getClientRects()[0];
+              const box = { x: r.left, y: r.top + r.height / 2, right: r.right };
+              const hit = (x) => part.contains(root.elementFromPoint(x, box.y));
+              return hit(box.x + 2) && hit(box.right - 2) ? box : null;
+            }`,
+          ),
+        { message: `${part} to take the pointer` },
+      );
+      await h.trustedClick({ x: (box.x + box.right) / 2, y: box.y });
+      expect(await h.evaluate('getSelection().toString()')).toBe('children');
+      for (const [type, x] of [
+        ['mousePressed', box.x + 2],
+        ['mouseMoved', box.right - 2],
+        ['mouseReleased', box.right - 2],
+      ] as const) {
+        const buttons = type === 'mouseReleased' ? 0 : 1;
+        await h.input('Input.dispatchMouseEvent', {
+          type,
+          x,
+          y: box.y,
+          button: 'left',
+          buttons,
+          clickCount: 1,
+        });
+      }
+      expect(await h.evaluate('getSelection().toString()')).toBe('children');
+    }
+    expect(await view()).toBe('card');
+    h.assertNoErrors();
+  });
+
   it('still lists the senses when the engine fails', async () => {
     h.mockGoogle(() => 500);
     try {
@@ -180,6 +229,41 @@ describe('selection', () => {
     } finally {
       await h.clearViewport();
     }
+  });
+
+  it('opens when a drag is let go on the dot and the pointer stays there', async () => {
+    await h.openPage('e2e-article.html');
+    const phrase = 'the fishing boats';
+    // Where the text is, read from a selection made by script, then dropped.
+    await select('#intro', phrase);
+    const text = await h.evaluate<{ x: number; y: number; right: number; bottom: number }>(
+      `(() => {
+        const r = getSelection().getRangeAt(0).getBoundingClientRect();
+        getSelection().removeAllRanges();
+        return { x: r.left, y: r.top + r.height / 2, right: r.right, bottom: r.bottom };
+      })()`,
+    );
+    await waitFor(async () => ['none', 'gone'].includes(await view()), { message: 'no dot' });
+    const mouse = (type: string, x: number, y: number) =>
+      h.input('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y,
+        button: 'left',
+        buttons: type === 'mouseReleased' ? 0 : 1,
+        clickCount: 1,
+      });
+    // A little past the last letter, at the bottom of its line: where the dot shows up.
+    const end = { x: text.right + 1, y: text.bottom - 2 };
+    await mouse('mousePressed', text.x + 1, text.y);
+    await mouse('mouseMoved', (text.x + end.x) / 2, text.y);
+    await mouse('mouseMoved', end.x, end.y);
+    await mouse('mouseReleased', end.x, end.y);
+    await waitFor(async () => (await view()) === 'dot', { message: 'the selection dot' });
+    // Not one more move of the mouse.
+    await waitFor(async () => (await view()) === 'card', { message: 'the card to open' });
+    expect(await h.evaluate<string>('getSelection().toString()')).toContain('fishing boat');
+    h.assertNoErrors();
   });
 
   it('shows no dot for target-language text or a text field', async () => {

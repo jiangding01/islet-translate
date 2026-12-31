@@ -59,8 +59,6 @@ button{font:inherit;color:inherit;margin:0;padding:0;border:0;background:none;cu
 .sk span{position:relative;height:9px;border-radius:9px;background:var(--et-color-isle-2);overflow:hidden}
 .sk span::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,oklch(1 0 0 / .09),transparent);transform:translateX(-100%);animation:et-sweep 1.1s ease-in-out infinite}
 @keyframes et-sweep{to{transform:translateX(100%)}}
-.tw,.sn{user-select:text;-webkit-user-select:text;cursor:text}
-:is(.tw,.sn) ::selection{background:oklch(0.82 0.15 78 / .38);color:var(--et-color-isle-text)}
 .tx{margin:0;font-size:15px;line-height:24px;letter-spacing:.01em;overflow-wrap:anywhere}
 .tx+.tx{margin-top:8px}
 .ch{animation:et-in .18s ease-out both}
