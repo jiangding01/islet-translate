@@ -117,7 +117,7 @@ interface Current {
   loose: boolean;
   /**
    * Where the pointer was released (a pointer selection only). Only the hover rule reads
-   * it, once, when the dot first shows: a release on the dot does not arm it.
+   * it, once, when the dot first shows: a release on the dot does not arm it, but may rest.
    */
   pointer?: { x: number; y: number };
   /** No selection to follow (an iframe's text): the card sits in the upper third. */
@@ -136,6 +136,13 @@ const DOT = 10;
 const ZONE_RADIUS = 14;
 /** Resting on the dot this long, after coming in from outside its zone, opens it. */
 const HOVER_MS = 300;
+/**
+ * A pointer that was on the dot from the start opens it, too, after a little longer: a drag
+ * is often let go there. Only this close to the dot's center, not anywhere in the zone: the
+ * zone reaches over the last character, where a drag ends that was only meant to select.
+ */
+const REST_RADIUS = 8;
+const REST_MS = 600;
 /** The card folds into the dot, which then disappears. */
 const FOLD_MS = 170;
 const RADIUS = 14;
@@ -339,6 +346,11 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
 
   // Hover arming (plan 4.3 rule 7).
   let armed = false;
+  /**
+   * Whether a rest on the dot counts without having left it: it showed up where the pointer
+   * was let go, or the pointer moved since. Not when only the dot came to a still pointer.
+   */
+  let mayRest = false;
   /** Tracked only while mounted: unknown (never armed by it) after a fresh mount. */
   let pointer: { x: number; y: number } | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -786,9 +798,31 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   }
 
   /** Whether `at` is inside the dot's round hit zone. */
-  function onDot(at: { x: number; y: number }): boolean {
+  function onDot(at: { x: number; y: number }, radius = ZONE_RADIUS): boolean {
     const center = dotCenter();
-    return Math.hypot(at.x - center.x, at.y - center.y) <= ZONE_RADIUS;
+    return Math.hypot(at.x - center.x, at.y - center.y) <= radius;
+  }
+
+  function stopHover() {
+    clearTimeout(hoverTimer);
+    hoverTimer = undefined;
+  }
+
+  /** Opens the card after `ms`, unless `stopHover` comes first; a running wait goes on. */
+  function openAfter(ms: number) {
+    hoverTimer ??= setTimeout(() => {
+      hoverTimer = undefined;
+      if (view === 'dot' && !closing) openCard();
+    }, ms);
+  }
+
+  /**
+   * The pointer is at `at` and has not been outside the zone yet. A `loose` dot is always put
+   * right beside the pointer, wherever the drag ended: being there tells nothing.
+   */
+  function restAt(at: { x: number; y: number }) {
+    if (mayRest && !current?.loose && onDot(at, REST_RADIUS)) openAfter(REST_MS);
+    else stopHover();
   }
 
   /** The card with a top corner on the dot beside the selection `box`, clear of the page isle. */
@@ -1457,7 +1491,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     }
   }
 
-  /** A selection inside the card itself (its text is selectable): never a new selection. */
+  /** A selection inside the card itself, e.g. in the term form: never a new selection. */
   function isOwn(range: Range | undefined): boolean {
     if (!range || !host?.isConnected) return false;
     // A triple click on the last paragraph before the host ends at the host's start.
@@ -1528,7 +1562,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   function showDotView() {
     if (!current) return;
     // A rest on the old dot must not open the card on the new selection.
-    clearTimeout(hoverTimer);
+    stopHover();
     requests.cancel();
     pin = undefined;
     pinned = false;
@@ -1542,9 +1576,10 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     probe(center.x, center.y);
     // Hover opens once the pointer comes in from outside its 14px circle: a pointer
     // already in it (a release on the last character, or nowhere known) must be seen
-    // outside it first.
+    // outside it first, or rest on the dot itself (`restAt`).
     // The release position counts only for the dot's first showing: stale afterwards.
     const seen = pointer ?? current.pointer;
+    mayRest = !!current.pointer;
     current.pointer = undefined;
     armed = !!seen && !onDot(seen);
     const from = view === 'gone' ? center : undefined;
@@ -1552,14 +1587,14 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   }
 
   function hideDotView() {
-    clearTimeout(hoverTimer);
+    stopHover();
     if (view !== 'dot' || closing) return;
     setView('gone', SHRINK);
   }
 
   function openCard() {
     if (!current) return;
-    clearTimeout(hoverTimer);
+    stopHover();
     clearTimeout(foldTimer);
     foldAt = undefined;
     closing = false;
@@ -1612,7 +1647,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     speech.stop();
     clearSpeechFailed();
     hideTip();
-    clearTimeout(hoverTimer);
+    stopHover();
     if (current && remember) dismissed = { source: current.source, range: current.range };
     if (view !== 'card') {
       setView('gone', SHRINK);
@@ -1682,10 +1717,11 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     if (!shift()) return;
     placeZone();
     // Moved under a resting pointer: Chrome sends pointerenter without the pointer moving.
-    // That is no visit; it must be seen leaving first, as when the dot appears.
+    // That is no visit, nor a rest: it must be seen leaving, or moving on the dot.
     if (view === 'dot' && pointer && onDot(pointer)) {
       armed = false;
-      clearTimeout(hoverTimer);
+      mayRest = false;
+      stopHover();
     }
   }
 
@@ -2083,13 +2119,9 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   /** Inside the shadow: keep the page's selection and focus (plan 4.3 rule 10). */
   const keep = (event: Event) => {
     const target = event.target as Node | null;
-    // The translation and the senses stay selectable; the body's scrollbar stays draggable.
-    if (
-      target &&
-      els &&
-      (textWrap?.contains(target) || els.senses.contains(target) || target === els.body)
-    )
-      return;
+    // The body's scrollbar stays draggable. Its text is no exception: a press on selectable
+    // text would take the page's selection away, and the copy button is there for it.
+    if (els && target === els.body) return;
     // The form's fields take the focus and the caret.
     if (target?.nodeName === 'INPUT') return;
     event.preventDefault();
@@ -2105,21 +2137,27 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     if (!trusted(event) || view !== 'dot' || closing) return;
     openCard();
   };
-  const onZoneEnter = (event: Event) => {
-    if (!trusted(event) || !armed || view !== 'dot' || closing) return;
-    clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(() => {
-      if (view === 'dot' && !closing) openCard();
-    }, HOVER_MS);
-  };
-  const onZoneLeave = () => {
-    clearTimeout(hoverTimer);
+  const onZoneEnter = (event: PointerEvent) => {
+    if (!trusted(event) || view !== 'dot' || closing) return;
+    stopHover();
+    if (armed) {
+      openAfter(HOVER_MS);
+      return;
+    }
+    // The dot showed up under it, maybe with no move to tell where it is.
+    pointer = { x: event.clientX, y: event.clientY };
+    restAt(pointer);
   };
   const onPointerMove = (event: PointerEvent) => {
     if (!trusted(event)) return;
+    const was = pointer;
     pointer = { x: event.clientX, y: event.clientY };
     if (armed || view !== 'dot') return;
     if (!onDot(pointer)) armed = true;
+    // The browser repeats a resting position when the page changes under it: no move.
+    if (was?.x === pointer.x && was.y === pointer.y) return;
+    mayRest = true;
+    restAt(pointer);
   };
   const onPointerDownOutside = (event: PointerEvent) => {
     if (!host || !trusted(event) || event.composedPath().includes(host) || formClicked()) return;
@@ -2264,7 +2302,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
     els.shell.addEventListener('click', onClick);
     els.zone.addEventListener('click', onZoneClick);
     els.zone.addEventListener('pointerenter', onZoneEnter);
-    els.zone.addEventListener('pointerleave', onZoneLeave);
+    els.zone.addEventListener('pointerleave', stopHover);
     draggable(els.header);
     els.body.addEventListener('scroll', onBodyScroll, { passive: true });
     for (const target of [els.engine, els.copy, els.speak, els.term, els.pin, els.close]) {
@@ -2275,7 +2313,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
   }
 
   function unlisten() {
-    clearTimeout(hoverTimer);
+    stopHover();
     clearTimeout(foldTimer);
     clearTimeout(copiedTimer);
     clearSpeechFailed();
@@ -2364,7 +2402,7 @@ export function createSelectionCard({ deps, port, env }: CardOptions): Selection
       hideDotView();
     },
     open({ source: given, selection }) {
-      // The card's own text (its translation is selectable): never translated again.
+      // The card's own text: never translated again.
       if (disposed || isOwn(selection?.range)) return;
       dropUnseen();
       leaveForm();

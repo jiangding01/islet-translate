@@ -461,6 +461,27 @@ describe('dot', () => {
     expect(t.view()).toBe('card');
   });
 
+  it('a press on the text of the translation or the senses leaves the page selection alone', async () => {
+    const { p } = page();
+    const t = setup();
+    await dot(t, snapshotOf(p, 8, 11));
+    t.click('.zn');
+    t.sent[0]?.chunk(final('地图'));
+    for (const [part, kept] of [
+      ['.tx', true],
+      ['.sn', true],
+      // It has the scrollbar.
+      ['.bd', false],
+    ] as const) {
+      const target = t.$(part) as HTMLElement;
+      for (const type of ['pointerdown', 'mousedown']) {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        expect(event.defaultPrevented, `${type} on ${part}`).toBe(kept);
+      }
+    }
+  });
+
   /** The dot's center, from its 28px round hit zone. */
   const dotAt = (t: ReturnType<typeof setup>) => {
     const zone = t.$('.zn') as HTMLElement;
@@ -544,6 +565,127 @@ describe('dot', () => {
     // Just outside the 14px circle, then back in.
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: at.x + 15, clientY: at.y }));
     zone.dispatchEvent(new PointerEvent('pointerenter'));
+    await t.advance(310);
+    expect(t.view()).toBe('card');
+  });
+
+  /** A drag let go on the dot itself, not on the text: 3px from its center. */
+  const ON_DOT = { x: DOT_AT.x - 3, y: DOT_AT.y };
+  /** Chrome's pointerenter for the zone that shows up (or moves) under the pointer. */
+  const enter = (t: ReturnType<typeof setup>, at: { x: number; y: number }) =>
+    t.$('.zn')?.dispatchEvent(new PointerEvent('pointerenter', { clientX: at.x, clientY: at.y }));
+  const move = (at: { x: number; y: number }) =>
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: at.x, clientY: at.y }));
+
+  it('released on the dot and left there: opens after 600ms, without leaving first', async () => {
+    const { p } = page();
+    const t = setup();
+    await dot(t, { ...snapshotOf(p, 8, 11), pointer: ON_DOT });
+    enter(t, ON_DOT);
+    await t.advance(550);
+    expect(t.view()).toBe('dot');
+    await t.advance(60);
+    expect(t.view()).toBe('card');
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it('released beside the dot, then moved onto it: the rest counts from there', async () => {
+    const { p } = page();
+    const t = setup();
+    await dot(t, { ...snapshotOf(p, 8, 11), pointer: ON_END });
+    enter(t, ON_END);
+    await t.advance(500);
+    move(ON_DOT);
+    await t.advance(300);
+    // Moving about on the dot does not start it over.
+    move(DOT_AT);
+    await t.advance(250);
+    expect(t.view()).toBe('dot');
+    await t.advance(60);
+    expect(t.view()).toBe('card');
+  });
+
+  it('moved off the dot before the 600ms are over: nothing opens', async () => {
+    const { p } = page();
+    const t = setup();
+    await dot(t, { ...snapshotOf(p, 8, 11), pointer: ON_DOT });
+    enter(t, ON_DOT);
+    await t.advance(400);
+    // Back over the text: still in the 14px zone, no longer on the dot.
+    move(ON_END);
+    await t.advance(1000);
+    expect(t.view()).toBe('dot');
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it('a rest cut short by leaving the zone starts over', async () => {
+    const { p } = page();
+    const t = setup();
+    await dot(t, { ...snapshotOf(p, 8, 11), pointer: ON_DOT });
+    enter(t, ON_DOT);
+    await t.advance(400);
+    t.$('.zn')?.dispatchEvent(new PointerEvent('pointerleave'));
+    await t.advance(1000);
+    expect(t.view()).toBe('dot');
+    move(DOT_AT);
+    await t.advance(610);
+    expect(t.view()).toBe('card');
+  });
+
+  it('a dot of a keyboard selection under a resting pointer does not open by itself', async () => {
+    const { p } = page();
+    const t = setup();
+    await dot(t, snapshotOf(p, 8, 11));
+    enter(t, ON_DOT);
+    // The browser repeats the resting position: no move.
+    move(ON_DOT);
+    await t.advance(1000);
+    expect(t.view()).toBe('dot');
+    // The hand moves on it, then rests: that is meant.
+    move(DOT_AT);
+    await t.advance(610);
+    expect(t.view()).toBe('card');
+  });
+
+  it('a page scrolled under the resting pointer: no rest counts until the pointer moves', async () => {
+    const { p } = page();
+    const t = setup();
+    await dot(t, { ...snapshotOf(p, 8, 11), pointer: ON_DOT });
+    enter(t, ON_DOT);
+    await t.advance(400);
+    // 4px: the pointer is still on the dot, which came to it this time.
+    const proto = Range.prototype as unknown as Record<string, unknown>;
+    proto.getClientRects = () => [
+      { left: 100, top: 196, right: 300, bottom: 220, width: 200, height: 24 },
+    ];
+    window.dispatchEvent(new Event('scroll'));
+    t.run();
+    expect(dotAt(t)).toEqual({ x: DOT_AT.x, y: DOT_AT.y - 4 });
+    enter(t, ON_DOT);
+    move(ON_DOT);
+    await t.advance(1000);
+    expect(t.view()).toBe('dot');
+    expect(t.sent).toHaveLength(0);
+    move({ x: DOT_AT.x, y: DOT_AT.y - 4 });
+    await t.advance(610);
+    expect(t.view()).toBe('card');
+  });
+
+  it('a dot put where the pointer was let go (end of the text unknown) never opens by a rest', async () => {
+    const { p } = page();
+    const t = setup();
+    const at = { x: 180, y: 210 };
+    await dot(t, { ...snapshotOf(p, 8, 11), anchor: at, pointer: at });
+    enter(t, at);
+    await t.advance(1000);
+    // A hand is never quite still.
+    move({ x: at.x + 2, y: at.y });
+    await t.advance(1000);
+    expect(t.view()).toBe('dot');
+    expect(t.sent).toHaveLength(0);
+    // Out and back in opens it, as ever.
+    move({ x: at.x + 60, y: at.y });
+    enter(t, at);
     await t.advance(310);
     expect(t.view()).toBe('card');
   });
@@ -2377,7 +2519,7 @@ describe('dictionary senses', () => {
     expect(box(t).hidden).toBe(true);
   });
 
-  it('copies the translation alone, but lets the senses be selected', async () => {
+  it('copies the translation alone, without the senses', async () => {
     const writeClipboard = vi.fn(async () => {});
     const t = setup({ writeClipboard });
     await openWord(t);
@@ -2385,13 +2527,6 @@ describe('dictionary senses', () => {
     t.sent[0]?.chunk(final('说'));
     t.click('[data-act="copy"]');
     expect(writeClipboard).toHaveBeenCalledExactlyOnceWith('说');
-    const press = (selector: string) => {
-      const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-      t.$(selector)?.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
-    expect(press('.sn span')).toBe(false);
-    expect(press('.hd')).toBe(true);
   });
 
   it('does not scroll the translation away to follow it when senses are below', async () => {
