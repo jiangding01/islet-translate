@@ -60,13 +60,20 @@ function defaultYield(): Promise<void> {
 }
 
 /**
- * The positioned elements (hidden skip links, corner badges) that hold every word of `nodes`,
- * or undefined when some of it is in the flow. What counts as words follows `segment`.
+ * The positioned elements (hidden skip links, corner badges) that hold every word of `nodes`
+ * worth translating, or undefined when some of it is in the flow. A number beside them does not
+ * count: of "38" and a hidden "minutes", the translation would show the number alone.
+ * What counts as words follows `segment`.
  */
 function positionedHosts(nodes: readonly Node[], readStyle: StyleReader): Element[] | undefined {
   const hosts: Element[] = [];
-  const noneInFlow = (node: Node): boolean => {
-    if (node.nodeType === Node.TEXT_NODE) return !node.nodeValue?.trim();
+  let inFlow = '';
+  /** False once something in the flow has to be kept whole. */
+  const read = (node: Node): boolean => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      inFlow += node.nodeValue ?? '';
+      return true;
+    }
     if (node.nodeType !== Node.ELEMENT_NODE) return true;
     const el = node as Element;
     if (isVerbatim(el)) return !isFormula(el) && !el.textContent?.trim();
@@ -75,9 +82,10 @@ function positionedHosts(nodes: readonly Node[], readStyle: StyleReader): Elemen
       hosts.push(el);
       return true;
     }
-    return [...el.childNodes].every(noneInFlow);
+    return [...el.childNodes].every(read);
   };
-  return nodes.every(noneInFlow) && hosts.length > 0 ? hosts : undefined;
+  if (!nodes.every(read) || hosts.length === 0) return undefined;
+  return classifyText(inFlow, inFlow.length) === 'noise' ? hosts : undefined;
 }
 
 /**
@@ -93,11 +101,13 @@ function makeUnits(
 ): Unit[] {
   // An old translation is about to go: a new one must not be placed after it.
   const nodes = content.filter((node) => node.nodeName !== OWN_TAG);
-  const hosts = positionedHosts(nodes, readStyle);
-  if (hosts)
-    return hosts.flatMap((host) => makeUnits('run', host, [...host.childNodes], readStyle));
+  // First as a whole: the "MB" beside a "12" is not worth more by itself.
   const unit = makeUnit(kind, root, nodes);
-  return unit ? [unit] : [];
+  if (!unit) return [];
+  const hosts = positionedHosts(nodes, readStyle);
+  return (
+    hosts?.flatMap((host) => makeUnits('run', host, [...host.childNodes], readStyle)) ?? [unit]
+  );
 }
 
 /** The file or folder an address in a code repository is for (GitHub, GitLab, Gitee, Forgejo). */

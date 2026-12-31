@@ -487,6 +487,39 @@ describe('words that are all out of the flow', () => {
     expect(found).toMatchObject([{ kind: 'block', root: 'P' }]);
   });
 
+  // claude.dev draws "min" with CSS and keeps "minutes" for screen readers: the translation of
+  // "38 minutes" showed a second "38" and nothing else.
+  it.each([
+    ['a number', '38&nbsp;'],
+    ['a price', '$29'],
+    ['a number and its unit', '<b>12</b> MB'],
+    ['a date', 'Dec 16, 2026'],
+    ['an address', '<a href="/x">www.example.com/docs</a>'],
+    ['a separator', '·'],
+  ])('are translated alone beside %s', async (_name, beside) => {
+    const label = '<span style="position:absolute">for the shoes</span>';
+    expect(await units(`<div>${beside}${label}</div>`)).toEqual([run('SPAN', 'for the shoes')]);
+    expect(await units(`<div>${label}${beside}</div>`)).toEqual([run('SPAN', 'for the shoes')]);
+  });
+
+  it.each([
+    ['12', 'MB'],
+    ['5', 'th'],
+    ['38&nbsp;', 'min'],
+  ])('are left alone when they only complete a number: %s %s', async (number, unit) => {
+    expect(await units(`<div>${number}<sup style="position:absolute">${unit}</sup></div>`)).toEqual(
+      [],
+    );
+  });
+
+  it('stay in their sentence when the words beside them are in several pieces', async () => {
+    const label = '<span style="position:absolute">for the shoes</span>';
+    // Neither piece is worth translating by itself.
+    expect(await units(`<p>A${label}<b>B</b></p>`)).toEqual([
+      { kind: 'block', root: 'P', text: 'Afor the shoesB' },
+    ]);
+  });
+
   it('do not count floats, nor what is skipped', async () => {
     expect(await units('<div><span style="float:right">Limited offer</span></div>')).toEqual([
       { kind: 'block', root: 'DIV', text: 'Limited offer' },
