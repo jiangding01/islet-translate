@@ -5073,6 +5073,23 @@ describe('page session: words out of the flow', () => {
     expect(document.body.innerHTML).toBe(before.replace(':absolute', ': absolute;'));
   });
 
+  it('have one translation as the words beside them come and go', async () => {
+    const { session, rescan, before } = await start(`<div id="time">38 ${SKIP}</div>`);
+    const time = document.getElementById('time') as HTMLElement;
+    expect(document.querySelector('#skip > et-tr')).not.toBeNull();
+    for (const [words, selector] of [
+      ['Reading time 38 ', '#time > et-tr'],
+      ['38 ', '#skip > et-tr'],
+    ] as const) {
+      (time.firstChild as Text).nodeValue = words;
+      await rescan();
+      await inPlace(selector);
+      expect(document.querySelectorAll('et-tr')).toHaveLength(1);
+    }
+    await session.stop();
+    expect(document.body.innerHTML).toBe(before);
+  });
+
   it('have one translation after the page put an equal link in place of theirs', async () => {
     const { rescan } = await start(SKIP.replace('absolute', 'static'));
     const old = skip();

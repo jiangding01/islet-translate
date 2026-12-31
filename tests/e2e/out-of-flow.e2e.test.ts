@@ -112,6 +112,40 @@ describe('a badge in the corner of a card', () => {
   });
 });
 
+describe('a number whose unit is only for screen readers', () => {
+  // As on claude.dev: "min" is drawn by CSS, "minutes" is hidden.
+  it('stays as it is, without a second number', async () => {
+    await show(
+      `.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+       .unit::before{content:"min"}`,
+      `<p>Main text here.</p>
+       <div id="time">38&nbsp;<span class="unit" aria-hidden="true"></span><span class="sr">minutes</span></div>`,
+    );
+    const height = (await rect('#time')).bottom - (await rect('#time')).top;
+    const before = await h.evaluate<string>('document.body.innerHTML');
+    await h.tell('page.toggle');
+    await translated(2);
+    for (const mode of ['bilingual', 'translation']) {
+      await h.tell('page.setMode', mode);
+      await waitFor(async () => (await state()).mode === mode, { message: mode });
+      const time = await rect('#time');
+      expect(time.bottom - time.top).toBe(height);
+      expect((await rect('.unit')).width).toBeGreaterThan(0);
+      // The only translation is with the hidden word.
+      expect(
+        await h.evaluate(
+          `[...document.querySelectorAll('#time et-tr')].map((tr) => tr.parentElement.className)`,
+        ),
+      ).toEqual(['sr']);
+    }
+    await h.tell('page.setMode', 'bilingual');
+    await h.tell('page.toggle');
+    await waitFor(async () => (await state()).phase === 'idle', { message: 'the original' });
+    expect(await h.evaluate('document.body.innerHTML')).toBe(before);
+    h.assertNoErrors();
+  });
+});
+
 describe('a hidden tooltip near the edge', () => {
   it('does not make the page scroll sideways', async () => {
     await show(
