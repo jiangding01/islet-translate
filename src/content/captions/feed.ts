@@ -5,10 +5,10 @@ import type { PortClient, PortRequest } from '@/lib/messaging/port';
 import type { TranslateChunk, TranslateDone, TranslateRequest } from '@/lib/messaging/protocol';
 import { type Sentence, sentenceAt } from './sentences';
 
-// Translates the sentences about to be spoken, and nothing else: a minute ahead of playback,
-// in small batches (docs/plans/m5-youtube-captions.md, sections 5 and 6). One feed serves one
-// caption file, target language and engine; anything else is a new feed. No timers of its own:
-// playback drives it through `pump`.
+// Translates the sentences about to be spoken, a minute ahead of playback, in small batches
+// (docs/plans/m5-youtube-captions.md, sections 5 and 6), and those on view in the transcript
+// (docs/plans/subtitle-article.md). One feed serves one caption file, target language and engine;
+// anything else is a new feed. No timers of its own: `pump` and `read` drive it.
 
 export type CaptionsPort = PortClient<TranslateRequest, TranslateChunk, TranslateDone>;
 
@@ -19,6 +19,8 @@ const SOON_MS = 30_000;
 const MIN_BATCH = 8;
 const MAX_BATCH = 20;
 const MAX_REQUESTS = 2;
+/** Of those, for the transcript: however slow the engine, playback has one left. */
+const MAX_READING = 1;
 const RETRY_MS = 30_000;
 /** Batches in a row with nothing but unusable answers: a paid model would go on for hours. */
 const MAX_STRIKES = 3;
@@ -31,7 +33,13 @@ const CONTENT_ERRORS: ReadonlySet<string> = new Set([
   'provider/output-truncated',
 ]);
 
-type Status = 'new' | 'sent' | 'done' | 'failed';
+export type Status = 'new' | 'sent' | 'done' | 'failed';
+
+/** Indexes of sentences, both ends included. */
+export interface Range {
+  from: number;
+  to: number;
+}
 
 export interface FeedOptions {
   port: CaptionsPort;
@@ -45,6 +53,11 @@ export interface FeedOptions {
   onStop(error: AppError): void;
   /** The extension was updated or reloaded: nothing will work until the page is, too. */
   onGone(): void;
+  /**
+   * A request is over and another may be worth sending. Not after one that brought nothing: who
+   * asks again at once would pay for nothing again and again.
+   */
+  onEnd?(): void;
   now?: () => number;
 }
 
@@ -53,23 +66,41 @@ export interface Feed {
   pump(time: number, rate: number): void;
   /** Playback jumped: drops requests it no longer needs, and gives failed sentences one more try. */
   seek(time: number, rate: number): void;
+  /**
+   * Sends the next of the sentences in `range`, those on view in the transcript; a batch goes on
+   * past its end, so that slow scrolling does not ask line by line. Without a range the
+   * transcript is closed: what was asked for it alone is dropped.
+   */
+  read(range?: Range): void;
   /** Whatever stopped it may be fixed now. */
   resume(): void;
-  /** Drops the requests in flight, keeps the translations. */
+  /** `resume`, and one more try for the sentences on view that failed. */
+  retry(): void;
+  /** Playback wants nothing for now: drops its requests, keeps the translations. */
   cancel(): void;
   translation(index: number): string | undefined;
+  status(index: number): Status | undefined;
+  /** Why nothing is being sent; undefined while all is well. */
+  problem(): AppError | undefined;
   /** Cancels everything; late results are ignored. */
   dispose(): void;
 }
 
 export function createFeed(options: FeedOptions): Feed {
-  const { port, sentences, source, target, engine, onChange, onStop, onGone } = options;
+  const { port, sentences, source, target, engine, onChange, onStop, onGone, onEnd } = options;
   const now = options.now ?? Date.now;
   const statuses: Status[] = sentences.map(({ plain }) => (plain ? 'done' : 'new'));
   const translations = new Map<number, string>();
-  const requests = new Map<PortRequest<TranslateDone>, readonly number[]>();
+  /** With who asked: playback and the transcript each drop their own requests only. */
+  const requests = new Map<
+    PortRequest<TranslateDone>,
+    { batch: readonly number[]; reading: boolean }
+  >();
+  /** What playback wanted last, and what is on view in the transcript. */
+  let playing: Range | undefined;
+  let view: Range | undefined;
   /** `until` absent: only `resume` ends it. */
-  let stopped: { until?: number } | undefined;
+  let stopped: { until?: number; error: AppError } | undefined;
   let strikes = 0;
   let disposed = false;
 
@@ -77,9 +108,27 @@ export function createFeed(options: FeedOptions): Feed {
     const until = error.retryable ? now() + Math.max(RETRY_MS, error.retryAfterMs ?? 0) : undefined;
     // Every sentence of a batch reports the same problem: said once, unless it got worse.
     const news = !stopped || (stopped.until !== undefined && until === undefined);
-    if (!stopped || until === undefined) stopped = { until };
+    if (!stopped || until === undefined) stopped = { until, error };
     else if (stopped.until !== undefined) stopped.until = Math.max(stopped.until, until);
     if (news) onStop(error);
+  }
+
+  /** Whether something may be sent: a passing problem is over after a while. */
+  function ready(): boolean {
+    if (disposed) return false;
+    if (stopped && (stopped.until === undefined || now() < stopped.until)) return false;
+    stopped = undefined;
+    return true;
+  }
+
+  const within = (range: Range | undefined) => (index: number) =>
+    range !== undefined && index >= range.from && index <= range.to;
+
+  /** Cancels the requests of playback, or of the transcript, that `useless` says so of. */
+  function dropRequests(reading: boolean, useless: (batch: readonly number[]) => boolean) {
+    for (const [request, asked] of [...requests]) {
+      if (asked.reading === reading && useless(asked.batch)) request.cancel();
+    }
   }
 
   /** The sentences wanted at `time`: the one being spoken, and those of the next minute. */
@@ -94,9 +143,10 @@ export function createFeed(options: FeedOptions): Feed {
     };
   }
 
-  function send(batch: readonly number[]) {
+  function send(batch: readonly number[], reading = false) {
     for (const index of batch) statuses[index] = 'sent';
     let fine = 0;
+    let revoked = false;
     let unusable: AppError | undefined;
     let otherwise = false;
 
@@ -132,6 +182,7 @@ export function createFeed(options: FeedOptions): Feed {
           if (statuses[index] === 'done') fine -= 1;
           translations.delete(index);
           statuses[index] = 'new';
+          revoked = true;
           onChange();
         } else if ('text' in chunk) {
           fine += 1;
@@ -141,44 +192,48 @@ export function createFeed(options: FeedOptions): Feed {
         }
       },
     );
-    requests.set(request, batch);
+    requests.set(request, { batch, reading });
     void request.outcome.then((outcome) => {
       requests.delete(request);
       if (disposed) return;
       const open = batch.filter((index) => statuses[index] === 'sent' && !isElsewhere(index));
       for (const index of open) statuses[index] = outcome.status === 'done' ? 'failed' : 'new';
       if (outcome.status === 'error') onRequestError(outcome.error);
-      if (outcome.status !== 'done') return;
-      if (fine > 0) strikes = 0;
-      else if (unusable && !otherwise) {
-        strikes += 1;
-        // Whether or not the error calls itself retryable, asking on would only cost more.
-        if (strikes >= MAX_STRIKES) stop({ ...unusable, retryable: false });
+      if (outcome.status === 'done') {
+        if (fine > 0) strikes = 0;
+        else if (unusable && !otherwise) {
+          strikes += 1;
+          // Whether or not the error calls itself retryable, asking on would only cost more.
+          if (strikes >= MAX_STRIKES) stop({ ...unusable, retryable: false });
+        }
       }
+      if (fine > 0 || revoked || outcome.status === 'cancelled') onEnd?.();
+      // Lines that got no translation are not waiting for one any more.
+      else onChange();
     });
   }
 
   /** A sentence taken back may already be on its way again in a later request. */
   const isElsewhere = (index: number) =>
-    [...requests.values()].some((batch) => batch.includes(index));
+    [...requests.values()].some(({ batch }) => batch.includes(index));
 
   function onRequestError(error: AppError) {
     if (error.code === 'internal/context-invalidated') onGone();
     else if (error.code !== 'network/aborted') stop(error);
   }
 
+  function resume() {
+    stopped = undefined;
+    strikes = 0;
+  }
+
   return {
     pump(time, rate) {
-      if (disposed) return;
-      if (stopped) {
-        if (stopped.until === undefined || now() < stopped.until) return;
-        stopped = undefined;
-      }
       const { from, to, soon } = range(time, rate);
+      playing = { from, to };
+      if (!ready()) return;
       // A slow engine: what has been spoken already must not keep the next sentences waiting.
-      for (const [request, batch] of [...requests]) {
-        if (batch.every((index) => index < from)) request.cancel();
-      }
+      dropRequests(false, (batch) => batch.every((index) => index < from));
       while (requests.size < MAX_REQUESTS) {
         const batch: number[] = [];
         for (let index = from; index <= to && batch.length < MAX_BATCH; index += 1) {
@@ -191,20 +246,41 @@ export function createFeed(options: FeedOptions): Feed {
     },
     seek(time, rate) {
       const { from, to } = range(time, rate);
-      const wanted = (index: number) => index >= from && index <= to;
-      for (const [request, batch] of [...requests]) if (!batch.some(wanted)) request.cancel();
+      playing = { from, to };
+      dropRequests(false, (batch) => !batch.some(within(playing)));
       for (let index = from; index <= to; index += 1) {
         if (statuses[index] === 'failed') statuses[index] = 'new';
       }
     },
-    resume() {
-      stopped = undefined;
-      strikes = 0;
+    read(range) {
+      view = range;
+      // Playback may be about to need some of them, too.
+      dropRequests(true, (batch) => !batch.some(within(view)) && !batch.some(within(playing)));
+      if (!range || !ready() || requests.size >= MAX_REQUESTS) return;
+      const reading = [...requests.values()].filter((asked) => asked.reading);
+      if (reading.length >= MAX_READING) return;
+      const batch: number[] = [];
+      const last = Math.min(sentences.length - 1, range.to + MAX_BATCH);
+      for (let index = range.from; index <= last && batch.length < MAX_BATCH; index += 1) {
+        if (statuses[index] === 'new') batch.push(index);
+      }
+      const [first] = batch;
+      if (first !== undefined && first <= range.to) send(batch, true);
+    },
+    resume,
+    retry() {
+      resume();
+      for (let index = view?.from ?? 0; index <= (view?.to ?? -1); index += 1) {
+        if (statuses[index] === 'failed') statuses[index] = 'new';
+      }
     },
     cancel() {
-      for (const request of [...requests.keys()]) request.cancel();
+      playing = undefined;
+      dropRequests(false, () => true);
     },
     translation: (index) => translations.get(index),
+    status: (index) => statuses[index],
+    problem: () => stopped?.error,
     dispose() {
       disposed = true;
       for (const request of [...requests.keys()]) request.cancel();

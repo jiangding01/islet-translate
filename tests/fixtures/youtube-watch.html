@@ -15,10 +15,19 @@
       .ytp-chrome-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 59px; z-index: 59; }
       .ytp-autohide .ytp-chrome-bottom { opacity: 0; }
       .ytp-right-controls { display: flex; justify-content: flex-end; }
+      /* YouTube's own top bar and a rule that means every <div>, to be stood up to. */
+      #masthead { position: fixed; inset: 0 0 auto; height: 56px; z-index: 2020; }
+      body > div, html > div { display: none !important; z-index: 1 !important; color: red !important; }
+      body > #movie_player, body > #masthead { display: block !important; z-index: 2020 !important; }
+      body > #movie_player { z-index: 0 !important; }
+      /* The recommendations, which the transcript lies over. */
+      #secondary { position: absolute; top: 68px; left: 976px; right: 16px; }
+      #secondary p { height: 110px; margin: 0 0 8px; border-radius: 8px; background: linear-gradient(90deg, #e33 40%, #fff 40%); }
       .ytp-button { width: 48px; height: 48px; padding: 0; border: 0; background: none; color: inherit; }
     </style>
   </head>
   <body>
+    <div id="masthead"></div>
     <div id="movie_player" class="ytp-autohide">
       <video muted></video>
       <div class="ytp-caption-window-container"><span>native caption</span></div>
@@ -28,6 +37,7 @@
         </div>
       </div>
     </div>
+    <aside id="secondary"><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p></aside>
     <script>
       // A silent WAV: 8-bit mono, 3000 samples a second, long enough to seek about.
       function silence(seconds) {

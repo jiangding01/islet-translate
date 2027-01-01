@@ -65,7 +65,8 @@ See the [roadmap](#-roadmap) for what is done and what is planned, and the [chan
 | Interface language | Follows the browser language: English, Simplified Chinese and Traditional Chinese, with English as the default. Chinese text uses the right Simplified or Traditional font forms. | <sub>Coming soon</sub> |
 | Chrome on-device translation | Uses the translation built into Chrome, on your computer: page text is never uploaded. Download a language pack for each language first (about 80 MB, in Settings → Translation services); after that it works offline too.<br>When Google fails, one click switches the current page or card to it; it never switches on its own. Translates between Chinese (Simplified and Traditional), English, Japanese and Korean. Quality is below Google and the AI engines, and it cannot polish text. Needs Chrome 138 or later on desktop. | <sub>Coming soon</sub> |
 | Bilingual YouTube captions | Watch a YouTube video with CC on, and a translation appears under the original. Captions cut off mid-sentence are joined into whole sentences where possible.<br>Only about the next minute is translated, and nothing is sent while the video is paused or the tab is in the background. Your default engine is used, so an AI service will use up quota; turn it off with the button next to CC in the player, or in Settings → General.<br>Works with uploaded and automatic captions; live streams and Shorts stay as YouTube shows them. | <sub>Screenshot to come</sub> |
-| Privacy and keys | API keys stay on your computer, and pages only ever see the last 4 characters of a key.<br>There are no accounts and no analytics or tracking code. Page text is sent only to the translation engine you choose; YouTube captions go to your default engine automatically while CC is on.<br>Translations are cached on your computer, and entries older than 7 days are removed every day. | |
+| YouTube transcript | Click the list button next to CC in the player, and every sentence is listed beside the video with its translation. The list follows playback, and a click on a sentence jumps to it.<br>Only the lines on view and a few after them are translated, as you scroll. It works while the video is paused and with bilingual captions off. | <sub>Screenshot to come</sub> |
+| Privacy and keys | API keys stay on your computer, and pages only ever see the last 4 characters of a key.<br>There are no accounts and no analytics or tracking code. Page text is sent only to the translation engine you choose; YouTube captions go to your default engine while CC is on or the transcript is open.<br>Translations are cached on your computer, and entries older than 7 days are removed every day. | |
 
 <!-- Preview images: add screenshots or GIFs to the Preview column and keep them in docs/assets/readme/. -->
 
@@ -300,7 +301,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── viewport.ts          # Viewport visibility and priority
 │   │   ├── isle/                # Control bar: springs, geometry, hover intent, probing, shadow host
 │   │   ├── palette/             # Command palette: command registry, keys, focus hand-back, placement, shadow host
-│   │   ├── captions/            # YouTube captions: capture, parsing, sentences, translating ahead, caption box, button in the player
+│   │   ├── captions/            # YouTube captions: capture, parsing, sentences, translating ahead, caption box, transcript, buttons in the player
 │   │   └── selection/           # Selection: watching, text extraction, card, placement, requests, speech
 │   ├── components/              # Shared UI: Select dropdown, ProviderIcon
 │   ├── lib/
@@ -418,7 +419,7 @@ Design docs and the changelog are in Chinese.
 
 Keys are stored only on your computer and are never exported or synced. The translation cache also stays on your computer, and entries older than 7 days are removed every day.
 
-While you watch YouTube with CC on, caption text is sent to your default translation engine automatically, which may let its provider infer what you are watching. This includes private, unlisted and paid videos. To avoid it, turn captions off with the button next to CC in the player or in Settings → General ("Bilingual YouTube captions"), or make Chrome's on-device translation your default engine, which uploads nothing.
+While you watch YouTube with CC on, caption text is sent to your default translation engine automatically, which may let its provider infer what you are watching. This includes private, unlisted and paid videos. To avoid it, turn captions off with the button next to CC in the player or in Settings → General ("Bilingual YouTube captions"), or make Chrome's on-device translation your default engine, which uploads nothing. While the transcript is open, the lines on view and a few after them go to your default engine even with bilingual captions off; closing it stops that.
 
 To report a security issue, do not open a public issue. Use **Report a vulnerability** on the repository's Security page. See [SECURITY.md](SECURITY.md).
 

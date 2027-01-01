@@ -32,6 +32,7 @@ describe('createHost', () => {
       .filter(({ code }) => code.includes('attachShadow'));
     expect(users.map(({ file }) => file).sort()).toEqual([
       join('content', 'captions', 'layer.ts'),
+      join('content', 'captions', 'panel.ts'),
       join('content', 'host.ts'),
       join('content', 'input', 'bubble.ts'),
     ]);

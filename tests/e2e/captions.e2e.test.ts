@@ -392,3 +392,287 @@ describe('YouTube captions', () => {
     expect(await h.evaluate(`document.querySelector('#movie_player [data-et]')`)).toBeNull();
   });
 });
+
+describe('the transcript', () => {
+  const PANEL = 'div[data-et=captions-list]';
+  const LIST_BUTTON = '[data-et="captions-list-button"]';
+  const SELECTION = 'et-selection';
+  const list = <T>(fn: string) => h.shadow<T>(PANEL, fn);
+  const isOpen = () => h.evaluate<boolean>(`!!document.querySelector('[data-et="captions-list"]')`);
+  /** A line as [original, translation]. */
+  const row = (index: number) =>
+    list<string[]>(
+      `(root) => [...root.querySelectorAll('.r')[${index}].querySelectorAll('.b > *')].map((e) => e.textContent)`,
+    );
+  const count = () => list<number>(`(root) => root.querySelectorAll('.r').length`);
+  const waitRow = (label: string, index: number) =>
+    waitFor(
+      async () => {
+        const source = line(label, index);
+        const [original, translation] = await row(index);
+        return original === source && translation === mockTranslate(source);
+      },
+      { message: `line ${label} ${index} in two languages` },
+    );
+  /** The middle of an element in the transcript, in the viewport. */
+  const point = (selector: string, index = 0) =>
+    list<{ x: number; y: number }>(
+      `(root) => {
+        const r = root.querySelectorAll('${selector}')[${index}].getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }`,
+    );
+  /** Goes to a video as YouTube does: a new address, then a new file in the same player. */
+  const goTo = (videoId: string) =>
+    h.evaluate(`(() => {
+      history.pushState(null, '', '/watch?v=${videoId}');
+      document.dispatchEvent(new Event('yt-navigate-finish'));
+      return fake.load('${videoId}');
+    })()`);
+  async function openList(videoId = A) {
+    await h.openYouTube(byVideo);
+    await goTo(videoId);
+    await waitFor(() => h.evaluate(`!!document.querySelector('${LIST_BUTTON}')`), {
+      message: 'the list button',
+    });
+    await h.trustedClick(LIST_BUTTON);
+    await waitFor(isOpen, { message: 'the transcript' });
+    // Nothing can be clicked or selected reliably while it slides in.
+    await list(
+      `(root) => Promise.all(root.getAnimations().map(({ finished }) => finished)).then(() => true)`,
+    );
+  }
+  const wheel = async (deltaY: number) =>
+    h.input('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      ...(await point('.l')),
+      deltaX: 0,
+      deltaY,
+    });
+  const key = async (name: string) => {
+    for (const type of ['keyDown', 'keyUp']) {
+      await h.input('Input.dispatchKeyEvent', { type, key: name, code: name });
+    }
+  };
+
+  it('lists both languages beside the video, and jumps to a line', async () => {
+    await openList();
+    await waitRow('Alpha', 0);
+    expect(await count()).toBe(80);
+    const place = await list<Record<string, unknown>>(
+      `(root) => {
+        const r = root.host.getBoundingClientRect();
+        const style = getComputedStyle(root.host);
+        const text = getComputedStyle(root.querySelector('.b > div + div')).color;
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, z: style.zIndex, display: style.display, red: text === 'rgb(255, 0, 0)' };
+      }`,
+    );
+    // Clear of the player, and whatever the page says about every <div>.
+    expect(place).toEqual({
+      left: expect.any(Number),
+      top: 64,
+      right: 1264,
+      bottom: await h.evaluate<number>('innerHeight'),
+      z: '2019',
+      display: 'block',
+      red: false,
+    });
+    expect(place.left).toBeGreaterThanOrEqual(960 + 12);
+    // Nothing of the recommendations shows around it.
+    const under = await h.evaluate<number>(
+      `document.querySelector('#secondary').getBoundingClientRect().left`,
+    );
+    expect(place.left).toBeLessThanOrEqual(under - 4);
+    await h.evaluate(`document.querySelector('video').pause()`);
+    await h.trustedClick(await point('.m', 3));
+    await waitFor(() => h.evaluate(`!document.querySelector('video').paused`), {
+      message: 'the video to play',
+    });
+    const time = await h.evaluate<number>(`document.querySelector('video').currentTime`);
+    expect(time).toBeGreaterThanOrEqual(15);
+    expect(time).toBeLessThan(18);
+    await waitFor(
+      async () => (await list(`(root) => root.querySelector('[aria-current]').dataset.i`)) === '3',
+      { message: 'the mark' },
+    );
+    await h.trustedClick(LIST_BUTTON);
+    await waitFor(async () => !(await isOpen()), { message: 'the transcript to go' });
+  });
+
+  it('translates what is scrolled to, and only then, with the video paused and captions off', async () => {
+    await openList();
+    await waitRow('Alpha', 0);
+    await h.evaluate(`document.querySelector('video').pause()`);
+    await h.evaluate('fake.captions(false)');
+    await waitNative();
+    await moment();
+    expect(h.google.texts).not.toContain(line('Alpha', 50));
+    await wheel(3000);
+    await waitFor(() => list(`(root) => !root.querySelector('.c').hidden`), {
+      message: 'the way back',
+    });
+    const first = await waitFor(
+      async () =>
+        list<number>(
+          `(root) => {
+            const box = root.querySelector('.l').getBoundingClientRect();
+            const rows = [...root.querySelectorAll('.r')];
+            return rows.findIndex((r) => r.getBoundingClientRect().top >= box.top);
+          }`,
+        ),
+      { message: 'the first line on view' },
+    );
+    expect(first).toBeGreaterThan(20);
+    await waitRow('Alpha', first);
+    expect(new Set(h.google.texts).size).toBe(h.google.texts.length);
+    await h.trustedClick(await point('.c'));
+    await waitFor(() => list(`(root) => root.querySelector('.l').scrollTop < 5`), {
+      message: 'the current line',
+    });
+  });
+
+  it('never shows the last video after a change, and closes off the watch page', async () => {
+    await openList();
+    await waitRow('Alpha', 0);
+    await goTo(B);
+    await waitFor(async () => (await count()) === 80 && (await row(0))[0] === line('Beta', 0), {
+      message: 'the lines of the new video',
+    });
+    await waitRow('Beta', 0);
+    await h.evaluate(`(() => {
+      document.querySelector('video').pause();
+      history.pushState(null, '', '/');
+      document.dispatchEvent(new Event('yt-navigate-finish'));
+    })()`);
+    await waitFor(async () => !(await isOpen()), { message: 'the transcript to go' });
+    expect(await h.evaluate(`document.querySelector('${LIST_BUTTON}')`)).toBeNull();
+  });
+
+  // A browser under remote control grants no full screen, so our side is told there is one; that
+  // the list cannot scroll meanwhile, and has to catch up, is real. The rest is for hand.
+  it('hides in full screen and is at the current line after it, playing or paused', async () => {
+    await openList();
+    await waitRow('Alpha', 0);
+    const cover = (on: boolean) =>
+      h.evalInContentWorld(`(() => {
+        const value = ${on} ? document.querySelector('#movie_player') : null;
+        Object.defineProperty(document, 'fullscreenElement', { value, configurable: true });
+        document.dispatchEvent(new Event('fullscreenchange'));
+      })()`);
+    const display = () => list<string>('(root) => getComputedStyle(root.host).display');
+    /** The current line, if it is on view. */
+    const current = () =>
+      list<string | undefined>(
+        `(root) => {
+          const box = root.querySelector('.l').getBoundingClientRect();
+          const row = root.querySelector('[aria-current]');
+          const { top, bottom, height } = row.getBoundingClientRect();
+          return height > 0 && top >= box.top && bottom <= box.bottom ? row.dataset.i : undefined;
+        }`,
+      );
+    for (const [seconds, index] of [
+      [202, '40'],
+      [352, '70'],
+    ]) {
+      await cover(true);
+      expect(await display()).toBe('none');
+      expect(await h.evaluate(`document.querySelector('${LIST_BUTTON}')`)).toBeNull();
+      await h.evaluate(`fake.seek(${seconds})`);
+      await moment();
+      await cover(false);
+      expect(await display()).toBe('block');
+      expect(await current()).toBe(index);
+      // The second time around, nothing moves by itself.
+      await h.evaluate(`document.querySelector('video').pause()`);
+    }
+  });
+
+  it('follows the theme of the page', async () => {
+    await openList();
+    await waitRow('Alpha', 0);
+    await h.evaluate(`document.querySelector('video').pause()`);
+    const background = () =>
+      list<string>(`(root) => getComputedStyle(root.querySelector('.p')).backgroundColor`);
+    const light = await background();
+    await h.evaluate(`document.documentElement.setAttribute('dark', '')`);
+    await h.evaluate(`document.querySelector('video').play()`);
+    await waitFor(async () => (await background()) !== light, { message: 'the dark theme' });
+  });
+
+  it('is worked by key, and keeps its keys from the player', async () => {
+    await openList();
+    await waitRow('Alpha', 0);
+    await key('Escape');
+    expect(await isOpen()).toBe(true);
+    await h.evaluate(`(() => {
+      window.heard = [];
+      document.addEventListener('keydown', (event) => window.heard.push(event.key));
+      document.querySelector('video').pause();
+      document.querySelector('${LIST_BUTTON}').focus();
+    })()`);
+    const press = async (name: string, more = {}) => {
+      await h.input('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, ...more });
+      await h.input('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name });
+    };
+    const enter = { text: '\r', windowsVirtualKeyCode: 13 };
+    await press('Enter', enter);
+    await waitFor(async () => !(await isOpen()), { message: 'the transcript to go' });
+    await press('Enter', enter);
+    await waitFor(isOpen, { message: 'the transcript' });
+    await h.evaluate('window.heard.length = 0');
+    const focused = () => list<string>(`(root) => root.activeElement?.textContent ?? ''`);
+    await waitFor(async () => (await focused()) === '0:00', { message: 'the current line' });
+    await key('ArrowDown');
+    await key('ArrowDown');
+    expect(await focused()).toBe('0:10');
+    await press('Enter', enter);
+    await waitFor(() => h.evaluate(`document.querySelector('video').currentTime >= 10`), {
+      message: 'the jump',
+    });
+    await key('Escape');
+    await waitFor(async () => !(await isOpen()), { message: 'the transcript to go' });
+    expect(await h.evaluate('window.heard')).toEqual([]);
+    expect(await h.evaluate(`document.activeElement.dataset.et`)).toBe('captions-list-button');
+  });
+
+  it('lets its words be selected without jumping, or calling up the selection dot', async () => {
+    await openList();
+    await waitRow('Alpha', 4);
+    const before = await h.evaluate<number>(`document.querySelector('video').currentTime`);
+    const from = await list<{ x: number; y: number }>(
+      `(root) => {
+        const r = root.querySelectorAll('.o')[4].getBoundingClientRect();
+        return { x: r.x + 2, y: r.y + 10 };
+      }`,
+    );
+    const mouse = (type: string, x: number, buttons = 1) =>
+      h.input('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y: from.y,
+        button: 'left',
+        buttons,
+        clickCount: 1,
+      });
+    await mouse('mousePressed', from.x);
+    for (const step of [20, 50, 90]) await mouse('mouseMoved', from.x + step);
+    await mouse('mouseReleased', from.x + 90, 0);
+    expect(await list<string>('(root) => root.getSelection().toString()')).toMatch(/^Alpha/);
+    await moment();
+    const after = await h.evaluate<number>(`document.querySelector('video').currentTime`);
+    expect(after - before).toBeLessThan(10);
+    const dot = await h
+      .shadow<string>(SELECTION, `(root) => root.querySelector('.r')?.dataset.view ?? 'none'`)
+      .catch(() => 'none');
+    expect(dot).toBe('none');
+    // The way back works with the words still selected.
+    await wheel(300);
+    await waitFor(() => list(`(root) => !root.querySelector('.c').hidden`), {
+      message: 'the way back',
+    });
+    await h.trustedClick(await point('.c'));
+    await waitFor(() => list(`(root) => root.querySelector('.c').hidden`), {
+      message: 'the list to follow again',
+    });
+  });
+});
