@@ -173,7 +173,7 @@ export interface Harness {
   /**
    * Runs `fn` (a function expression, given the shadow root) on the shadow root of the first
    * element with this tag name in the test page, closed roots included. `tag[attr]` also
-   * requires the attribute (the text box bubble is a `div[data-et]`).
+   * requires the attribute (the text box bubble is a `div[data-et]`), `tag[attr=value]` its value.
    */
   shadow<T = unknown>(tagName: string, fn: string): Promise<T>;
   /** Lets the fixture origin read and write the clipboard (CDP Browser.grantPermissions). */
@@ -932,11 +932,14 @@ async function start(
     },
     async shadow<T>(tagName: string, fn: string) {
       const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }, page());
-      const [, name = tagName, attribute] = /^([\w-]+)(?:\[([\w-]+)\])?$/.exec(tagName) ?? [];
+      const [, name = tagName, attribute, value] =
+        /^([\w-]+)(?:\[([\w-]+)(?:=([\w-]+))?\])?$/.exec(tagName) ?? [];
       const find = (node: Json): Json | undefined => {
         if (
           node.nodeName === name.toUpperCase() &&
+          // Names and values by turns.
           (!attribute || (node.attributes ?? []).includes(attribute)) &&
+          (!value || (node.attributes ?? []).includes(value)) &&
           node.shadowRoots?.length
         ) {
           return node;

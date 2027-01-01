@@ -1,6 +1,6 @@
 # 03 · 划词、悬停与页面交互
 
-本文为待实施方案。交互控制器负责收集用户意图、展示状态和管理生命周期；翻译请求由 [01](01-translation-core.md) 执行，局部 DOM 提取/恢复复用 [02](02-page-translation.md)，配置及平台接口见 [08](08-configuration-and-ui.md)、[11](11-browser-platform.md)，请求标识遵循 [13](13-protocols-and-data.md)。截图和分享见 [04](04-capture-and-sharing.md)。
+早期设计稿，实现状态与现行方案见[方案入口](README.md)。交互控制器负责收集用户意图、展示状态和管理生命周期；翻译请求由 [01](01-translation-core.md) 执行，局部 DOM 提取/恢复复用 [02](02-page-translation.md)，配置及平台接口见 [08](08-configuration-and-ui.md)、[11](11-browser-platform.md)，请求标识遵循 [13](13-protocols-and-data.md)。截图和分享见 [04](04-capture-and-sharing.md)。
 
 ```ts
 type InteractionSession = { sessionId: string; generation: number; signal: AbortSignal }

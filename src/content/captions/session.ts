@@ -5,9 +5,10 @@ import { errorText } from '../error-text';
 import { message } from '../i18n';
 import type { CaptionsRuntime, CaptionsRuntimeDeps } from '../runtime-contract';
 import { askPlayer, type CapturedCaptions, captionsKey, textLanguage } from './bridge';
-import { createCaptionsButton } from './button';
+import { createCaptionsButton, createListButton } from './button';
 import { type CaptionsPort, createFeed, type Feed } from './feed';
 import { createCaptionsLayer } from './layer';
+import { createCaptionsPanel } from './panel';
 import { parseCaptions } from './parse';
 import { partOf, type Sentence, sentenceAt, toSentences, toWhole, type Whole } from './sentences';
 
@@ -15,6 +16,8 @@ import { partOf, type Sentence, sentenceAt, toSentences, toWhole, type Whole } f
 // decides whether our captions show, from what the player says at that moment; `render` puts up
 // the screen being spoken, and what goes with it of the translation of its sentence. Whenever
 // anything is missing or fails, YouTube's own captions are what the viewer sees.
+// The transcript (docs/plans/subtitle-article.md) shows the same sentences and translations, and
+// goes its own way in `updatePanel`: it stays while the caption box is off, and the other way round.
 
 const PLAYER = '#movie_player';
 const CC_BUTTON = '.ytp-subtitles-button';
@@ -22,12 +25,16 @@ const CHECK_MS = 500;
 /** Dragging the progress bar seeks many times a second: nothing is sent until it settles. */
 const SETTLE_MS = 300;
 const NOTICE_MS = 6000;
+/** The transcript waits this long for the captions of a video before it says there are none. */
+const LOADING_MS = 10_000;
 /** Bounds of the timer to the next sentence. */
 const MIN_WAIT_MS = 40;
 const MAX_WAIT_MS = 60_000;
 /** `HTMLMediaElement.readyState`: below it, the video waits for data. */
 const HAVE_CURRENT_DATA = 2;
 const HAVE_FUTURE_DATA = 3;
+/** With the video paused, nothing else tells of these. The first is YouTube's own. */
+const PAGE_EVENTS = ['yt-navigate-finish', 'fullscreenchange'];
 /** Screens translated as one. Chinese keeps to two lines or so; English runs much longer. */
 const MAX_SCREENS = 3;
 const MAX_SCREENS_ENGLISH = 2;
@@ -51,8 +58,9 @@ interface Current {
   file?: CapturedCaptions;
   /** What shows of the original at a time: a long sentence takes several. */
   screens: Sentence[];
-  /** With the sentences it translates: how they are put together depends on the target, too. */
-  feed?: Feed & { sentences: Whole[] };
+  /** What is translated as one: how they are put together depends on the target language. */
+  sentences?: Whole[];
+  feed?: Feed;
 }
 
 /** A change here makes the translations we have the wrong ones. */
@@ -71,6 +79,12 @@ export function createCaptionsSession({
   const trusted = env.trusted ?? ((event) => event.isTrusted);
   const layer = createCaptionsLayer(doc, env.shadowMode);
   const toggle = createCaptionsButton(doc, onToggle);
+  const listButton = createListButton(doc, onList);
+  const panel = createCaptionsPanel(
+    doc,
+    { onJump: jump, onSettled: updatePanel, onRetry: retry, onClose: onPanelClosed },
+    env.shadowMode,
+  );
 
   let config: ConfigV1 | undefined;
   /** The setting, or what the switch in the player last said on this page. */
@@ -83,6 +97,7 @@ export function createCaptionsSession({
   let inAd = false;
   let current: Current | undefined;
   let captionsOn = false;
+  let live = false;
   /** Our captions are up: the last check passed. */
   let showing = false;
   /** After `emptied`: the picture is gone but the player may still name the old video. */
@@ -96,6 +111,10 @@ export function createCaptionsSession({
   /** Files that threw while showing: not tried again, so nothing flickers. */
   const broken = new WeakSet<CapturedCaptions>();
   let timer: number | undefined;
+  /** Looks at the transcript again once a jump has settled, or the captions took too long. */
+  let panelTimer: number | undefined;
+  /** Since when the transcript is without captions, and for which video. */
+  let empty: { since: number; address: string | null } | undefined;
   let disposed = false;
 
   // ------------------------------------------------------------ the page
@@ -104,6 +123,8 @@ export function createCaptionsSession({
     if (isAd() !== inAd) check();
   });
   const buttonObserver = new win.MutationObserver(() => check());
+  // The theater mode, the window: the transcript stands beside the player.
+  const sizeObserver = new win.ResizeObserver(() => placePanel());
 
   const isAd = () => player?.classList.contains('ad-showing') ?? false;
 
@@ -112,11 +133,15 @@ export function createCaptionsSession({
     switch (event.type) {
       case 'timeupdate':
         if (now() - lastCheck >= CHECK_MS) check();
-        else render();
+        else {
+          render();
+          updatePanel();
+        }
         return;
       case 'emptied':
         loading = true;
-        return hide();
+        hide();
+        return updatePanel();
       case 'seeked':
         settledAt = now() + SETTLE_MS;
         if (video && showing) current?.feed?.seek(time(video), video.playbackRate);
@@ -141,8 +166,12 @@ export function createCaptionsSession({
     if (nextPlayer !== player) {
       hide();
       adObserver.disconnect();
+      sizeObserver.disconnect();
       player = nextPlayer;
-      if (player) adObserver.observe(player, { attributes: true, attributeFilter: ['class'] });
+      if (player) {
+        adObserver.observe(player, { attributes: true, attributeFilter: ['class'] });
+        sizeObserver.observe(player);
+      }
     }
     const nextVideo = player?.querySelector('video') ?? undefined;
     if (nextVideo !== video) {
@@ -171,7 +200,14 @@ export function createCaptionsSession({
     current = undefined;
   }
 
-  /** Follows the player to another video or track. Unknown is not another: nothing is lost. */
+  /** Not by the player's track, which it does not name while captions are off. */
+  const isTarget = (file: CapturedCaptions) =>
+    normalizeLanguage(textLanguage(file)) === config?.language.target;
+
+  /**
+   * Follows the player to another video or track. Unknown is not another: nothing is lost.
+   * Whether our captions are to show; the transcript can do with less.
+   */
   function follow(): boolean {
     const state = askPlayer(doc);
     const { videoId, track } = state ?? {};
@@ -182,15 +218,16 @@ export function createCaptionsSession({
     }
     const wasOn = captionsOn;
     // No answer is not "off".
-    if (state) captionsOn = state.on;
+    if (state) {
+      captionsOn = state.on;
+      live = state.live;
+    }
     if (!videoId || !track) return false;
     const key = captionsKey(videoId, track);
     if (current && current.key !== key) drop();
     current ??= { key, videoId, screens: [] };
     // Switching the captions off and on is how a viewer says "try again".
     if (captionsOn && !wasOn) current.feed?.resume();
-    if (!captionsOn || state?.live) return false;
-    if (normalizeLanguage(textLanguage(track)) === config?.language.target) return false;
     const file = deps.store.use(key);
     if (!file || broken.has(file)) return false;
     if (file !== current.file) {
@@ -199,27 +236,35 @@ export function createCaptionsSession({
       const automatic = file.kind === 'asr';
       current.screens = toSentences(parseCaptions(file.body, automatic), automatic);
     }
-    return current.screens.length > 0;
+    return captionsOn && !live && !isTarget(file) && current.screens.length > 0;
   }
 
-  function feedOf(shown: Current, { language, translation }: ConfigV1): Feed {
-    if (shown.feed) return shown.feed;
-    const sentences = toWhole(
+  function sentencesOf(shown: Current, { language }: ConfigV1): Whole[] {
+    shown.sentences ??= toWhole(
       shown.screens,
       language.target === 'en' ? MAX_SCREENS_ENGLISH : MAX_SCREENS,
     );
-    const feed = createFeed({
+    return shown.sentences;
+  }
+
+  function feedOf(shown: Current, settings: ConfigV1): Feed {
+    const { language, translation } = settings;
+    shown.feed ??= createFeed({
       port,
-      sentences,
+      sentences: sentencesOf(shown, settings),
       source: (shown.file && normalizeLanguage(textLanguage(shown.file))) ?? 'auto',
       target: language.target,
       engine: translation.engine,
       now,
-      onChange: render,
+      onChange() {
+        render();
+        // Not `updatePanel`, which asks for more: a request that brought nothing ends here, too.
+        drawPanel();
+      },
       onStop: explain,
       onGone: dispose,
+      onEnd: updatePanel,
     });
-    shown.feed = { ...feed, sentences };
     return shown.feed;
   }
 
@@ -251,6 +296,21 @@ export function createCaptionsSession({
   function hide() {
     hideCaptions();
     toggle.hide();
+    listButton.hide();
+  }
+
+  /** The captions there are to list, whether or not they show in the video. */
+  const listed = () => (!live && current?.file && current.screens.length > 0 ? current : undefined);
+  /** Not on the home page, where the video may go on in a corner. */
+  const isWatching = () => win.location.pathname === '/watch';
+
+  function showButtons(captions: boolean) {
+    if (button && captions) toggle.show(button, enabled);
+    else toggle.hide();
+    // Before the switch, which stays next to CC.
+    if (button && listed() && isWatching() && !doc.fullscreenElement) {
+      listButton.show(toggle.element() ?? button, panel.isOpen());
+    } else listButton.hide();
   }
 
   /** Runs `show`; if it throws, this file is given up and YouTube's captions come back. */
@@ -275,16 +335,16 @@ export function createCaptionsSession({
       // During an advertisement the clock is the advertisement's, and so may the answers be.
       if (!enabled) current?.feed?.cancel();
       if (!player || !video || loading || inAd) return hide();
-      if (!follow() || !current) return hide();
-      if (button) toggle.show(button, enabled);
-      else toggle.hide();
-      if (!enabled) return hideCaptions();
+      const captions = follow();
+      showButtons(captions);
+      if (!captions || !current || !enabled) return hideCaptions();
       showing = true;
       render();
       if (showing && !video.paused && !doc.hidden && now() >= settledAt) {
         feedOf(current, settings).pump(time(video), video.playbackRate);
       }
     });
+    updatePanel();
   }
 
   function render() {
@@ -292,14 +352,14 @@ export function createCaptionsSession({
     if (disposed || !showing) return;
     guarded(() => {
       if (!player || !video || !current?.file || !config) return hide();
-      const { screens, feed, file } = current;
+      const { screens, sentences, feed, file } = current;
       const at = time(video);
       const index = sentenceAt(screens, at);
       const screen = screens[index];
       const spoken = screen !== undefined && at < screen.end;
-      const whole = feed && spoken ? sentenceAt(feed.sentences, at) : -1;
+      const whole = sentences && spoken ? sentenceAt(sentences, at) : -1;
       const translation = feed?.translation(whole);
-      const parts = feed?.sentences[whole]?.screens;
+      const parts = sentences?.[whole]?.screens;
       layer.show(player, {
         original: spoken ? screen.text : undefined,
         lang: textLanguage(file),
@@ -314,6 +374,128 @@ export function createCaptionsSession({
       const wait = (next - at) / Math.max(0.25, video.playbackRate);
       timer = win.setTimeout(render, Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, wait)));
     });
+  }
+
+  // ------------------------------------------------------------ the transcript
+
+  /**
+   * The last video's captions are not this one's: an advertisement comes before the player can
+   * say so. Only then is the address asked, which at other times may be behind the player.
+   */
+  function isStale(): boolean {
+    if (!loading && !inAd) return false;
+    const address = addressed();
+    return !!address && !!current && address !== current.videoId;
+  }
+
+  const addressed = () => new URLSearchParams(win.location.search).get('v');
+
+  function updatePanel() {
+    drawPanel(true);
+  }
+
+  function drawPanel(reads = false) {
+    if (disposed || !config || !panel.isOpen()) return;
+    // Whatever goes wrong here, the captions in the video go on.
+    try {
+      if (!isWatching()) return panel.close();
+      const settings = config;
+      const stale = isStale();
+      const shown = stale ? undefined : listed();
+      const file = shown?.file;
+      const same = !!file && isTarget(file);
+      const feed = shown?.feed;
+      const problem = same ? undefined : feed?.problem();
+      const sentences = shown && sentencesOf(shown, settings);
+      const address = addressed();
+      if (sentences || stale) empty = undefined;
+      else if (empty?.address !== address || !empty) empty = { since: now(), address };
+      const waited = empty ? now() - empty.since : 0;
+      const expected = stale || (captionsOn && !live && !!current);
+      panel.update({
+        sentences,
+        loading: expected && waited < LOADING_MS,
+        lang: file ? textLanguage(file) : '',
+        target: settings.language.target,
+        translation: (index) => feed?.translation(index),
+        waiting(index) {
+          if (same || problem) return false;
+          const status = feed ? feed.status(index) : sentences?.[index]?.plain ? 'done' : 'new';
+          return status === 'new' || status === 'sent';
+        },
+        // The clock of an advertisement says nothing about the video.
+        current:
+          sentences && video && !loading && !inAd ? sentenceAt(sentences, time(video)) : undefined,
+        problem: problem && message('captions.failed', errorText(problem)),
+        dark: doc.documentElement.hasAttribute('dark'),
+        covered: !!doc.fullscreenElement,
+      });
+      if (!reads) return;
+      win.clearTimeout(panelTimer);
+      if (!shown) {
+        if (expected && waited < LOADING_MS) lookAgain(LOADING_MS - waited);
+      } else if (!same) readAhead(shown, settings);
+    } catch {
+      panel.close();
+    }
+  }
+
+  const lookAgain = (wait: number) => {
+    panelTimer = win.setTimeout(updatePanel, wait);
+  };
+
+  /**
+   * Has the lines on view translated. While nobody can see them nothing is sent, and what is on
+   * its way is let finish: dropped, it would be paid for twice.
+   */
+  function readAhead(shown: Current, settings: ConfigV1) {
+    if (doc.hidden || doc.fullscreenElement || loading || inAd) return;
+    const wait = settledAt - now();
+    if (wait > 0) return lookAgain(wait);
+    const range = panel.range();
+    if (range) feedOf(shown, settings).read(range);
+  }
+
+  function placePanel() {
+    if (panel.isOpen()) panel.place(player);
+  }
+
+  function jump(index: number) {
+    const sentence = current?.sentences?.[index];
+    if (!sentence || !video || loading || isAd()) return;
+    // Another video by now: its captions are on their way.
+    if (askPlayer(doc)?.videoId !== current?.videoId) return check();
+    // A little into it: a time between two samples may come out before the sentence.
+    video.currentTime = (sentence.start + 10) / 1000;
+    if (video.paused) {
+      video.play()?.catch(() => {
+        // The browser would not: the viewer can.
+      });
+    }
+    // From the old sentence, the list would go there first.
+    drawPanel();
+    panel.follow();
+  }
+
+  function retry() {
+    current?.feed?.retry();
+    updatePanel();
+  }
+
+  function onList(event: MouseEvent) {
+    if (disposed || !trusted(event)) return;
+    if (panel.isOpen()) return panel.close();
+    empty = undefined;
+    panel.open(player, listButton.element());
+    check();
+    // From the keyboard, a click has no count.
+    if (event.detail === 0) panel.focus();
+  }
+
+  function onPanelClosed() {
+    win.clearTimeout(panelTimer);
+    current?.feed?.read();
+    if (!disposed) check();
   }
 
   // ------------------------------------------------------------ life
@@ -339,10 +521,13 @@ export function createCaptionsSession({
       enabled = next.captions.enabled;
     }
     const changed = config !== undefined && settingsOf(config) !== settingsOf(next);
+    const retargeted = config?.language.target !== next.language.target;
     config = next;
     if (changed && current) {
       current.feed?.dispose();
       current.feed = undefined;
+      // The same lines for another engine or style: the transcript keeps its place.
+      if (retargeted) current.sentences = undefined;
     } else current?.feed?.resume();
     check();
   }
@@ -361,8 +546,13 @@ export function createCaptionsSession({
     current?.feed?.dispose();
     layer.dispose();
     toggle.hide();
+    listButton.hide();
+    panel.close();
     adObserver.disconnect();
     buttonObserver.disconnect();
+    sizeObserver.disconnect();
+    win.removeEventListener('resize', placePanel);
+    for (const type of PAGE_EVENTS) doc.removeEventListener(type, check);
     for (const type of VIDEO_EVENTS) video?.removeEventListener(type, onVideo);
     doc.removeEventListener('visibilitychange', onVisible);
     deps.store.onChange(undefined);
@@ -375,6 +565,8 @@ export function createCaptionsSession({
   }
 
   doc.addEventListener('visibilitychange', onVisible);
+  win.addEventListener('resize', placePanel);
+  for (const type of PAGE_EVENTS) doc.addEventListener(type, check);
   deps.store.onChange(check);
   const unwatch = deps.watchConfig(onConfig);
   deps.getConfig().then(

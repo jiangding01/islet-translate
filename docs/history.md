@@ -1,6 +1,8 @@
 # 项目历史归档
 
 > 从 `HANDOFF.md` 搬出的历史记录（2026-11-23 精简交接文档时整理），内容按原文搬运，不改写事实。里面出现的「第 N 节」「本文」均指精简前的旧 HANDOFF 章节。仍然有效的已知限制与后续项见 [`known-issues.md`](known-issues.md)。新的进度写进 `CHANGELOG.md` 和本文件，不再写进 HANDOFF。
+>
+> 2026-11-23 之后的进度没有逐条记在这里：每个版本的改动见 [`CHANGELOG.md`](../CHANGELOG.md)，每个 PR 的设计、验证与取舍见 [`plans/`](plans/) 里对应方案的实施记录。
 
 ## 目录
 
@@ -86,17 +88,17 @@
   - **CI 增强**（PR #18）：构建产物上传、依赖审计与审查、CodeQL、Dependabot；Dependabot 升级（#20、#24）。
   - **扩展重载后旧页面划词报错**（PR #22）、**CodeQL 告警修复**（PR #25）。
   - **开源准备**（PR #23）：MIT 许可证、THIRD_PARTY_NOTICES、SECURITY.md、仓库元数据。
-  - **i18n 第 1 批基础设施**（PR #26）：方案 `docs/plans/i18n.md`；`scripts/check-i18n.mjs` 与 `scripts/i18n-baseline.json` 卡住新增中文字面量。用 `@wxt-dev/i18n`，文案在 `src/locales/en.yml`、`zh_CN.yml`，默认 en、跟随浏览器；manifest 文案已本地化；按需模块用 `src/content/i18n.ts`（类型化 `message`/`pluralMessage`），扩展页用 `i18n.t`；`npm run check:i18n` 校验语言文件，中文硬编码按哈希基线（287 条）只减不增。规则见 [`docs/plans/i18n.md`](docs/plans/i18n.md) 第 4 节。
+  - **i18n 第 1 批基础设施**（PR #26）：方案 `docs/plans/i18n.md`；`scripts/check-i18n.mjs` 与 `scripts/i18n-baseline.json` 卡住新增中文字面量。用 `@wxt-dev/i18n`，文案在 `src/locales/en.yml`、`zh_CN.yml`，默认 en、跟随浏览器；manifest 文案已本地化；按需模块用 `src/content/i18n.ts`（类型化 `message`/`pluralMessage`），扩展页用 `i18n.t`；`npm run check:i18n` 校验语言文件，中文硬编码按哈希基线（287 条）只减不增。规则见 [`docs/plans/i18n.md`](plans/i18n.md) 第 4 节。
   - **只看译文修复**：`ch`/`em` 限宽段落不再塌成竖排（PR #27：根元素 `font-size:0` 会把 em/ch 长度归零，`render.ts` 在切换前读计算值钉成内联像素 `PINNED`/`PINNED_TYPED`，遗留问题见第 5 节 4b）；链接标记丢失、退回纯文本的段落照常隐藏原文（PR #28，推翻 M2 方案附录 C 第 8 条）。
   - **Google 标签修复**（PR #30）：纯文本模式丢掉行内标签时，适配器对这些条目用 `format=html` 重试一次（`src/lib/translate/providers/google-html.ts`），保住译文里的链接。
-- **音标（PR #15，已合并）**：UK/US 音标（`src/lib/phonetic/`，数据 `public/dict/gb|us/` 分片，生成脚本 `scripts/build-phonetics.mjs`）、朗读卡死修复（`src/content/selection/speech.ts`）、底部朗读英文默认美音；`docs/reviews/` 收录 Codex 复核清单与核实结论。方案 [`docs/plans/phonetics-en.md`](docs/plans/phonetics-en.md)。
+- **音标（PR #15，已合并）**：UK/US 音标（`src/lib/phonetic/`，数据 `public/dict/gb|us/` 分片，生成脚本 `scripts/build-phonetics.mjs`）、朗读卡死修复（`src/content/selection/speech.ts`）、底部朗读英文默认美音；`docs/reviews/` 收录 Codex 复核清单与核实结论。方案 [`docs/plans/phonetics-en.md`](plans/phonetics-en.md)。
 - **体积（gzip，`npm run check:size`）**：content 7.36/7.5KB（预算按已批准方案于 PR4 提到 7.5 KB，PR6 后余 0.14 KB，改引导层或常驻监听前必须先评估）、page-runtime 26.00/27KB（余约 1.0 KB）、selection-runtime 18.17/19KB、background 57.52/60KB、popup 83.28/90KB、options 89.67/150KB；音标分片英 1.41MB、美 0.80MB（各 2MB，单片 40KB）。
 - **可用命令**：`npm run dev | build | lint | format | typecheck | test | check | check:contrast | check:size | zip`。`check:i18n`、`check:build` 也在其中。`npm run check` 通过（截至 B1（#54）：单测 1561 个用例；e2e 11 个文件，39 通过、2 跳过，CI Linux 41 通过）。
 - **还没有**：M3c 指令台与灵岛键盘、M3e 本地引擎；~~e2e 设为必过~~（已完成，2026-11-20 加入 `main` 规则集）；（v0.2.0 已发布，之后的版本打 `v*` 标签即由发版工作流发布，打 tag 前先问用户）。
 
 #### 5. 批次状态与下一步
 
-- **M0 地基**：已合并（PR #1）。**实际设计以 [`docs/plans/m0-foundation.md`](docs/plans/m0-foundation.md) 为准**，其第 6 节记录了相对最终方案的 7 处偏离：体积门禁用自写脚本而非 size-limit；token 只用一个纯 CSS 文件；schema 按批次追加字段；客户端不用 zod；消息返回 `Result`；happy-dom 和 idb 推迟引入；Port 只做传输层。
+- **M0 地基**：已合并（PR #1）。**实际设计以 [`docs/plans/m0-foundation.md`](plans/m0-foundation.md) 为准**，其第 6 节记录了相对最终方案的 7 处偏离：体积门禁用自写脚本而非 size-limit；token 只用一个纯 CSS 文件；schema 按批次追加字段；客户端不用 zod；消息返回 `Result`；happy-dom 和 idb 推迟引入；Port 只做传输层。
 - **M0 留给后续批次的约定**：
   - 新增配置字段时，在 `schema.ts` 和 `defaults.ts` 中追加并给出默认值，不需要提升版本号。只有破坏性变更才提升 `schemaVersion` 并编写迁移。
   - Port 的调用方在切换会话前必须先 `cancelAll()`。
@@ -105,21 +107,21 @@
     - 配置路径对数组和 Record 只支持整体替换。如果 provider 设置按 id 存成 Record，两个页面同时修改不同的 provider 时，后写入的会覆盖先写入的。二选一：改成固定键的对象（每个 provider 一个分支），或者给 `ConfigChange` 增加按记录合并或删除的操作。
     - Port 客户端本身没有超时，请求超时和中止由 M1 的调度器负责。否则 handler 不返回时，请求会一直挂起，ping 也会让 SW 一直保活。
     - `call()` 把所有发送失败都归为「后台不可达」。M1 新增的写操作应当保持幂等，因为可能出现「实际已写入、但回包丢失」的情况。
-    - 以上 3 项已在 [`docs/plans/m1-translation-core.md`](docs/plans/m1-translation-core.md) 中定案：provider 用固定键对象；超时由调度器分三层负责；写操作保持幂等。
-- **M1 翻译核心**：方案见 [`docs/plans/m1-translation-core.md`](docs/plans/m1-translation-core.md)，状态以该文件头部为准。
+    - 以上 3 项已在 [`docs/plans/m1-translation-core.md`](plans/m1-translation-core.md) 中定案：provider 用固定键对象；超时由调度器分三层负责；写操作保持幂等。
+- **M1 翻译核心**：方案见 [`docs/plans/m1-translation-core.md`](plans/m1-translation-core.md)，状态以该文件头部为准。
   - **已合并**（PR #2）：
     - 后台：provider（google 用 POST，LLM 一律流式）、编解码、提示词、IndexedDB 缓存、密钥、权限、调度器、翻译服务、后台接线；
     - 3b：多个自定义服务、琥珀 token 与对比度校验、设置页、工具栏面板、自研下拉组件；
     - 审查：后台部分做过一轮 Deep 审查；3b 做过两轮 Deep 审查（安全、架构、四个对抗角度，再加修复后复查），下拉组件做过一轮 Standard 审查；确认的问题都已修复并补了回归测试。
   - **真机验收**（2026-11-14，用户在 Chrome 中用生产构建验证）：Google 测试连接、DeepSeek 保存密钥、添加本地 Ollama（授权提示、设置 `OLLAMA_ORIGINS` 后连通）、删除默认自定义服务回退到 Google、通用页下拉（含键盘）、亮暗主题、工具栏面板的各种状态都通过。清空缓存要等 M2 有网页翻译后才能测。发现的问题在 PR #3 修复。
   - **开发版提示**：WXT 的开发构建会给 manifest 加上 `http(s)://*/*`，Chrome 会提示可选权限多余；授权流程只能用生产构建（`npm run build`）测试。
-- **M2 整页翻译**：方案见 [`docs/plans/m2-page-translation.md`](docs/plans/m2-page-translation.md)。
+- **M2 整页翻译**：方案见 [`docs/plans/m2-page-translation.md`](plans/m2-page-translation.md)。
   - **M2a（已合并，PR #4、#6）**：check Deep 审查完成（安全、架构、对抗式三路，会话与渲染加 Fable 复查）。确认并修复的问题：停止与在途渲染写入的竞争（会留下孤儿译文）、会话译文记忆用 32 位哈希作键（可被碰撞顶替译文，改用完整原文）、对话框把应用根标为 `aria-hidden` 时整页译文被清掉、长会话里已卸载 DOM 被强引用、「仅译文」自身 CSS 干扰块级判断、停止时取消整个 Port、页面可伪造 `<style data-et>`、启动失败卡在运行中、面板轮询乱序。每项都有先红后绿的回归测试。第二轮 Fable 复查确认修复有效，并抓到一个由修复引入的重复译文问题（混合父元素失去块级子元素），已修复。共 515 个测试。
   - **M2a 真机验收**：按方案第 10 节，包括 4 倍 CPU 降速下的动效检查；设置页「译文」卡片与面板的实际观感需要在真实 Chrome 里看。
   - **分段边界规则（2026-11-14 真机验收后修订）**：块级还是行内只看计算样式（`src/content/dom-rules.ts` 的 `isInlineElement`，对齐 FluentRead `isBlockBoundary`）：语义块标签总是边界，`code`/`img`/`br` 等总是行内，其余按 `display`（`inline*`、`contents` 为行内）。弹性布局和网格的子元素会被浏览器块级化，因此各自成为单元；M2a 原先「横向弹性布局合成一个单元」的做法已放弃：项之间的间距由 CSS 绘制，合并会把文字粘在一起（如「01Home PAGE」）。
     - 例外（仍留在句子里）：脱离文档流的元素（`sr-only`、浮动徽章）按标签判断；`inline-flex`/`inline-grid` 小块内部的项算行内；`display: ruby*` 算行内，注音 `rt`/`rp` 不翻译。
     - 已知取舍（与 FluentRead 相同）：弹性容器里「直接写的文字 + 链接」会被分成两段翻译，行内片段的译文还会成为容器的一个新项，在 `justify-content: space-between` 的容器里可能被推到中间。FluentRead 靠把原文包进一个合成 span 来避免，我们不移动网页节点，暂不做；真机验收时留意。
-  - **M2b**：方案见 [`docs/plans/m2b-lazy-runtime-and-isle.md`](docs/plans/m2b-lazy-runtime-and-isle.md)，拆成两个 PR。
+  - **M2b**：方案见 [`docs/plans/m2b-lazy-runtime-and-isle.md`](plans/m2b-lazy-runtime-and-isle.md)，拆成两个 PR。
     - **加载方式已定（2026-11-16，用户拍板）**：内容脚本 `import()` 声明了 `use_dynamic_url` 的单文件 WAR。后台注入被否决：`executeScript` 只认 `host_permissions`，内容脚本的 `matches` 不算，必须申请全部网站权限。调研和实测见方案附录 A。
       - 硬约束：按触发时机分包；按需文件是单文件、零 import；跨包只共享类型和无副作用的常量；灵岛等 UI 里**禁止出现任何扩展地址**（图片、CSS `url()`、字体），否则网页能截获动态地址；自定义品牌字体基本不可用。
     - **PR1 按需加载与首屏瘦身**：已合并（PR #8）；check Deep 审查完成（方案附录 C）。自动验收 8 条通过，第 6 条和版面观感由用户手动确认通过（方案附录 D），待提交并开 PR。
@@ -128,7 +130,7 @@
     - **另开事项（2026-11-20 已解决，见进度日志）**：`src/lib/translate/cache.test.ts` 的「keeps serving reads while a large eviction runs in batches」全量跑时偶发超时。根因是测试数据量：6000 条记录在 fake-indexeddb 里填充加淘汰单独跑就要约 1.3s，全量并行时 3–3.7s，偶尔超过 5s；`cache.ts` 的淘汰耗时与记录数线性相关，没有缺陷。现用 `evictBatchSize: 5` 把数据量缩到 1/100，批次结构不变。
   - **审查留下的结构建议（不阻塞）**：内容脚本的装配可抽成 `src/content/runtime.ts`，供 M3 划词共用 Port 与配置；`PageState` 与 `PageStatus` 可合并成一份；设置页预览引用了 `src/content/styles.ts`，样式常量可移到 `src/lib`；`site-memory.ts` 可拆读写两侧，给内容脚本减重。
   - **图标**：已完成「暗岛微光」（PR #5）：暖黑超椭圆底板，一条暖白长线（原文）加一条琥珀短药丸（译文），右下角给状态点留位置；16/32/48 各自按像素网格绘制，128 四周留 16px。PNG 与 `docs/assets/icon/` 的 SVG 都由 `scripts/build-icons.mjs` 生成（`npm run build:icons`）；状态点的底图读 `icon/16.png` 和 `icon/32.png`。
-- **M3**（2026-11-16 用户拍板）：拆成 M3a 划词 → M3d 动态页与站点规则 → M3b 段落级交互 → M3c 指令台与灵岛键盘 → M3e Chrome 内置本地引擎。词典态推迟到 M5，与生词本一起做；朗读用 `speechSynthesis`。竞品机制参考 [`docs/reviews/2026-11-16-fluentread-m3-research.md`](docs/reviews/2026-11-16-fluentread-m3-research.md)（本地 FluentRead 调研，只借鉴思路）。
+- **M3**（2026-11-16 用户拍板）：拆成 M3a 划词 → M3d 动态页与站点规则 → M3b 段落级交互 → M3c 指令台与灵岛键盘 → M3e Chrome 内置本地引擎。词典态推迟到 M5，与生词本一起做；朗读用 `speechSynthesis`。竞品机制参考 [`docs/reviews/2026-11-16-fluentread-m3-research.md`](reviews/2026-11-16-fluentread-m3-research.md)（本地 FluentRead 调研，只借鉴思路）。
   - **M3a 划词**：原型是 Design artifact「M3 划词翻译」页的 `SelectionM3a`（已确认）；方案经 Opus 对抗式审查修订后获批；分三段实现（A 后台流式、B 接线与配置、C 卡片），`npm run check` 全绿（887 个测试）。
     - Chrome for Testing 自查 8 项通过：用真实 Google 引擎实测，单词、半句、整句三种选区的原文行和译文都一一对应；自查中修了「小点自己展开」的 bug。
     - 用户已同意：方案 1.4 节的全部文案；首屏预算 7KB；`selection-runtime` 预算 18KB；卡片语言名与面板统一（English → 简体中文）。
@@ -214,13 +216,13 @@
           - Dependabot：TypeScript 7 已设为忽略（`@dependabot ignore this major version`）。以后单独升级时，需要修改 `src/entrypoints/options/providers.ts:37` 的 Uint8Array 类型。
         4. **i18n 基础设施**（**已完成**：6 批均已合并（#26、#33、#37、#38、#39、#40、#43），改名与内部标识更新已合并（#41、#42）；以下为当时的规划记录：用户已定界面语言跟随浏览器；方案 `docs/plans/i18n.md` 已获批，分 6 批；**第 1 批基建已合并**（PR #26，经 3 轮审查）；**第 2、3、4 批已合并**（#33、#37、#38、#39），**第 5 批双语 README 已实现**（实施记录见方案第 5 节第 5 条），下一步改名，再第 6 批 zh_TW；第 1–4 批之间不发版。后续小项：CI 在 PR 上把 `scripts/i18n-baseline.json` 与 `origin/main` 比较，每个哈希的次数不得超过主分支，防止手工往基线里加条目）：用 `@wxt-dev/i18n` / `chrome.i18n`，文案放到 `_locales`（zh-CN、en）；读屏的 aria-label 也一起改。**同批完成中英双语 README**：`README.md` 改成英文（默认显示），新增 `README.zh-CN.md`，两份文件顶部互加 `English | 简体中文` 链接；术语和 i18n 的英文文案统一。
         5. **改名**（**已实现**，分支 `feat/rename-islet`，见进度日志 2026-11-18）（用户已定）：中文名 **译屿**，英文名 **Islet Translate**，`short_name` 用「Islet」/「译屿」。查重记录：「译屿」没有发现重名；「Islet Translate」也没有，但 Chrome 商店里有两个只叫「Islet」的扩展（一个日记、一个下载提示），都不是翻译类；Isleglow 已被 Cay Skin 的 Isle Glow 等占用，放弃。需要改的地方：manifest 的 `name`/`short_name`、面板和设置页标题、README、包名（另议）。**设置页左上角还没用插件图标**（目前是一个琥珀圆点加文字，用户 2026-11-18 提出）：改名、换图标完成后一起接入，并检查面板等其他位置是否也该用新图标。图标沿用「暗岛微光」，微调成小岛的意象，**用 Design 原型出方案并自行决策**（见记忆「UI 设计自行决策」），说明取舍后附图汇报。放在双语 README 之后、zh_TW 之前。改名时两份 README 的标题、正文与截图一起改：改完用 `scripts/screenshots/shoot.mjs` 重拍两套截图（灵岛、设置页会带上新名字和图标）。
-        4b. **「仅看译文」遗留问题**（2026-11-17 核实，PR #27 已修竖排塌陷）：核实记录见 [`docs/reviews/2026-11-17-translation-only-followups.md`](docs/reviews/2026-11-17-translation-only-followups.md)。小 PR `fix/translation-only-pins`（**已实现**，2026-11-18）：margin/padding 改读 Typed OM（`auto` 不钉、百分比原样），`letter-spacing`/`word-spacing` 以变量 `--et-ls`/`--et-ws` 设回 `et-tr`，补回归测试。同 PR 另一个提交：对外 DOM 约定 [`docs/dom-contract.md`](docs/dom-contract.md)（来自网页导出扩展 Inkmark 的协作需求 P1、P3：`et-tr`、`lang`、`data-et-inline`、`data-et-only`、`data-et-state` 定为约定，改动须在 CHANGELOG 标「DOM 约定变更」；`render.test.ts` 的「DOM contract」一组锁定）。视口单位与媒体查询不跟随接受为已知限制；em 边框/圆角归零等真实反馈再修。
-        6. **冒烟 e2e**（i18n 之后）：用 Playwright（Node 版）加载构建产物，在本地测试页上验证三条主流程：整页翻译出译文、划词出现小点和卡片、面板能打开。翻译请求用 mock。另加「仅看译文」布局 fixture（已有手工版 `tests/fixtures/translation-only-layout.html`，含 `max-width: Nch`、`width: Nem`、`flex: 0 0 Nem`、`margin: 0 auto`、`padding: N%`、`letter-spacing: Nem` 及两个已知限制用例），断言切换前后译文根元素不塌陷、不偏移。先作为可选命令，不进 `npm run check`。**进度（2026-11-18）**：PR1 已合并（#44，零依赖 CDP 驱动 + Vitest，`npm run test:e2e`，16 通过、1 预期失败、2 跳过），PR2 已合并（#48，分支 `feat/e2e-smoke-pr2`，新增 10 条用例、修复面板用例偶发失败、CI 标出重试过的用例，e2e 33 通过、2 跳过；第 17、18、24 条已提前完成，第 15 条另开小 PR 并已合并（#51），第 19 条随 M3d PR-B，第 20 条不做），合并后观察 CI 未经重试全绿，已连续约 7 次，满约 10 次由用户在 `main` 规则集把 `e2e` 设为必过；方案与实施记录见 [`docs/plans/e2e-smoke.md`](docs/plans/e2e-smoke.md)。
-        6b. **段落加载态**（2026-11-18 用户同意，排在 Codex 第 2 条样式精确恢复之后）：段落进入视口约 600 毫秒仍未出译文时，原文段末显示小加载点，重试时以它代替空白；推翻 `m2-page-translation.md:350`「页内不放占位」，理由见 [`docs/reviews/2026-11-18-ux-triage.md`](docs/reviews/2026-11-18-ux-triage.md)；顺带用 e2e 验证插入译文时阅读位置稳定。**进度**：已合并（#47），方案与实施记录 `docs/plans/paragraph-loading.md`。
+        4b. **「仅看译文」遗留问题**（2026-11-17 核实，PR #27 已修竖排塌陷）：核实记录见 [`docs/reviews/2026-11-17-translation-only-followups.md`](reviews/2026-11-17-translation-only-followups.md)。小 PR `fix/translation-only-pins`（**已实现**，2026-11-18）：margin/padding 改读 Typed OM（`auto` 不钉、百分比原样），`letter-spacing`/`word-spacing` 以变量 `--et-ls`/`--et-ws` 设回 `et-tr`，补回归测试。同 PR 另一个提交：对外 DOM 约定 [`docs/dom-contract.md`](dom-contract.md)（来自网页导出扩展 Inkmark 的协作需求 P1、P3：`et-tr`、`lang`、`data-et-inline`、`data-et-only`、`data-et-state` 定为约定，改动须在 CHANGELOG 标「DOM 约定变更」；`render.test.ts` 的「DOM contract」一组锁定）。视口单位与媒体查询不跟随接受为已知限制；em 边框/圆角归零等真实反馈再修。
+        6. **冒烟 e2e**（i18n 之后）：用 Playwright（Node 版）加载构建产物，在本地测试页上验证三条主流程：整页翻译出译文、划词出现小点和卡片、面板能打开。翻译请求用 mock。另加「仅看译文」布局 fixture（已有手工版 `tests/fixtures/translation-only-layout.html`，含 `max-width: Nch`、`width: Nem`、`flex: 0 0 Nem`、`margin: 0 auto`、`padding: N%`、`letter-spacing: Nem` 及两个已知限制用例），断言切换前后译文根元素不塌陷、不偏移。先作为可选命令，不进 `npm run check`。**进度（2026-11-18）**：PR1 已合并（#44，零依赖 CDP 驱动 + Vitest，`npm run test:e2e`，16 通过、1 预期失败、2 跳过），PR2 已合并（#48，分支 `feat/e2e-smoke-pr2`，新增 10 条用例、修复面板用例偶发失败、CI 标出重试过的用例，e2e 33 通过、2 跳过；第 17、18、24 条已提前完成，第 15 条另开小 PR 并已合并（#51），第 19 条随 M3d PR-B，第 20 条不做），合并后观察 CI 未经重试全绿，已连续约 7 次，满约 10 次由用户在 `main` 规则集把 `e2e` 设为必过；方案与实施记录见 [`docs/plans/e2e-smoke.md`](plans/e2e-smoke.md)。
+        6b. **段落加载态**（2026-11-18 用户同意，排在 Codex 第 2 条样式精确恢复之后）：段落进入视口约 600 毫秒仍未出译文时，原文段末显示小加载点，重试时以它代替空白；推翻 `m2-page-translation.md:350`「页内不放占位」，理由见 [`docs/reviews/2026-11-18-ux-triage.md`](reviews/2026-11-18-ux-triage.md)；顺带用 e2e 验证插入译文时阅读位置稳定。**进度**：已合并（#47），方案与实施记录 `docs/plans/paragraph-loading.md`。
         6c. **已解决（#54）：`setMode` 未串行化**：60ms 淡出期间快速连切会停在错误模式（`render.ts:445`）。
         7. **v0.2.0 已发布**（2026-11-18，发版 PR #53，GitHub Release，发版工作流 `release.yml`，版本号、CHANGELOG、README 安装方式均已更新；以下为当时的规划记录）：稳定性检查之后**发 v0.2.0**：**先不上架应用商店**，只发 GitHub Release。同时加发版工作流：推送 `v*` 标签时，校验标签与 `package.json`、CHANGELOG 的版本一致，跑完整检查后执行 `npm run zip`，创建 Release 并附上 zip，说明取自 CHANGELOG 中对应的一段。`package.json` 版本号和 CHANGELOG 的「未发布」同步改成 0.2.0。上架商店需要的材料（128px 图标、隐私政策、商店介绍和截图）等用户决定上架时再准备；商店截图要求 1280×800，届时给截图脚本加视口参数即可。发版前再定：Release 说明的语言（CHANGELOG 目前是中文，建议说明先用中文，或中英两段）；`package.json` 的 `description` 仍是中文「网页翻译 Chrome 扩展」，建议改成英文 `Bilingual web reading for Chrome`，与 README 一致。
         8. 然后做 M3d（含 PR-B）。进度：M3d 已拆分（`docs/plans/m3d.md`），B1 已合并（#54），B2 已合并（#55），D 已合并（#56），C 已合并（#57），M3d 全部完成（E 已合并，#58），发版前界面小修已合并（#59），**v0.3.0 已发布**（发版 PR #60，GitHub Release，方案与实施记录 `docs/plans/release-v0.3.0.md`）；M3b 已开工：拆为 6 个 PR（拆分文档 `docs/plans/m3b.md`），PR1 无字母单元与分隔符已合并（#61），PR2 版面安全已合并（#62），PR3 常驻层瘦身已合并（#63），PR4 整页会话内按住 Ctrl 切换段落已合并（#64），PR5 不开整页也能按住 Ctrl 译段已合并（#66），PR6 设置项已合并（#67），**M3b 全部完成**（含从 M3d 移入的装饰符号剥离、版面安全；手动「不翻译此区域」已按方案移到 M3c）；**v0.4.0 已发布**（发版 PR #68，GitHub Release，方案与实施记录 `docs/plans/release-v0.4.0.md`）；下一步按路线图做 M3c 指令台与灵岛键盘。版本号保持 0.x，功能和接口稳定后再出 1.0。每完成一批，Agent 要主动评估离发版还差什么，接近时提醒用户。
-      - **Codex 复核清单（已核实；第 1、2、4 条已由 PR-A 修复，第 3 条和第 6 条随 M3d 处理）**：用户请 Codex 审查核心实现，清单见 [`docs/reviews/2026-11-17-core-implementation-findings.md`](docs/reviews/2026-11-17-core-implementation-findings.md)。Opus 子代理在 `dd5d58b` 的隔离副本里逐条写了先红的复现测试，核实结论见 [`docs/reviews/2026-11-17-core-findings-verification.md`](docs/reviews/2026-11-17-core-findings-verification.md)：
+      - **Codex 复核清单（已核实；第 1、2、4 条已由 PR-A 修复，第 3 条和第 6 条随 M3d 处理）**：用户请 Codex 审查核心实现，清单见 [`docs/reviews/2026-11-17-core-implementation-findings.md`](reviews/2026-11-17-core-implementation-findings.md)。Opus 子代理在 `dd5d58b` 的隔离副本里逐条写了先红的复现测试，核实结论见 [`docs/reviews/2026-11-17-core-findings-verification.md`](reviews/2026-11-17-core-findings-verification.md)：
         1. 延时重试期间会话暂停，那批段落永久漏译：属实，**P2**（Codex 定 P1）。只有 Service Worker 重启等基础设施错误才会进入请求级重试，并且要和引擎错误先后撞上才会触发；一旦触发，会悄无声息地丢掉视口内的译文。同源的两个疑点：已 `forget` 的段落被复活、同一批被重复请求。
         2. 旧启动流程失败会停掉新会话：逻辑属实，**P3**，几乎无法触发。
         3. 初次扫描期间新增的动态内容漏译：属实，**P2**。另外发现：新内容追加到还没扫描完的容器里时，会和容器的文字合并成一个行内 run，导致排版错乱。
@@ -233,7 +235,7 @@
       - **「翻译服务返回了空结果」未能复现**（claude.dev，Google）：根因未知，推测与当时出口 IP 被 Google 限流降级有关；再遇到需要抓现场。
       - ~~PR #10、#11 合入~~：已在 M3a 提交后合入，M3a 以 PR #12 合并。
     - **已知待观察**：40 字以内的英文句子，Chrome 语言检测常报不可靠，卡片顶部显示「自动检测」，这是检测本身的限制。
-- **界面方向已确认**：「隐中生岛」加琥珀主题色，完整规范见 [`docs/plans/ui-isle-direction.md`](docs/plans/ui-isle-direction.md)。原型在 https://claude.ai/artifact/GJTgsP7SFHmhP6M2SczwTp 。最高原则：人的感受第一、少打扰、近乎原生的沉浸阅读。
+- **界面方向已确认**：「隐中生岛」加琥珀主题色，完整规范见 [`docs/plans/ui-isle-direction.md`](plans/ui-isle-direction.md)。原型在 https://claude.ai/artifact/GJTgsP7SFHmhP6M2SczwTp 。最高原则：人的感受第一、少打扰、近乎原生的沉浸阅读。
   - 默认在所有页面上都不留痕迹，由用户主动唤起。
   - 不常驻悬浮球。
   - 支持左、右、底部三种停靠位置。

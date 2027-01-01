@@ -12,7 +12,7 @@ import {
 } from './bridge';
 import { createCaptionsSession } from './session';
 import { createCaptionsStore } from './store';
-import { error, fakePort, settle } from './test-utils';
+import { error, fakePort, layOut, settle } from './test-utils';
 import { startCaptionsWatch } from './watch';
 
 // The session against a page that looks like YouTube: a player element, a video whose clock the
@@ -889,6 +889,343 @@ describe('the switch in the player', () => {
     await click();
     expect(active()).toBe(true);
     expect(setEnabled).not.toHaveBeenCalled();
+  });
+});
+
+/** What happy-dom adds to its window. */
+type HappyWindow = { happyDOM: { setURL(url: string): void } };
+
+describe('the transcript', () => {
+  const at = (path: string) => window.history.replaceState(null, '', path);
+  const listButton = () => document.querySelector<HTMLElement>('[data-et="captions-list-button"]');
+  const host = () => document.querySelector<HTMLElement>('[data-et="captions-list"]');
+  const root = () => host()?.shadowRoot as ShadowRoot;
+  const lines = () => [...(host()?.shadowRoot?.querySelectorAll('.r') ?? [])].map(words);
+  const words = (row: Element) => [...row.querySelectorAll('.b > *')].map((e) => e.textContent);
+  const empty = () => {
+    const element = root().querySelector<HTMLElement>('.e');
+    return element?.hidden ? undefined : element?.textContent;
+  };
+  const many = () => body(...Array.from({ length: 60 }, (_, i) => `Line ${i}.`));
+  const list = () => root().querySelector('.l') as HTMLElement;
+  const scrollTo = async (line: number) => {
+    list().dispatchEvent(new Event('wheel'));
+    list().scrollTop = line * 50;
+    list().dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(200);
+    await settle();
+  };
+  async function press() {
+    listButton()?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    await settle();
+  }
+  /** With the transcript open, and by default without the captions in the video. */
+  async function startOpen(files = [file({ body: many() })], enabled = false) {
+    config.captions.enabled = enabled;
+    const started = await start(files);
+    await press();
+    return started;
+  }
+  const first = ({ payload }: { payload: { items: { text: string }[] } }) => payload.items[0]?.text;
+  let restore: () => void;
+  let play: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    (window as unknown as HappyWindow).happyDOM.setURL(`https://www.youtube.com/watch?v=${VIDEO}`);
+    restore = layOut();
+    play = vi.fn(async () => undefined);
+    Object.defineProperty(video(), 'play', { value: play, configurable: true });
+  });
+  afterEach(() => {
+    runtime?.dispose();
+    restore();
+    Reflect.deleteProperty(document, 'fullscreenElement');
+    (window as unknown as HappyWindow).happyDOM.setURL('about:blank');
+  });
+
+  it('opens from its button, left of the switch, and closes again', async () => {
+    await start();
+    expect(listButton()?.nextElementSibling).toBe(toggle());
+    expect(toggle()?.nextElementSibling).toBe(button());
+    expect(listButton()?.title).toBe('打开字幕列表');
+    await press();
+    expect(lines()).toEqual([
+      ['One.', ''],
+      ['Two.', ''],
+      ['Three.', ''],
+    ]);
+    expect(listButton()?.title).toBe('关闭字幕列表');
+    await press();
+    expect(host()).toBeNull();
+    expect(listButton()?.title).toBe('打开字幕列表');
+  });
+
+  it('shares the translations of the captions in the video', async () => {
+    const { sent } = await startOpen([file()], true);
+    expect(sent).toHaveLength(1);
+    await sent[0]?.answer();
+    expect(lines()[1]).toEqual(['Two.', 'T:Two.']);
+    expect(shown()).toEqual(['One.', 'T:One.', '']);
+  });
+
+  it('asks for the lines on view only, with the captions in the video off', async () => {
+    const { sent } = await startOpen();
+    expect(active()).toBe(false);
+    expect(sent.map(first)).toEqual(['Line 0.']);
+    expect(sent[0]?.texts).toHaveLength(20);
+    await sent[0]?.answer();
+    await playTo(6);
+    expect(sent).toHaveLength(1);
+    setVideo({ paused: true });
+    fire('pause');
+    await scrollTo(40);
+    expect(sent.map(first)).toEqual(['Line 0.', 'Line 40.']);
+  });
+
+  it('goes on by itself to the lines scrolled to while a batch was out', async () => {
+    const { sent } = await startOpen();
+    setVideo({ paused: true });
+    await scrollTo(18);
+    expect(sent).toHaveLength(1);
+    await sent[0]?.answer();
+    expect(sent.map(first)).toEqual(['Line 0.', 'Line 20.']);
+  });
+
+  it('stays with captions off, and goes on translating', async () => {
+    const { sent } = await startOpen([file({ body: many() })], true);
+    await sent[0]?.answer();
+    state = { ...(state as State), on: false, track: {} };
+    button().setAttribute('aria-pressed', 'false');
+    await settle();
+    expect(active()).toBe(false);
+    expect(lines()[0]).toEqual(['Line 0.', 'T:Line 0.']);
+    await scrollTo(40);
+    expect(first(sent.at(-1) as (typeof sent)[number])).toBe('Line 40.');
+    await playTo(201);
+    expect(root().querySelector('[aria-current] .o')?.textContent).toBe('Line 40.');
+  });
+
+  it('never translates captions in the target language, captions on or off', async () => {
+    const track = { ...EN, lang: 'zh-Hans' };
+    state = { ...(state as State), track };
+    const { sent } = await startOpen([file({ ...track, body: many() })], true);
+    expect(toggle()).toBeNull();
+    expect(lines()).toHaveLength(60);
+    expect(root().querySelector('.w')).toBeNull();
+    state = { ...(state as State), on: false, track: {} };
+    await playTo(2);
+    await scrollTo(30);
+    expect(sent).toEqual([]);
+  });
+
+  it('jumps to a line and plays on', async () => {
+    await startOpen();
+    setVideo({ paused: true });
+    root().querySelectorAll<HTMLElement>('.m')[7]?.click();
+    expect(video().currentTime).toBe(35.01);
+    expect(play).toHaveBeenCalledOnce();
+  });
+
+  it('goes straight to the line clicked, not by way of the last one', async () => {
+    await startOpen();
+    await scrollTo(40);
+    const tops: number[] = [];
+    vi.spyOn(list(), 'scrollTo').mockImplementation((options) => {
+      tops.push((options as ScrollToOptions).top ?? 0);
+    });
+    root().querySelectorAll<HTMLElement>('.m')[42]?.click();
+    expect(tops).toEqual([42 * 50 - 200 / 3]);
+  });
+
+  it('does not jump by the clock of an advertisement, nor in another video', async () => {
+    await startOpen();
+    const click = () => root().querySelectorAll<HTMLElement>('.m')[7]?.click();
+    player().classList.add('ad-showing');
+    click();
+    player().classList.remove('ad-showing');
+    await settle();
+    fire('emptied');
+    setVideo({ readyState: 0 });
+    click();
+    setVideo({ readyState: 4 });
+    fire('loadeddata');
+    state = { ...(state as State), videoId: OTHER };
+    click();
+    expect(video().currentTime).toBe(1);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('is emptied at once for another video, before the advertisement is over', async () => {
+    const { store } = await startOpen();
+    at(`/watch?v=${OTHER}`);
+    player().classList.add('ad-showing');
+    await settle();
+    expect(lines()).toEqual([]);
+    expect(empty()).toBe('正在读取字幕…');
+    state = { ...(state as State), videoId: OTHER };
+    store.put(file({ videoId: OTHER, body: body('New.') }));
+    player().classList.remove('ad-showing');
+    await playTo(1);
+    expect(lines()).toEqual([['New.', '']]);
+    expect(empty()).toBeUndefined();
+  });
+
+  it('is emptied with the picture, when the address has changed before it', async () => {
+    await startOpen();
+    at(`/watch?v=${OTHER}`);
+    document.dispatchEvent(new Event('yt-navigate-finish'));
+    fire('emptied');
+    expect(lines()).toEqual([]);
+    expect(empty()).toBe('正在读取字幕…');
+  });
+
+  it('waits anew for the captions of every video', async () => {
+    await startOpen();
+    state = { ...(state as State), videoId: OTHER };
+    at(`/watch?v=${OTHER}`);
+    await playTo(1);
+    vi.advanceTimersByTime(20_000);
+    await playTo(2);
+    expect(empty()).toMatch('没有可用的字幕');
+    state = { ...(state as State), videoId: 'CCCCCCCCCCC' };
+    at('/watch?v=CCCCCCCCCCC');
+    await playTo(1);
+    expect(empty()).toBe('正在读取字幕…');
+  });
+
+  it('does not ask again at once when a request brought nothing', async () => {
+    const { sent } = await startOpen();
+    await sent[0]?.fail(error('network/aborted'));
+    expect(sent).toHaveLength(1);
+    await playTo(2);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('gives up waiting for captions after a while, and is still there when they come', async () => {
+    const { store } = await startOpen();
+    state = { ...(state as State), videoId: OTHER };
+    setVideo({ paused: true });
+    fire('pause');
+    expect(empty()).toBe('正在读取字幕…');
+    vi.advanceTimersByTime(10_000);
+    expect(empty()).toMatch('没有可用的字幕');
+    store.put(file({ videoId: OTHER }));
+    expect(lines()).toHaveLength(3);
+  });
+
+  it('sends nothing while hidden, in full screen or in an advertisement, and drops nothing', async () => {
+    const { sent } = await startOpen();
+    const cover = (element: Element | null) => {
+      Object.defineProperty(document, 'fullscreenElement', { value: element, configurable: true });
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    setVideo({ paused: true });
+    cover(player());
+    expect(host()?.style.display).toBe('none');
+    expect(listButton()).toBeNull();
+    await scrollTo(40);
+    list().scrollTop = 0;
+    cover(null);
+    expect(listButton()?.nextElementSibling).toBe(toggle());
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    await scrollTo(40);
+    list().scrollTop = 0;
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    player().classList.add('ad-showing');
+    await settle();
+    await scrollTo(40);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.cancel).not.toHaveBeenCalled();
+    player().classList.remove('ad-showing');
+    await settle();
+    expect(sent[0]?.cancel).toHaveBeenCalledOnce();
+    expect(first(sent[1] as (typeof sent)[number])).toBe('Line 40.');
+  });
+
+  it('waits until a jump has settled, also while paused', async () => {
+    const { sent } = await startOpen();
+    await sent[0]?.answer();
+    setVideo({ paused: true, currentTime: 200 });
+    fire('seeked');
+    await settle();
+    expect(sent).toHaveLength(1);
+    vi.advanceTimersByTime(1000);
+    await settle();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('closes when the watch page is left', async () => {
+    const { sent } = await startOpen();
+    at('/');
+    document.dispatchEvent(new Event('yt-navigate-finish'));
+    expect(host()).toBeNull();
+    expect(listButton()).toBeNull();
+    expect(sent[0]?.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('keeps its place for another engine, and starts over for another language', async () => {
+    const { sent } = await startOpen();
+    await sent[0]?.answer();
+    await scrollTo(10);
+    const row = root().querySelector('.r');
+    pushConfig((c) => (c.translation.engine = 'openai'));
+    await settle();
+    expect(root().querySelector('.r')).toBe(row);
+    expect(list().scrollTop).toBe(500);
+    expect(lines()[0]).toEqual(['Line 0.', '']);
+    expect(first(sent[1] as (typeof sent)[number])).toBe('Line 10.');
+    pushConfig((c) => (c.language.target = 'ja'));
+    expect(root().querySelector('.r')).not.toBe(row);
+  });
+
+  it('says why nothing is translated, and tries again when asked', async () => {
+    const { sent } = await startOpen();
+    await sent[0]?.fail(error('config/unauthorized', { userMessage: '密钥无效。' }));
+    const foot = () => root().querySelector('.f') as HTMLElement;
+    expect(foot().querySelector('span')?.textContent).toBe('字幕翻译失败：密钥无效。');
+    expect(root().querySelector('.w')).toBeNull();
+    await playTo(2);
+    expect(sent).toHaveLength(1);
+    foot().querySelector('button')?.click();
+    expect(foot().hidden).toBe(true);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('takes nothing with it when it breaks', async () => {
+    await startOpen([file()], true);
+    vi.spyOn(root().querySelector('.l') as HTMLElement, 'replaceChildren').mockImplementation(
+      () => {
+        throw new Error('broken');
+      },
+    );
+    pushConfig((c) => (c.language.target = 'ja'));
+    expect(host()).toBeNull();
+    expect(shown()?.[0]).toBe('One.');
+  });
+
+  it('follows the colors of the page', async () => {
+    await startOpen();
+    const dark = () => root().querySelector('.p')?.classList.contains('k');
+    expect(dark()).toBe(false);
+    document.documentElement.setAttribute('dark', '');
+    await playTo(2);
+    expect(dark()).toBe(true);
+    document.documentElement.removeAttribute('dark');
+  });
+
+  it('has the focus when opened by key, on the current line', async () => {
+    await start([file({ body: many() })]);
+    setVideo({ currentTime: 16 });
+    listButton()?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    expect(root().activeElement?.textContent).toBe('0:15');
+  });
+
+  it('goes with the extension', async () => {
+    await startOpen();
+    alive = false;
+    await playTo(2);
+    expect(host()).toBeNull();
+    expect(listButton()).toBeNull();
   });
 });
 

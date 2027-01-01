@@ -64,8 +64,9 @@ See the [roadmap](#-roadmap) for what is done and what is planned, and the [chan
 | Settings: Glossary | Up to 500 terms, each a source and a translation: every engine translates the term your way, and a term with an empty translation is kept as it is (so a product name such as "Sonnet" is no longer translated as an ordinary word). A translation applies to one target language; matching ignores case unless you tick **Match case**. AI engines get the terms of the paragraphs they translate; Google Translate and Chrome on-device translation keep each term in place and fall back to a translation without terms if one gets lost, so no word ever disappears. A paragraph that is nothing but terms (a "GitHub" link in a menu) is answered on your computer, without a request. Paragraphs without a term are requested and cached exactly as before.<br>**Import** and **Export** move the glossary in and out as CSV (opens in Excel or Numbers) or JSON (for backups). An import is previewed first: new, overwritten, unchanged and invalid rows, each invalid one with its line and reason; nothing is written until you confirm. Files in UTF-8, UTF-16, GB18030, Big5 and Shift_JIS are read. A filter above the list finds a term by its source or translation. | <sub>Coming soon</sub> |
 | Interface language | Follows the browser language: English, Simplified Chinese and Traditional Chinese, with English as the default. Chinese text uses the right Simplified or Traditional font forms. | <sub>Coming soon</sub> |
 | Chrome on-device translation | Uses the translation built into Chrome, on your computer: page text is never uploaded. Download a language pack for each language first (about 80 MB, in Settings → Translation services); after that it works offline too.<br>When Google fails, one click switches the current page or card to it; it never switches on its own. Translates between Chinese (Simplified and Traditional), English, Japanese and Korean. Quality is below Google and the AI engines, and it cannot polish text. Needs Chrome 138 or later on desktop. | <sub>Coming soon</sub> |
-| Bilingual YouTube captions | Watch a YouTube video with CC on, and a translation appears under the original. Captions cut off mid-sentence are joined into whole sentences where possible.<br>Only about the next minute is translated, and nothing is sent while the video is paused or the tab is in the background. Your default engine is used, so an AI service will use up quota; turn it off with the button next to CC in the player, or in Settings → General.<br>Works with uploaded and automatic captions; live streams and Shorts stay as YouTube shows them. | <sub>Screenshot to come</sub> |
-| Privacy and keys | API keys stay on your computer, and pages only ever see the last 4 characters of a key.<br>There are no accounts and no analytics or tracking code. Page text is sent only to the translation engine you choose; YouTube captions go to your default engine automatically while CC is on.<br>Translations are cached on your computer, and entries older than 7 days are removed every day. | |
+| Bilingual YouTube captions | Watch a YouTube video with CC on, and a translation appears under the original. Captions cut off mid-sentence are joined into whole sentences where possible.<br>Only about the next minute is translated, and nothing is sent while the video is paused or the tab is in the background. Your default engine is used, so an AI service will use up quota; turn it off with the "Turn off bilingual captions" button to the left of CC in the player, or in Settings → General.<br>Works with uploaded and automatic captions; live streams and Shorts stay as YouTube shows them. | <sub>Screenshot to come</sub> |
+| YouTube transcript | With CC on, click "Show transcript" in the player (left of the bilingual captions button), and every sentence is listed beside the video with its translation. The list follows playback, and a click on a sentence jumps to it.<br>Only the lines on view and a few after them are translated, as you scroll. It works while the video is paused and with bilingual captions off. It uses your default engine too, so an AI service will use up quota.<br>Keyboard: ↑↓ to move, Enter to jump, Esc to close. In a narrow window or theater mode it covers part of the video on the right; it hides in full screen. | <sub>Screenshot to come</sub> |
+| Privacy and keys | API keys stay on your computer, and pages only ever see the last 4 characters of a key.<br>There are no accounts and no analytics or tracking code. Page text is sent only to the translation engine you choose; YouTube captions go to your default engine while CC is on or the transcript is open.<br>Translations are cached on your computer, and entries older than 7 days are removed every day. | |
 
 <!-- Preview images: add screenshots or GIFs to the Preview column and keep them in docs/assets/readme/. -->
 
@@ -189,7 +190,7 @@ Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, an
 - Verification of the registry signatures of installed packages.
 - CodeQL with the `security-extended` query suite (`.github/workflows/codeql.yml`), on pull requests, pushes to `main` and weekly.
 - Upload of the verified build as an artifact, kept for 7 days.
-- An `e2e` job that runs the smoke end-to-end tests (`npm run test:e2e`) against that build in Chrome for Testing. It covers page translation, display modes, retries, caching, selection, the settings page, the action panel, the 403 engine error, the loading dot, extension reload, restarts and layout. A test that only passed on retry leaves a warning annotation on the run. Failed or retried tests upload `test-results/e2e/`. It does not block merging yet; it will be made required once it stays green without retries.
+- An `e2e` job that runs the smoke end-to-end tests (`npm run test:e2e`) against that build in Chrome for Testing. It covers page and paragraph translation, display modes, dynamic pages, retries and caching, selection, the command palette, text box translation and polishing, the glossary, YouTube captions, the settings and welcome pages, the action panel, engine errors, extension reload and layout. A test that only passed on retry leaves a warning annotation on the run. Failed or retried tests upload `test-results/e2e/`. It must pass before merging.
 
 Dependabot (`.github/dependabot.yml`) checks npm and GitHub Actions weekly, and groups minor and patch updates into one pull request per group.
 
@@ -249,6 +250,9 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   ├── design/                  # Original design docs (feature reference)
 │   ├── plans/                   # Technical plan for each batch
 │   ├── reviews/                 # Final plan, UI/UX spec and review notes
+│   ├── README.md                # Index of the design docs
+│   ├── history.md               # Archive of past progress
+│   ├── known-issues.md          # Known limits and follow-ups
 │   └── dom-contract.md          # Markup the extension leaves in pages, for third-party tools
 ├── public/
 │   ├── icon/                    # Extension icons
@@ -265,6 +269,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   ├── check-size.mjs           # Gzip size budget per entry
 │   ├── i18n-baseline.json       # Hard-coded copy not yet migrated (now empty)
 │   ├── i18n-messages.mjs        # Reads locale files and mimics Chrome's getMessage (shared with tests)
+│   ├── lib/                     # Shared script helpers, such as find-chrome.mjs
 │   └── screenshots/             # README screenshots: shoot.mjs and two demo articles (run by hand)
 ├── src/
 │   ├── entrypoints/
@@ -276,9 +281,9 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── input-runtime.ts     # On-demand module: loaded by the text box shortcut or menu items, wires up text box translation and polishing
 │   │   ├── youtube-bridge.content.ts # YouTube only: reads the captions the player receives, in the page's own world
 │   │   ├── youtube.content.ts   # YouTube only: keeps the captions, loads the module below once there are some
-│   │   ├── captions-runtime.ts  # On-demand module: wires up bilingual YouTube captions
+│   │   ├── captions-runtime.ts  # On-demand module: wires up bilingual YouTube captions and the transcript
 │   │   ├── popup/               # Toolbar panel
-│   │   └── options/             # Settings page: General, Translation services, add dialog, tests
+│   │   └── options/             # Settings: General, Translation services, Styles, Glossary, and the welcome page
 │   ├── content/                 # Page side
 │   │   ├── anchor.ts            # Keeps the viewport anchored while translations are inserted
 │   │   ├── auto-start.ts        # Starts translation on sites set to always translate
@@ -286,21 +291,29 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── discover.ts          # Finds translatable blocks
 │   │   ├── dom-rules.ts         # Which elements to skip or treat as blocks
 │   │   ├── error-text.ts        # Maps error codes to messages on the page side
+│   │   ├── host.ts              # Creates the hosts of our interface, with a shadow root the page cannot reach
 │   │   ├── i18n.ts              # Typed getMessage wrapper with plural selection
+│   │   ├── layer.ts             # Where floating interface goes, so that it shows and works over dialogs and full screen
 │   │   ├── loader.ts            # Loads the on-demand modules through a dynamic URL
 │   │   ├── mutations.ts         # Watches dynamic content
+│   │   ├── page-language.ts     # Whether a page is already in the target language
 │   │   ├── page-state.ts        # Readings of the session state shared by the control bar and the palette
 │   │   ├── render.ts            # Inserts and restores translations, retry and too-long placeholders
 │   │   ├── runtime-contract.ts  # Interface between the loader and the runtime modules
 │   │   ├── segment.ts           # Splits blocks into segments and keeps inline formatting
 │   │   ├── session.ts           # Translation session: viewport queue, retries, modes
+│   │   ├── single-line.ts       # Which one-line titles have room for a translation
 │   │   ├── styles.ts            # Styles for inserted translations
 │   │   ├── svg-icon.ts          # Engine icon drawing shared by the card and control bar
+│   │   ├── swallow-key.ts       # Keeps the repeats and keyup of our shortcuts from the page
 │   │   ├── text.ts              # Text helpers
 │   │   ├── viewport.ts          # Viewport visibility and priority
 │   │   ├── isle/                # Control bar: springs, geometry, hover intent, probing, shadow host
 │   │   ├── palette/             # Command palette: command registry, keys, focus hand-back, placement, shadow host
-│   │   ├── captions/            # YouTube captions: capture, parsing, sentences, translating ahead, caption box, button in the player
+│   │   ├── captions/            # YouTube captions: capture, parsing, sentences, translating ahead, caption box, transcript, buttons in the player
+│   │   ├── hold/                # Hold a modifier key to translate one paragraph: keys and pointer
+│   │   ├── input/               # Text box translation and polishing: target box, writing back, restoring, bubble
+│   │   ├── paragraph/           # Retranslate one paragraph or switch its engine: button and panel
 │   │   └── selection/           # Selection: watching, text extraction, card, placement, requests, speech
 │   ├── components/              # Shared UI: Select dropdown, ProviderIcon
 │   ├── lib/
@@ -317,16 +330,15 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── site-memory.ts       # Storage format for "Always translate this site"
 │   │   ├── ui-locale.ts         # The interface's actual language and html lang
 │   │   ├── config/              # Schema, lenient parsing, repository, client and useConfig
+│   │   ├── glossary/            # Glossary: types, storage, matching, import and export
 │   │   ├── messaging/           # Typed messages, handle/call, Port transport, sender checks
 │   │   ├── phonetic/            # English words: phonetics, Chinese senses, sharded lookup, inflections
 │   │   └── translate/           # Translation core (background only): providers, scheduler, cache, secrets
 │   ├── locales/                 # en.yml (default), zh_CN.yml and zh_TW.yml, turned into _locales and types
 │   └── styles/                  # Design tokens, base styles, theme switching
-├── scripts/
-│   └── lib/                     # Shared script helpers, such as find-chrome.mjs
 ├── tests/
 │   ├── e2e/                     # Smoke end-to-end tests (real Chrome, mocked translation)
-│   └── fixtures/                # Test pages: translation-only-layout.html and too-long-paragraph.html (manual), e2e-article.html and e2e-native.html (e2e)
+│   └── fixtures/                # Test pages: articles, text boxes, formulas, a YouTube player and more for e2e, and a few for checks by hand
 ├── .npmrc                       # Pins the official npm registry
 ├── .nvmrc                       # Node.js version (24)
 ├── biome.json                   # Biome config
@@ -385,7 +397,9 @@ Unit tests sit next to the source they cover and are named `*.test.ts`.
 | ✅ Done | v0.9.0 as a GitHub Release: retranslate one paragraph or switch its engine, add glossary terms from the selection card |
 | ✅ Done | v0.10.0 as a GitHub Release: one-line titles, YouTube captions translated by whole sentences, easier-to-read Chinese translations |
 | ✅ Done | v0.11.0 as a GitHub Release: dictionary senses in the selection card, no more repeated numbers |
-| Later | Article refinement, vocabulary list, bilingual export |
+| ✅ Done | YouTube transcript: the first step of turning captions into an article, out with the next release |
+| Later | Captions as an article: translated by AI into paragraphs, with copy and Markdown export |
+| Later | Vocabulary list |
 | Later | M6 TikTok and subtitle files |
 | Later | M7 optional polish |
 | Later | M8 accounts (undecided) |
@@ -407,18 +421,26 @@ Design docs and the changelog are in Chinese.
 | [M2 page translation](docs/plans/m2-page-translation.md) | Scanning, viewport queue, rendering and the acceptance checklist |
 | [M2b lazy runtime and control bar](docs/plans/m2b-lazy-runtime-and-isle.md) | Lean first load, on-demand modules and the control bar |
 | [M3a selection translation](docs/plans/m3a-selection.md) | Dot and card, streaming, selection consistency |
+| [M3b paragraph actions](docs/plans/m3b.md), [retranslating a paragraph](docs/plans/paragraph-retranslate.md) | Hold a key to translate one paragraph; translate it again with another engine |
+| [M3c command palette](docs/plans/m3c.md) | Commands, quick translation and the region picker |
+| [M3d dynamic pages and site rules](docs/plans/m3d.md) | Rescanning after changes, single-page apps and site rules |
+| [M3e Chrome on-device translation](docs/plans/m3e-local-engine.md) | Language packs, use from the background and the one-click switch |
+| [M4 overview](docs/plans/m4.md) | Styles, glossary, text box translation, polishing and the welcome page; each part has its own plan |
+| [M5 bilingual YouTube captions](docs/plans/m5-youtube-captions.md), [whole sentences](docs/plans/captions-whole-sentence.md) | Reading captions, sentences, translating ahead and display |
+| [Transcript and captions as an article](docs/plans/subtitle-article.md) | Design and test results of the transcript; design of the AI article, copy and export |
 | [Provider icons](docs/plans/provider-icons.md) | Icon data, delivery and size |
 | [English phonetics](docs/plans/phonetics-en.md) | Data sources, notation, sharding and the speech fix |
 | [Dictionary senses and vocabulary list](docs/plans/vocabulary-and-dictionary.md) | Sense data and cleaning, lookup, the card; design of the vocabulary list |
 | [Interface languages](docs/plans/i18n.md) | Locale files, rules and the check script |
 | [Page DOM contract](docs/dom-contract.md) | Markup left in pages for third-party tools such as page export. Changing it is a breaking change. |
+| [Known limits](docs/known-issues.md) | Limits, trade-offs and follow-ups that still hold |
 | [Codex review verification](docs/reviews/2026-11-17-core-findings-verification.md) | Verified findings on the core implementation and the fix schedule |
 
 ## 🔒 Privacy and security
 
 Keys are stored only on your computer and are never exported or synced. The translation cache also stays on your computer, and entries older than 7 days are removed every day.
 
-While you watch YouTube with CC on, caption text is sent to your default translation engine automatically, which may let its provider infer what you are watching. This includes private, unlisted and paid videos. To avoid it, turn captions off with the button next to CC in the player or in Settings → General ("Bilingual YouTube captions"), or make Chrome's on-device translation your default engine, which uploads nothing.
+While you watch YouTube with CC on, caption text is sent to your default translation engine automatically, which may let its provider infer what you are watching. This includes private, unlisted and paid videos. To avoid it, turn captions off with the "Turn off bilingual captions" button to the left of CC in the player or in Settings → General ("Bilingual YouTube captions"), or make Chrome's on-device translation your default engine, which uploads nothing. While the transcript is open, the lines on view and a few after them go to your default engine even with bilingual captions off; closing it stops that.
 
 To report a security issue, do not open a public issue. Use **Report a vulnerability** on the repository's Security page. See [SECURITY.md](SECURITY.md).
 

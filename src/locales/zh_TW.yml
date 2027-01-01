@@ -697,3 +697,11 @@ captions:
   turnOn: 開啟雙語字幕
   turnOff: 關閉雙語字幕
   failed: "字幕翻譯失敗：$1"
+  openList: 開啟字幕列表
+  closeList: 關閉字幕列表
+  list: 字幕
+  listLoading: 正在讀取字幕…
+  listEmpty: 沒有可用的字幕，或字幕（CC）尚未開啟
+  toCurrent: 回到目前
+  close: 關閉
+  retry: 重試

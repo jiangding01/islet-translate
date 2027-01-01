@@ -1,6 +1,6 @@
 # 浏览器平台、反馈与生命周期
 
-状态：待实施。权限和资源边界由 [12](12-i18n-and-assets.md) 定义，消息与 requestId、sessionId、generation 由 [13](13-protocols-and-data.md) 定义；配置和账户分别见 [08](08-configuration-and-ui.md)、[09](09-account-and-services.md)。本文不假设历史反馈或遥测服务仍可用。
+状态：早期设计稿，实现状态与现行方案见[方案入口](README.md)。权限和资源边界由 [12](12-i18n-and-assets.md) 定义，消息与 requestId、sessionId、generation 由 [13](13-protocols-and-data.md) 定义；配置和账户分别见 [08](08-configuration-and-ui.md)、[09](09-account-and-services.md)。本文不假设历史反馈或遥测服务仍可用。
 
 ## 目标与责任
 

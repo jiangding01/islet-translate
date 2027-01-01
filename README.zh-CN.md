@@ -64,8 +64,9 @@
 | 设置页 · 术语库 | 最多 500 条术语（原文 → 译文）：所有引擎都按你的译法翻译这些词，译文留空则保持原样（例如「Sonnet」不再被译成「十四行诗」）。指定的译法只对一种目标语言生效；默认不区分大小写，可勾选「区分大小写」。AI 引擎只收到本次翻译的段落里命中的术语；Google 翻译和 Chrome 本地翻译把术语原样保护在句中，偶尔没保住时这段自动退回不带术语的译文，词不会消失。整段只有术语的（如导航栏里的「GitHub」）直接在本机出结果，不发请求。没有命中术语的段落，请求和缓存都与以前相同。<br>「导入」「导出」用 CSV（可用 Excel、Numbers 打开编辑）或 JSON（适合备份）搬运术语库。导入前先预览新增、覆盖、不变、无效的行，无效行列出行号和原因，确认后才写入；能读 UTF-8、UTF-16、GB18030、Big5、Shift_JIS 编码的文件。列表上方的筛选框按原文或译文查找术语。 | <sub>示例图待补充</sub> |
 | 界面语言 | 跟随浏览器语言：English、简体中文和繁体中文，默认英文。中文按简体或繁体分别用对应的字形显示。 | <sub>示例图待补充</sub> |
 | Chrome 本地翻译 | 用 Chrome 自带的翻译在本机翻译，网页文字不上传。先在设置 → 翻译服务里为每种语言下载语言包（约 80 MB），之后断网也能用。<br>Google 出错时，可以一键改用它翻译当前页面或当前卡片，不会自动切换。支持中（简繁）、英、日、韩互译，质量不如 Google 和 AI 引擎，不能润色；需要桌面版 Chrome 138 以上。 | <sub>示例图待补充</sub> |
-| YouTube 双语字幕 | 在 YouTube 开着 CC 看视频，原文下方就有译文，断开的半句会尽量合并成整句。<br>只翻译接下来约 1 分钟的内容，暂停或切到别的标签页就停。用默认引擎，AI 服务会消耗用量；点播放器里 CC 旁边的按钮，或在设置 → 通用里关掉。<br>上传的字幕和自动生成的字幕都支持，直播和 Shorts 保持 YouTube 原样。 | <sub>示例图待补充</sub> |
-| 隐私与密钥 | 密钥只保存在本机，页面只能看到末 4 位。<br>没有账户，也没有统计或追踪代码。网页文字只会发给你选择的翻译引擎；YouTube 字幕在开着 CC 时会自动发给默认引擎。<br>译文缓存保存在本机，超过 7 天的条目每天清理。 | |
+| YouTube 双语字幕 | 在 YouTube 开着 CC 看视频，原文下方就有译文，断开的半句会尽量合并成整句。<br>只翻译接下来约 1 分钟的内容，暂停或切到别的标签页就停。用默认引擎，AI 服务会消耗用量；点播放器里 CC 左边的「关闭双语字幕」按钮，或在设置 → 通用里关掉。<br>上传的字幕和自动生成的字幕都支持，直播和 Shorts 保持 YouTube 原样。 | <sub>示例图待补充</sub> |
+| YouTube 字幕列表 | 开着 CC 时，点播放器里的「打开字幕列表」按钮（在双语字幕按钮左边），视频右侧会逐句列出原文和译文，跟着播放走，点一句就跳过去。<br>只翻译看得到的几句和紧接着的一小段，滚到哪里译到哪里；暂停时、关掉双语字幕后也能用。同样用默认引擎，AI 服务会消耗用量。<br>也可以用键盘：↑↓ 移动，Enter 跳转，Esc 关闭。窗口较窄或用影院模式时，列表会盖住视频右侧一部分；全屏时自动收起。 | <sub>示例图待补充</sub> |
+| 隐私与密钥 | 密钥只保存在本机，页面只能看到末 4 位。<br>没有账户，也没有统计或追踪代码。网页文字只会发给你选择的翻译引擎；YouTube 字幕在开着 CC 或打开字幕列表时会发给默认引擎。<br>译文缓存保存在本机，超过 7 天的条目每天清理。 | |
 
 <!-- 示例图：后续可在「示例」列补充截图或 GIF，放在 docs/assets/readme/ -->
 
@@ -189,7 +190,7 @@ npm run dev
 - 校验已安装依赖包的仓库签名。
 - CodeQL 安全扫描，使用 `security-extended` 规则集（`.github/workflows/codeql.yml`），在 PR、推送到 `main` 时运行，每周也会运行一次。
 - 把通过检查的构建产物作为 artifact 上传，保留 7 天。
-- `e2e` job：用 Chrome for Testing 对这份构建产物跑冒烟 e2e（`npm run test:e2e`）。用例覆盖整页翻译、显示模式、重试、缓存、划词、设置页、面板、403 引擎错误、加载圆点、扩展重载、重启与布局。靠重试才通过的用例会在运行页留下警告注解；失败或重试过的用例上传 `test-results/e2e/`。暂不阻断合并，等不靠重试稳定全绿后再设为必过。
+- `e2e` job：用 Chrome for Testing 对这份构建产物跑冒烟 e2e（`npm run test:e2e`）。用例覆盖整页与单段翻译、显示模式、动态页面、重试与缓存、划词、指令台、输入翻译与润色、术语库、YouTube 字幕、设置页与欢迎页、面板、引擎错误、扩展重载与布局。靠重试才通过的用例会在运行页留下警告注解；失败或重试过的用例上传 `test-results/e2e/`。必须通过才能合并。
 
 依赖更新由 Dependabot（`.github/dependabot.yml`）每周检查 npm 和 GitHub Actions，小版本与补丁更新分组提 PR。
 
@@ -249,6 +250,9 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   ├── design/                  # 早期设计文档（功能参考）
 │   ├── plans/                   # 各批次技术方案
 │   ├── reviews/                 # 最终方案、UI/UX 规范与评审记录
+│   ├── README.md                # 设计文档索引
+│   ├── history.md               # 历史归档
+│   ├── known-issues.md          # 已知限制与后续项
 │   └── dom-contract.md          # 扩展留在网页里的标记，供第三方工具读取
 ├── public/
 │   ├── icon/                    # 扩展图标
@@ -265,6 +269,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   ├── check-size.mjs           # 按入口检查 gzip 体积预算
 │   ├── i18n-baseline.json       # 尚未迁移的硬编码文案基线（现已清零）
 │   ├── i18n-messages.mjs        # 读取语言文件并模拟 Chrome 的 getMessage（与单测共用）
+│   ├── lib/                     # 脚本共用工具，如 find-chrome.mjs
 │   └── screenshots/             # README 截图：shoot.mjs 与两篇演示文章（手动运行）
 ├── src/
 │   ├── entrypoints/
@@ -276,9 +281,9 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   │   ├── input-runtime.ts     # 按需模块：按输入翻译快捷键或右键菜单时加载，装配输入翻译与润色
 │   │   ├── youtube-bridge.content.ts # 只在 YouTube：在页面环境里读取播放器收到的字幕
 │   │   ├── youtube.content.ts   # 只在 YouTube：暂存字幕，有字幕时才加载下面的模块
-│   │   ├── captions-runtime.ts  # 按需模块：装配 YouTube 双语字幕
+│   │   ├── captions-runtime.ts  # 按需模块：装配 YouTube 双语字幕与字幕列表
 │   │   ├── popup/               # 工具栏面板
-│   │   └── options/             # 设置页：通用、翻译服务、添加服务对话框、连接测试
+│   │   └── options/             # 设置页：通用、翻译服务、翻译风格、术语库，以及首次安装的欢迎页
 │   ├── content/                 # 网页侧
 │   │   ├── anchor.ts            # 插入译文时保持阅读位置不动
 │   │   ├── auto-start.ts        # 在「总是翻译」的站点自动开始翻译
@@ -286,21 +291,29 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   │   ├── discover.ts          # 发现可翻译的块
 │   │   ├── dom-rules.ts         # 哪些元素跳过、哪些视为块
 │   │   ├── error-text.ts        # 网页侧把错误码转成文案
+│   │   ├── host.ts              # 创建浮层宿主，网页拿不到其中的 shadow root
 │   │   ├── i18n.ts              # 类型化的 getMessage 封装，含复数选择
+│   │   ├── layer.ts             # 决定浮层挂在哪里，对话框、全屏时也能看到和点到
 │   │   ├── loader.ts            # 通过动态 URL 加载按需模块
 │   │   ├── mutations.ts         # 监听动态内容
+│   │   ├── page-language.ts     # 判断网页是否已经是目标语言
 │   │   ├── page-state.ts        # 控制条与指令台共用的会话状态判断
 │   │   ├── render.ts            # 插入与还原译文、失败重试与过长占位
 │   │   ├── runtime-contract.ts  # 加载器与按需模块之间的接口
 │   │   ├── segment.ts           # 把块切成段并保留行内格式
 │   │   ├── session.ts           # 翻译会话：视口队列、重试、显示方式
+│   │   ├── single-line.ts       # 哪些单行标题有空间放译文
 │   │   ├── styles.ts            # 译文样式
 │   │   ├── svg-icon.ts          # 卡片与控制条共用的引擎图标绘制
+│   │   ├── swallow-key.ts       # 拦住快捷键的重复按键与松开事件，不传给网页
 │   │   ├── text.ts              # 文本工具
 │   │   ├── viewport.ts          # 视口可见性与优先级
 │   │   ├── isle/                # 控制条（灵岛）：弹簧、外形几何、悬停意图、探测、Shadow DOM 宿主
 │   │   ├── palette/             # 指令台：指令注册表、按键、焦点交还、定位、Shadow DOM 宿主
-│   │   ├── captions/            # YouTube 字幕：截取、解析、断句、预翻译、字幕层、播放器按钮
+│   │   ├── captions/            # YouTube 字幕：截取、解析、断句、预翻译、字幕层、字幕列表、播放器按钮
+│   │   ├── hold/                # 按住修饰键翻译单段：按键与指针的判断
+│   │   ├── input/               # 输入翻译与润色：目标输入框、写回与还原、气泡
+│   │   ├── paragraph/           # 单段重新翻译与换引擎：按钮与面板
 │   │   └── selection/           # 划词：选区观察、文字提取、卡片、定位、请求、朗读
 │   ├── components/              # 共享界面组件：Select 下拉、ProviderIcon
 │   ├── lib/
@@ -317,16 +330,15 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   │   ├── site-memory.ts       # 「总是翻译此站」的存储格式
 │   │   ├── ui-locale.ts         # 界面文案的实际语言与 <html lang>
 │   │   ├── config/              # schema、宽松解析、仓库、客户端与 useConfig
+│   │   ├── glossary/            # 术语库：类型、存储、匹配、导入导出
 │   │   ├── messaging/           # 类型化消息、handle/call、Port 传输层、发送方校验
 │   │   ├── phonetic/            # 英文单词：音标、中文释义、分片查找、变形推导
 │   │   └── translate/           # 翻译核心（只在后台使用）：provider、调度器、缓存、密钥
 │   ├── locales/                 # en.yml（默认）、zh_CN.yml 与 zh_TW.yml，构建时生成 _locales 与类型
 │   └── styles/                  # 设计 token、基础样式、主题切换
-├── scripts/
-│   └── lib/                     # 脚本共用工具，如 find-chrome.mjs
 ├── tests/
 │   ├── e2e/                     # 冒烟 e2e（真实 Chrome，翻译请求用 mock）
-│   └── fixtures/                # 测试页：translation-only-layout.html 与 too-long-paragraph.html（手动）、e2e-article.html 与 e2e-native.html（e2e）
+│   └── fixtures/                # 测试页：e2e 用的文章、输入框、公式、YouTube 播放器等，以及几张手动验收页
 ├── .npmrc                       # 固定使用 npm 官方源
 ├── .nvmrc                       # Node.js 版本（24）
 ├── biome.json                   # Biome 配置
@@ -385,7 +397,9 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 | ✅ 已完成 | v0.9.0（GitHub Release）：单段重新翻译与换引擎、划词加入术语库 |
 | ✅ 已完成 | v0.10.0（GitHub Release）：单行标题翻译、YouTube 字幕整句翻译、中文译文排版 |
 | ✅ 已完成 | v0.11.0（GitHub Release）：划词卡片的词典释义、不再重复显示数字 |
-| 之后 | 文章精翻、生词本、双语导出 |
+| ✅ 已完成 | YouTube 字幕列表：字幕文章精翻的第一步，随下一版发布 |
+| 之后 | 字幕文章精翻：用 AI 把字幕译成分段的文章、复制与导出 Markdown |
+| 之后 | 生词本 |
 | 之后 | M6 TikTok 与字幕文件 |
 | 之后 | M7 可选打磨 |
 | 之后 | M8 账户（待定） |
@@ -405,18 +419,26 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 | [M2 整页翻译方案](docs/plans/m2-page-translation.md) | 扫描分段、视口队列、渲染与验收清单 |
 | [M2b 按需加载与灵岛](docs/plans/m2b-lazy-runtime-and-isle.md) | 首屏瘦身、按需模块与灵岛 |
 | [M3a 划词翻译方案](docs/plans/m3a-selection.md) | 小点与卡片、流式、选区一致性 |
+| [M3b 段落级交互](docs/plans/m3b.md)、[单段重新翻译](docs/plans/paragraph-retranslate.md) | 按住修饰键翻译单段，换引擎再译一次 |
+| [M3c 指令台](docs/plans/m3c.md) | 指令、快速翻译与区域选择 |
+| [M3d 动态页与站点规则](docs/plans/m3d.md) | 页面变化后的重扫、单页应用与站点规则 |
+| [M3e Chrome 本地翻译](docs/plans/m3e-local-engine.md) | 语言包、后台调用与一键改用 |
+| [M4 总方案](docs/plans/m4.md) | 翻译风格、术语库、输入翻译、润色与首次安装引导，各部分另有方案 |
+| [M5 YouTube 双语字幕](docs/plans/m5-youtube-captions.md)、[整句翻译](docs/plans/captions-whole-sentence.md) | 字幕的读取、断句、预翻译与显示 |
+| [字幕列表与文章精翻](docs/plans/subtitle-article.md) | 字幕列表的设计与实测；AI 文章、复制与导出的设计 |
 | [引擎供应商图标](docs/plans/provider-icons.md) | 图标数据、下发方式与体积 |
 | [英文单词音标](docs/plans/phonetics-en.md) | 数据来源、写法转换、分片、朗读卡死修复 |
 | [词典态与生词本](docs/plans/vocabulary-and-dictionary.md) | 释义的数据与清洗、查询、卡片显示；生词本的设计 |
 | [界面多语言](docs/plans/i18n.md) | 语言文件、规则与校验脚本 |
 | [页面 DOM 约定（对外）](docs/dom-contract.md) | 译文插进网页后留下的标记，供网页导出等第三方工具读取；修改属于不兼容变更 |
+| [已知限制](docs/known-issues.md) | 仍然有效的限制、取舍与后续项 |
 | [Codex 复核核实](docs/reviews/2026-11-17-core-findings-verification.md) | 核心实现问题的核实结论与修复排期 |
 
 ## 🔒 隐私与安全
 
 密钥只保存在本机，不导出也不同步。译文缓存同样只在本机，超过 7 天的条目每天清理。
 
-在 YouTube 开着 CC 看视频时，字幕文字会自动发给你的默认翻译引擎，对方因此可能推断出你在看什么；私享、不公开和付费视频的字幕也一样。不想这样，可以点播放器里 CC 旁边的按钮，或在设置 → 通用里关掉「YouTube 双语字幕」，或把默认引擎换成不上传文字的 Chrome 本地翻译。
+在 YouTube 开着 CC 看视频时，字幕文字会自动发给你的默认翻译引擎，对方因此可能推断出你在看什么；私享、不公开和付费视频的字幕也一样。不想这样，可以点播放器里 CC 左边的「关闭双语字幕」按钮，或在设置 → 通用里关掉「YouTube 双语字幕」，或把默认引擎换成不上传文字的 Chrome 本地翻译。打开字幕列表时，即使双语字幕关着，看得到的句子和紧接着的一小段也会发给默认引擎；关掉列表就停。
 
 发现安全问题时，请不要公开提 issue，在仓库 Security 页点「Report a vulnerability」私下报告，详见 [SECURITY.md](SECURITY.md)。
 

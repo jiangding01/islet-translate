@@ -70,3 +70,30 @@ export function fakePort() {
   };
   return { port, sent };
 }
+
+/** happy-dom lays nothing out: the lines of the transcript get 50 px each, the list 200. */
+export function layOut(): () => void {
+  const sizes: Record<string, (element: HTMLElement) => number> = {
+    offsetTop: ({ dataset }) => Number(dataset.i ?? 0) * 50,
+    offsetHeight: ({ dataset }) => (dataset.i === undefined ? 0 : 50),
+    clientHeight: ({ className }) => (/^l\b/.test(className) ? 200 : 0),
+  };
+  const proto = HTMLElement.prototype;
+  const before = Object.keys(sizes).map(
+    (name) => [name, Object.getOwnPropertyDescriptor(proto, name)] as const,
+  );
+  for (const [name, size] of Object.entries(sizes)) {
+    Object.defineProperty(proto, name, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return size(this);
+      },
+    });
+  }
+  return () => {
+    for (const [name, descriptor] of before) {
+      if (descriptor) Object.defineProperty(proto, name, descriptor);
+      else Reflect.deleteProperty(proto, name);
+    }
+  };
+}

@@ -712,3 +712,11 @@ captions:
   turnOn: Turn on bilingual captions
   turnOff: Turn off bilingual captions
   failed: "Captions not translated: $1"
+  openList: Show transcript
+  closeList: Hide transcript
+  list: Transcript
+  listLoading: Loading captions…
+  listEmpty: No captions here, or captions (CC) are off
+  toCurrent: Back to current
+  close: Close
+  retry: Retry

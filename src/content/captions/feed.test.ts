@@ -24,6 +24,7 @@ function start(list = sentences(100)) {
   const onChange = vi.fn();
   const onStop = vi.fn<(error: AppError) => void>();
   const onGone = vi.fn();
+  const onEnd = vi.fn();
   const feed = createFeed({
     port,
     sentences: list,
@@ -33,9 +34,10 @@ function start(list = sentences(100)) {
     onChange,
     onStop,
     onGone,
+    onEnd,
     now: () => clock,
   });
-  return { feed, sent, onChange, onStop, onGone };
+  return { feed, sent, onChange, onStop, onGone, onEnd };
 }
 const ids = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
@@ -354,5 +356,134 @@ describe('errors', () => {
     expect(feed.translation(0)).toBe('T');
     feed.pump(0, 1);
     expect(sent[1]?.ids).toEqual(ids(1, 12));
+  });
+});
+
+describe('the transcript', () => {
+  it('asks for the lines on view and goes on past them, one batch at a time', async () => {
+    const { feed, sent } = start();
+    feed.read({ from: 50, to: 58 });
+    expect(sent.map((request) => request.ids)).toEqual([ids(50, 69)]);
+    // All on view are on their way; then one more comes into view, but this batch is still out.
+    feed.read({ from: 52, to: 60 });
+    feed.read({ from: 65, to: 73 });
+    expect(sent).toHaveLength(1);
+    await sent[0]?.answer();
+    feed.read({ from: 65, to: 73 });
+    expect(sent[1]?.ids).toEqual(ids(70, 89));
+  });
+
+  it('asks for nothing while all on view is there, however much follows', async () => {
+    const { feed, sent } = start();
+    feed.read({ from: 0, to: 8 });
+    await sent[0]?.answer();
+    feed.read({ from: 5, to: 19 });
+    expect(sent).toHaveLength(1);
+    feed.read({ from: 98, to: 99 });
+    expect(sent[1]?.ids).toEqual(['98', '99']);
+  });
+
+  it('never asks for what playback has asked for, and leaves it a request', async () => {
+    const { feed, sent } = start();
+    feed.read({ from: 30, to: 38 });
+    feed.pump(0, 1);
+    feed.read({ from: 31, to: 50 });
+    expect(sent.map((request) => request.ids)).toEqual([ids(30, 49), ids(0, 12)]);
+    await sent[1]?.answer();
+    // Line 50 waits, though there is room: playback may need it any moment.
+    feed.read({ from: 31, to: 50 });
+    expect(sent).toHaveLength(2);
+    feed.pump(100 * SEC, 1);
+    expect(sent[2]?.ids).toEqual(ids(20, 29));
+  });
+
+  it('drops a batch nobody looks at any more, but not one playback is coming to', async () => {
+    const { feed, sent } = start();
+    feed.read({ from: 50, to: 58 });
+    feed.read({ from: 80, to: 88 });
+    await settle();
+    expect(sent[0]?.cancel).toHaveBeenCalledOnce();
+    feed.read({ from: 0, to: 8 });
+    await settle();
+    feed.read({ from: 0, to: 8 });
+    const reading = sent.at(-1);
+    expect(reading?.ids).toEqual(ids(0, 19));
+    feed.pump(0, 1);
+    feed.read({ from: 80, to: 88 });
+    feed.read();
+    expect(reading?.cancel).not.toHaveBeenCalled();
+    // Playback wants nothing any more: now it is the transcript's alone.
+    feed.cancel();
+    feed.read();
+    expect(reading?.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the requests of playback alone when it closes, and the other way round', async () => {
+    const { feed, sent } = start();
+    const cancelled = () => sent.map(({ cancel }) => cancel.mock.calls.length > 0);
+    feed.pump(0, 1);
+    feed.read({ from: 50, to: 58 });
+    feed.read();
+    expect(cancelled()).toEqual([false, true]);
+    await settle();
+    feed.read({ from: 70, to: 78 });
+    feed.seek(400 * SEC, 1);
+    feed.cancel();
+    expect(cancelled()).toEqual([true, true, false]);
+  });
+
+  it('says when to look again, unless a request brought nothing', async () => {
+    const { feed, sent, onEnd } = start();
+    const view = { from: 0, to: 8 };
+    feed.read(view);
+    await sent[0]?.fail(error('network/aborted'));
+    expect(onEnd).not.toHaveBeenCalled();
+    feed.read(view);
+    await sent[1]?.fail(error('validation/bad-response'));
+    expect(onEnd).not.toHaveBeenCalled();
+    feed.retry();
+    feed.read(view);
+    await sent[2]?.answer();
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it('asks again for a batch taken back as a whole', async () => {
+    const { feed, sent, onEnd } = start(sentences(2));
+    feed.read({ from: 0, to: 1 });
+    sent[0]?.chunk({ id: '0', text: '零', disposition: 'translated', cached: false });
+    sent[0]?.chunk({ id: '0', revoked: '零' });
+    await sent[0]?.fail(error('validation/bad-response'));
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it('tells what became of a line, and why it stopped', async () => {
+    const { feed, sent } = start(sentences(4, 5 * SEC, [3]));
+    const states = () => [0, 1, 2, 3].map(feed.status);
+    expect(states()).toEqual(['new', 'new', 'new', 'done']);
+    feed.read({ from: 0, to: 3 });
+    expect(states()).toEqual(['sent', 'sent', 'sent', 'done']);
+    sent[0]?.chunk({ id: '0', text: '零', disposition: 'translated', cached: false });
+    sent[0]?.chunk({ id: '1', error: error('provider/content-blocked') });
+    const problem = error('config/unauthorized');
+    sent[0]?.chunk({ id: '2', error: problem });
+    expect(states()).toEqual(['done', 'failed', 'new', 'done']);
+    expect(feed.problem()).toBe(problem);
+    feed.read({ from: 0, to: 3 });
+    expect(sent).toHaveLength(1);
+    feed.retry();
+    expect(feed.problem()).toBeUndefined();
+    expect(states()).toEqual(['done', 'new', 'new', 'done']);
+  });
+
+  it('tries again by itself after a passing problem, without playback', async () => {
+    const { feed, sent } = start();
+    const view = { from: 0, to: 8 };
+    feed.read(view);
+    await sent[0]?.fail(error('network/timeout', { retryable: true }));
+    feed.read(view);
+    expect(sent).toHaveLength(1);
+    clock += 30 * SEC;
+    feed.read(view);
+    expect(sent).toHaveLength(2);
   });
 });
