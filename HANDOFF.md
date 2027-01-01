@@ -5,8 +5,9 @@
 
 ## 0. TL;DR
 - 是什么：译屿（Islet Translate），Chrome MV3 网页翻译扩展，WXT 0.21 + React 19 + TypeScript strict + Vite 8 + CSS Modules；独立新扩展，不读取、不迁移旧扩展数据。
-- **最近一次交接（2027-01-01）：YouTube 字幕列表**（字幕文章精翻的 PR 1，#156，未发布）：播放器里 CC 旁边的列表按钮打开右侧面板，逐句双语、跟随播放、点句跳转、滚到哪译到哪。方案、审查与实施记录见 [`docs/plans/subtitle-article.md`](docs/plans/subtitle-article.md)。真实 YouTube 已在用户的日常 Chrome 里试过，全屏由用户手验通过，广告、直播等没验到的项见方案「真实 YouTube 验证」。接下来是同一方案的 PR 2 文章、PR 3 复制与导出；PR 2 会超出 `captions-runtime` 的上限（现在 13.74 / 14 KB），超出时按 `scripts/check-size.mjs` 的规则把上限调到实测的约 1.5 倍，并在 PR 里写明原因。重扫优化用户决定先放着。
-- **之前（2026-12-31）：划词小点的停留规则、译文不可选中**（#155，未发布）：点译文不再取消网页上的选中，译文与释义因此不能用鼠标选中（附录 H）。拖选松手时指针停在小点上（8px 以内）满 0.6 秒就展开，不用先移出再回来。规则、例外与验证见 [`docs/plans/m3a-selection.md`](docs/plans/m3a-selection.md) 附录 G。
+- **最近一次交接（2027-01-01）：防止文档遗漏**（#157，不影响扩展）：新增 `npm run check:docs`（失效链接、两份 README 的结构与实际是否一致），第 7 节加「文档对照表」，同步文档移到审查之前，PR 正文按模板写。方案与回放结果见 [`docs/plans/check-docs.md`](docs/plans/check-docs.md)。
+- **之前（2027-01-01）：YouTube 字幕列表**（字幕文章精翻的 PR 1，#156，未发布）：播放器里 CC 旁边的列表按钮打开右侧面板，逐句双语、跟随播放、点句跳转、滚到哪译到哪。方案、审查与实施记录见 [`docs/plans/subtitle-article.md`](docs/plans/subtitle-article.md)。真实 YouTube 已在用户的日常 Chrome 里试过，全屏由用户手验通过，广告、直播等没验到的项见方案「真实 YouTube 验证」。接下来是同一方案的 PR 2 文章、PR 3 复制与导出；PR 2 会超出 `captions-runtime` 的上限（现在 13.74 / 14 KB），超出时按 `scripts/check-size.mjs` 的规则把上限调到实测的约 1.5 倍，并在 PR 里写明原因。重扫优化用户决定先放着。
+- **再之前（2026-12-31）：划词小点的停留规则、译文不可选中**（#155，未发布）：点译文不再取消网页上的选中，译文与释义因此不能用鼠标选中（附录 H）。拖选松手时指针停在小点上（8px 以内）满 0.6 秒就展开，不用先移出再回来。规则、例外与验证见 [`docs/plans/m3a-selection.md`](docs/plans/m3a-selection.md) 附录 G。
 - **再之前（2026-12-31）：发版 v0.11.0**，方案、没有验到的项与步骤见 [`docs/plans/release-v0.11.0.md`](docs/plans/release-v0.11.0.md)。内容为词典释义（#150）与隐藏单位的修复（#152）。
 - **再之前（2026-12-31）：隐藏单位的修复**（#152）：claude.dev 的「38 min」不再多出一行「38」，看得见的部分只有数字、日期、网址时保持原样。原因、取舍与验证见 [`docs/plans/out-of-flow-text.md`](docs/plans/out-of-flow-text.md) 末节。
 - **再之前（2026-12-30）：词典态**（#150，M5，生词本的前一步）：译成简体中文时，选中单个英文词，划词卡片在译文下面列出词性与释义，数据随扩展打包；计算机领域的意思另列一行，全大写的词不还原原形。用户的日常 Chrome 里试过谷歌翻译，之后补的这两条 2026-12-31 用独立的测试浏览器在维基百科和 MDN 上看过；AI 引擎用模拟的流式回复测过，真实的 DeepSeek 只测过一个单词。方案、原型与实施记录见 [`docs/plans/vocabulary-and-dictionary.md`](docs/plans/vocabulary-and-dictionary.md)。同一方案里的生词本（PR 2，`feat/vocabulary`）方案、原型与文案用户已批准，但用户 2026-12-30 决定先不做。
@@ -22,9 +23,9 @@
 
 ## 2. 当前状态
 - 当前分支：`main`，没有进行中的开发分支。最近完成：YouTube 字幕列表（#156，方案 [`docs/plans/subtitle-article.md`](docs/plans/subtitle-article.md)）；隐藏单位的修复（#152，方案 [`docs/plans/out-of-flow-text.md`](docs/plans/out-of-flow-text.md) 末节）；词典态（#150，方案 [`docs/plans/vocabulary-and-dictionary.md`](docs/plans/vocabulary-and-dictionary.md)）；译文排版（#148，方案 [`docs/plans/translation-typography.md`](docs/plans/translation-typography.md)）；YouTube 字幕整句翻译（#147，方案 [`docs/plans/captions-whole-sentence.md`](docs/plans/captions-whole-sentence.md)）；单行标题也能翻译（#144，方案 [`docs/plans/single-line-titles.md`](docs/plans/single-line-titles.md)）；单段重新翻译与换引擎（#142，方案 [`docs/plans/paragraph-retranslate.md`](docs/plans/paragraph-retranslate.md)）；划词加入术语库，以及体积上限只严管 content（#141，方案 [`docs/plans/selection-glossary.md`](docs/plans/selection-glossary.md)）；GPT 审查的 6 处修复（#139，方案 [`docs/plans/gpt-review-fixes.md`](docs/plans/gpt-review-fixes.md)）；批次 E，设置页的 7 处修复（#137，方案 [`docs/plans/batch-e-settings.md`](docs/plans/batch-e-settings.md)）；批次 C 的 PR 2，导入 CSV 时引号前的空格读得对、缓存故障不连累正常连接（#136）；PR 1，慢模型长页面不再超时、后台不被中途回收、Gemini 额度与限流分开处理（#135，方案 [`docs/plans/batch-c-requests.md`](docs/plans/batch-c-requests.md)）；批次 D 的 PR 3，小点、卡片和选择框跟上页面变化，朗读可用性会重查（#134）；PR 2，灵岛该收起时收起、被网页删掉能回来、失败有播报和叹号（#133）；PR 1，浮层在网页的对话框、弹出层里看得见、点得到，操作不外漏（#132，方案 [`docs/plans/batch-d-overlays.md`](docs/plans/batch-d-overlays.md)）。之前完成的：代码托管网站的文件名、目录名、提交编号，以及 GitHub 的用户名、代码改动行不再翻译（#131，方案 [`docs/plans/repo-file-names.md`](docs/plans/repo-file-names.md)）。批次 B（#125、#126，方案 [`docs/plans/batch-b-fixes.md`](docs/plans/batch-b-fixes.md)）与隐藏跳转链接、角标的修复（#128，方案 [`docs/plans/out-of-flow-text.md`](docs/plans/out-of-flow-text.md)）都已合并。
-- `main` 已合入的内容（M3c 全部 PR #70–#79、验收补丁 #80、设置页入口 #81、发版 #82、小批 PR① #83、PR② #87、依赖升级 #84–#86、DeepSeek 思考开关 #88、发版 v0.6.0 #89、路线图 #90、M4 总方案 #91、M4-A #92、M4-B #93、M4-C #95、文案修正 #96、设置页重做 #97、对话框统一 #98、M4-D #99、M4-E1 #100、M4-E2 #101、M4-F #102、发版 v0.7.0 #103、依赖升级 #104、输入撤销提示修正 #105、验收结论同步 #106、依赖升级 #107–#108、默认模型更换 #109、palette e2e 用例修正 #110、体积预算分级 #111、M3e PR0 引擎特征表 #112、全量审查文档 #113、M3e PR1 本地引擎 #114、YouTube 字幕实测文档 #115、M3e PR2 一键切换 #116、批次 A 的 PR 1 #117、PR 2 #118、字幕 PR 1 #119、PR 2 #120、浮层宿主修复 #121、字幕 PR 3 #122、小修 #123、#124、批次 B 的 PR 1 #125、PR 2 #126、M4 验收记录 #127、脱离文档流修复 #128、发版 v0.8.0 #130、依赖升级 #129、代码托管网站的名字与代码行 #131、批次 D #132–#134、批次 C #135–#136、批次 E #137、发版 v0.8.1 #138、GPT 审查的 6 处修复 #139、发版 v0.8.2 #140、划词加入术语库 #141、单段重新翻译 #142、发版 v0.9.0 #143、单行标题翻译 #144、排版待办 #145、字幕整句翻译 #147、译文排版 #148、依赖更新 #146、发版 v0.10.0 #149、词典态 #150、`domutils` 漏洞 #151、隐藏单位的修复 #152、发版 v0.11.0 #153、依赖升级 #154、划词小点的停留规则 #155、字幕列表 #156）。
+- `main` 已合入的内容（M3c 全部 PR #70–#79、验收补丁 #80、设置页入口 #81、发版 #82、小批 PR① #83、PR② #87、依赖升级 #84–#86、DeepSeek 思考开关 #88、发版 v0.6.0 #89、路线图 #90、M4 总方案 #91、M4-A #92、M4-B #93、M4-C #95、文案修正 #96、设置页重做 #97、对话框统一 #98、M4-D #99、M4-E1 #100、M4-E2 #101、M4-F #102、发版 v0.7.0 #103、依赖升级 #104、输入撤销提示修正 #105、验收结论同步 #106、依赖升级 #107–#108、默认模型更换 #109、palette e2e 用例修正 #110、体积预算分级 #111、M3e PR0 引擎特征表 #112、全量审查文档 #113、M3e PR1 本地引擎 #114、YouTube 字幕实测文档 #115、M3e PR2 一键切换 #116、批次 A 的 PR 1 #117、PR 2 #118、字幕 PR 1 #119、PR 2 #120、浮层宿主修复 #121、字幕 PR 3 #122、小修 #123、#124、批次 B 的 PR 1 #125、PR 2 #126、M4 验收记录 #127、脱离文档流修复 #128、发版 v0.8.0 #130、依赖升级 #129、代码托管网站的名字与代码行 #131、批次 D #132–#134、批次 C #135–#136、批次 E #137、发版 v0.8.1 #138、GPT 审查的 6 处修复 #139、发版 v0.8.2 #140、划词加入术语库 #141、单段重新翻译 #142、发版 v0.9.0 #143、单行标题翻译 #144、排版待办 #145、字幕整句翻译 #147、译文排版 #148、依赖更新 #146、发版 v0.10.0 #149、词典态 #150、`domutils` 漏洞 #151、隐藏单位的修复 #152、发版 v0.11.0 #153、依赖升级 #154、划词小点的停留规则 #155、字幕列表 #156、文档检查 #157）。
 - 未提交改动：无。
-- 验证状态：截至 #156，`npm run check` 的各项通过，lint 没有警告，单测 4111 个（131 个文件）；本机 e2e 237 通过 2 跳过（32 个文件；含 `tests/e2e/captions.e2e.test.ts` 的 7 个字幕列表用例；含 `tests/e2e/selection.e2e.test.ts` 的 2 个词典释义用例；含 `tests/e2e/single-line.e2e.test.ts` 的 12 个单行标题用例；含 `tests/e2e/paragraph.e2e.test.ts` 的 10 个单段重新翻译用例，换到真实 DeepSeek 已在用户的日常 Chrome 试过；含 `tests/e2e/selection.e2e.test.ts` 的 7 个术语表单用例；含 `tests/e2e/settings.e2e.test.ts` 的 4 个设置页用例；含 `tests/e2e/isle.e2e.test.ts` 的 3 个灵岛用例；含 `tests/e2e/layers.e2e.test.ts` 的 14 个浮层层级用例，**网页元素全屏时的划词还没在真实 Chrome 试过**；含 `tests/e2e/repo-names.e2e.test.ts` 的 1 个文件列表用例；含 `tests/e2e/out-of-flow.e2e.test.ts` 的 6 个脱离文档流用例；含 `tests/e2e/dynamic.e2e.test.ts` 的 7 个动态页面用例；含 `tests/e2e/hosts.e2e.test.ts` 的 4 个浮层宿主用例；含 `tests/e2e/captions.e2e.test.ts` 的 15 个字幕用例，用仿照 YouTube 的页面，**真实 YouTube 上的上传字幕与自动字幕（英语、日语）、拖进度、换视频、播放器按钮已在用户的日常 Chrome 试过；广告没有碰到，断网恢复用户决定先不测**；含 `tests/e2e/local.e2e.test.ts` 的 5 个本地引擎用例，用假的 `Translator`；**真实语言包下载与整页翻译已由用户在日常 Chrome 手验通过**，含 `tests/e2e/welcome.e2e.test.ts` 的 7 个欢迎页用例，含 `tests/e2e/polish.e2e.test.ts` 的 4 个润色用例与 `tests/e2e/input.e2e.test.ts` 的 10 个输入翻译用例；含 OpenAI 模拟服务下的 M4-A/B 用例与 `tests/e2e/glossary.e2e.test.ts` 的 5 个术语库用例，含 M4-D 导入导出；e2e 浏览器全局拒绝下载）；CI 必过：**check、dependency-review、analyze、e2e**（`main protection` 规则集：禁强推、禁删除、必须走 PR；需要强推时先临时停用规则集）。
+- 验证状态：`npm run check` 的各项通过，lint 没有警告，单测 4126 个（132 个文件）；本机 e2e 237 通过 2 跳过（32 个文件；含 `tests/e2e/captions.e2e.test.ts` 的 7 个字幕列表用例；含 `tests/e2e/selection.e2e.test.ts` 的 2 个词典释义用例；含 `tests/e2e/single-line.e2e.test.ts` 的 12 个单行标题用例；含 `tests/e2e/paragraph.e2e.test.ts` 的 10 个单段重新翻译用例，换到真实 DeepSeek 已在用户的日常 Chrome 试过；含 `tests/e2e/selection.e2e.test.ts` 的 7 个术语表单用例；含 `tests/e2e/settings.e2e.test.ts` 的 4 个设置页用例；含 `tests/e2e/isle.e2e.test.ts` 的 3 个灵岛用例；含 `tests/e2e/layers.e2e.test.ts` 的 14 个浮层层级用例，**网页元素全屏时的划词还没在真实 Chrome 试过**；含 `tests/e2e/repo-names.e2e.test.ts` 的 1 个文件列表用例；含 `tests/e2e/out-of-flow.e2e.test.ts` 的 6 个脱离文档流用例；含 `tests/e2e/dynamic.e2e.test.ts` 的 7 个动态页面用例；含 `tests/e2e/hosts.e2e.test.ts` 的 4 个浮层宿主用例；含 `tests/e2e/captions.e2e.test.ts` 的 15 个字幕用例，用仿照 YouTube 的页面，**真实 YouTube 上的上传字幕与自动字幕（英语、日语）、拖进度、换视频、播放器按钮已在用户的日常 Chrome 试过；广告没有碰到，断网恢复用户决定先不测**；含 `tests/e2e/local.e2e.test.ts` 的 5 个本地引擎用例，用假的 `Translator`；**真实语言包下载与整页翻译已由用户在日常 Chrome 手验通过**，含 `tests/e2e/welcome.e2e.test.ts` 的 7 个欢迎页用例，含 `tests/e2e/polish.e2e.test.ts` 的 4 个润色用例与 `tests/e2e/input.e2e.test.ts` 的 10 个输入翻译用例；含 OpenAI 模拟服务下的 M4-A/B 用例与 `tests/e2e/glossary.e2e.test.ts` 的 5 个术语库用例，含 M4-D 导入导出；e2e 浏览器全局拒绝下载）；CI 必过：**check、dependency-review、analyze、e2e**（`main protection` 规则集：禁强推、禁删除、必须走 PR；需要强推时先临时停用规则集）。
 - 体积预算：上限、余量与规则以 `scripts/check-size.mjs` 为准（`npm run check:size` 输出余量），本文不再记数字。2026-12-25 用户决定只严管 content（注入每个网页，维持 8 KB）；其余各包上限约为实测的 1.5 倍，只防意外，超了直接按规则调高并在 PR 里写原因，不再找用户批。
 - 已发布版本：v0.2.0（#53）、v0.3.0（#60）、v0.4.0（#68）、v0.5.0（#82）、v0.6.0（#89）、v0.7.0（#103）、v0.8.0（#130）、v0.8.1（#138）、v0.8.2（#140）、v0.9.0（#143）、v0.10.0（#149）、v0.11.0（#153），仅 GitHub Release，暂不上架应用商店；打 `v*` 标签由 `.github/workflows/release.yml` 发布，**打 tag 前先问用户**。
 - 路线图：**M3c 已完成并随 v0.5.0 发布（方案 `docs/plans/m3c.md`）→ 体验债小批必做项已随 v0.6.0 发布（可选项待定）→ M4（术语库、`TranslateOptions`、专有名词保护；已完成并随 v0.7.0 发布）→ M3e Chrome 内置本地引擎（最小版本，已完成，方案 `docs/plans/m3e-local-engine.md`）→ M5（YouTube 双语字幕已完成，两者随 v0.8.0 发布；字幕列表已完成（#156），文章、复制与导出待做；词典态已完成（#150），生词本方案已批准，用户决定先不做）→ M6 → M7 → M8**。小批（用户 2026-11-24 同意，见核实文档第 6、7 节）：必做「LLM 批量逐段提交 + 增量解析」（新增 provider 的前置，已完成，先用 think 写方案过审，两条硬约束：顺序前缀规则、缓存延后写）；可选 Shadow DOM 测量 spike、浮层协调器重构（PR5 合并后）、边扫边注册。批次细节与验收见 `docs/reviews/2026-11-13-final-plan.md`。M3d 已完成（用户决定的拆分见 `docs/plans/m3d.md`），M3b 已完成并含从 M3d 移入的装饰符号剥离、版面安全，手动「不翻译此区域」已移到 M3c。
@@ -99,15 +100,34 @@
 
 ## 7. 验证方式与协作约定
 ```bash
-npm run check          # 提交前必须完整跑一遍：lint、typecheck、单测、i18n、对比度、build 与体积；不要拆开挑着跑
+npm run check          # 提交前必须完整跑一遍：lint、typecheck、i18n、文档、对比度、单测、build 与体积；不要拆开挑着跑
 npm run test:e2e       # Chrome for Testing 冒烟 e2e（也在 CI 里，必过）
 npm run dev | build | lint | format | typecheck | test | zip
 ```
 - 全程用**简体中文**；React + TS，不用 class，优先具名 import；写代码前先描述方案等批准（改动很小且意图明确、或用户说「直接改」除外）；大批量阅读与实现交给子代理，主会话只做澄清、拆解、分发、验收。
 - 提交约定（用户 2026-12-22 更新，原「长期授权」作废）：文档已更新、check 审查通过后，**先汇报，用户批准后才能提交、推送、开 PR**；**合并始终由用户手动完成**，Agent 不合并、不开 auto-merge；打 tag、发版前先问用户。commit message 用简体中文多行（做了什么 / 如何验证 / 出问题如何回滚）。
 - 进度记录：写进 `CHANGELOG.md` 和 `docs/history.md`；本文只改写状态，不追加流水。
-- 开发流程（每个批次都按此循环）：① `think` skill 写方案，参考 `docs/plans/` 既有方案与本地 FluentRead → ② 独立审查方案，有问题修改后再审，直到没有问题 → 汇报，用户确认后才实现→ ③ 在 `feat/` 或 `fix/` 分支实现并写测试（先红后绿；线上 Bug 补回归用例）→ ④ `check` skill 审查，有问题修复后再审，直到无阻断问题（最多 3 轮）→ ⑤ 同步文档，**写成终态**（不写「待合并」，开 PR 后补 PR 号；发版除外）→ ⑥ 汇报，等用户批准 → ⑦ 提交、推送、开 PR → ⑧ CI 通过后用户合并 → ⑨ 用户说已合并后切回 `main` 拉取，清理已合并分支、worktree 与临时文件，等用户安排下一个任务。
+- 开发流程（每个批次都按此循环）：① `think` skill 写方案，参考 `docs/plans/` 既有方案与本地 FluentRead → ② 独立审查方案，有问题修改后再审，直到没有问题 → 汇报，用户确认后才实现→ ③ 在 `feat/` 或 `fix/` 分支实现并写测试（先红后绿；线上 Bug 补回归用例）→ ④ 按下面的「文档对照表」同步文档，**写成终态**（不写「待合并」，开 PR 后补 PR 号；发版除外）→ ⑤ `check` skill 审查，代码和文档一起查：对照表有没有漏、搜旧说法还成不成立，漏了按必须改处理；有问题修复后再审，直到无阻断问题（最多 3 轮），改过之后重跑 `npm run check` → ⑥ 汇报，等用户批准 → ⑦ 提交、推送、开 PR，正文按 `.github/pull_request_template.md` 写（`gh pr create --body-file` 不会自动带上模板）→ ⑧ CI 通过后用户合并 → ⑨ 用户说已合并后切回 `main` 拉取，清理已合并分支、worktree 与临时文件，等用户安排下一个任务。
 - 修同一问题两次仍不好：加日志看真实数据；三次仍不好：停下写摘要，建议开新会话。
+
+### 文档对照表
+
+| 改动 | 要看的文档 |
+| --- | --- |
+| 用户能看到的任何变化 | CHANGELOG「未发布」；两份 README 的功能表 |
+| 新功能或完成一个批次 | 再加：README 路线图与文档索引；HANDOFF 的最近交接、当前状态、待办；方案的状态行与实施记录；`docs/design/README.md` 的状态列 |
+| 发送、保存的数据变了 | README 的功能表「隐私与密钥」和「隐私与安全」一节；SECURITY |
+| 新增或改名按钮、设置、快捷键 | 搜旧名字和位置说法；README 功能表、快捷键表与验收清单；截图 |
+| 插进网页的元素或属性变了 | `docs/dom-contract.md`，并在 CHANGELOG 标「DOM 约定变更」 |
+| 新增、移动、删除文件 | README 项目结构（`check:docs` 会拦） |
+| 脚本、CI、分支规则、体积上限 | README 的 npm 脚本表、持续集成一节；HANDOFF 第 7 节 |
+| 引擎或供应商 | README 的引擎表；添加步骤变了再看 HANDOFF 第 5 节 |
+| 第三方数据、图标、依赖许可 | `THIRD_PARTY_NOTICES.md` 与 `public/` 下的副本（`check:build` 要求一致）；README「许可」 |
+| 修掉审查记录里的问题 | 那份记录的「状态」列，如 `docs/reviews/2026-12-20-full-code-review.md` |
+| 留下限制或没验到的项 | `docs/known-issues.md`；方案的实施记录 |
+| 推翻了旧方案或规范 | 在旧文档开头标明被哪份取代 |
+
+最后一步都一样：用改动涉及的名字（功能、按钮、文件、命令）在全部文档里搜一遍，改掉不再成立的说法。
 
 ## 8. 溯源
 - 会话记录：`/Users/jiangding/.claude/projects/-Users-jiangding-islet-translate/4b88f789-47e8-47e4-9f8a-59c885237db9.jsonl`（2026-11-23 精简本文并起草 M3c 方案的会话；现状以本文和 git 为准）。

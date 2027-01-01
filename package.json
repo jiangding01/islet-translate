@@ -30,8 +30,9 @@
     "check:size": "node scripts/check-size.mjs",
     "check:contrast": "node scripts/check-contrast.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
     "build:icons": "node scripts/build-icons.mjs",
-    "check": "npm run lint && npm run typecheck && npm run check:i18n && npm run check:contrast && npm run test && npm run build && npm run check:build && npm run check:size",
+    "check": "npm run lint && npm run typecheck && npm run check:i18n && npm run check:docs && npm run check:contrast && npm run test && npm run build && npm run check:build && npm run check:size",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
