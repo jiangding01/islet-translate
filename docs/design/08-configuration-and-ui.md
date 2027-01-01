@@ -1,6 +1,6 @@
 # 配置、弹窗与设置界面设计
 
-状态：设计稿，待实施。配置服务是唯一写入和广播源；翻译、账户与专家分别见 [翻译核心](01-translation-core.md)、[账户与服务](09-account-and-services.md)、[专家与术语库](10-experts-and-termbase.md)。
+状态：早期设计稿，实现状态与现行方案见[方案入口](README.md)。配置服务是唯一写入和广播源；翻译、账户与专家分别见 [翻译核心](01-translation-core.md)、[账户与服务](09-account-and-services.md)、[专家与术语库](10-experts-and-termbase.md)。
 
 ## 目标、责任与数据
 

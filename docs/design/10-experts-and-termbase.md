@@ -1,6 +1,6 @@
 # 专家风格、提示词与术语库设计
 
-状态：设计稿，待实施。配置仓库见 [配置与界面](08-configuration-and-ui.md)，请求与缓存见 [翻译核心](01-translation-core.md)。本模块生成不可变 prompt 快照，不直接调用模型。
+状态：早期设计稿，实现状态与现行方案见[方案入口](README.md)。配置仓库见 [配置与界面](08-configuration-and-ui.md)，请求与缓存见 [翻译核心](01-translation-core.md)。本模块生成不可变 prompt 快照，不直接调用模型。
 
 ## 目标、责任与接口
 

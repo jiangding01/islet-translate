@@ -1,6 +1,6 @@
 # 02 · 网页翻译管线、显示与站点适配
 
-本文是待实施方案。页面翻译负责从当前文档提取可翻译内容、调度请求、可逆渲染及持续跟踪变化；翻译服务由 [01](01-translation-core.md) 提供，配置由 [08](08-configuration-and-ui.md) 提供，消息与平台能力分别遵循 [13](13-protocols-and-data.md)、[11](11-browser-platform.md)。交互入口见 [03](03-interactions.md)，分享使用独立快照，见 [04](04-capture-and-sharing.md)。
+早期设计稿，实现状态与现行方案见[方案入口](README.md)。页面翻译负责从当前文档提取可翻译内容、调度请求、可逆渲染及持续跟踪变化；翻译服务由 [01](01-translation-core.md) 提供，配置由 [08](08-configuration-and-ui.md) 提供，消息与平台能力分别遵循 [13](13-protocols-and-data.md)、[11](11-browser-platform.md)。交互入口见 [03](03-interactions.md)，分享使用独立快照，见 [04](04-capture-and-sharing.md)。
 
 ## 接口与状态
 

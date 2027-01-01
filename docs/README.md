@@ -2,7 +2,7 @@
 
 > 2026-11-13 起，权威方案改为 [最终技术方案](reviews/2026-11-13-final-plan.md) 和 [UI/UX 设计规范](reviews/2026-11-13-ui-ux-design.md)。`design/` 下的文档降级为功能细节参考；两者冲突时，以权威方案和[交接文档](../HANDOFF.md)为准。
 
-项目使用 TypeScript、React、WXT 和 Manifest V3 开发。完整模块索引见[技术方案设计](design/README.md)，界面约定见[设计规范](../DESIGN.md)。
+项目使用 TypeScript、React、WXT 和 Manifest V3 开发。完整模块索引见[技术方案设计](design/README.md)，界面约定见 [UI/UX 设计规范](reviews/2026-11-13-ui-ux-design.md)与[界面方向](plans/ui-isle-direction.md)。
 
 ## 从这里开始
 
@@ -28,4 +28,4 @@
 | 国际化资源 | [语言、词典、静态资源与权限](design/12-i18n-and-assets.md) |
 | 设计取舍 | [兼容行为与设计决策](design/15-compatibility-and-decisions.md) |
 
-方案中的业务能力处于待实施状态。当前已交付能力和开发命令见[项目 README](../README.md)。
+上表是早期设计稿，多数功能已经实现，做法以 [`plans/`](plans/) 里的方案为准；对应关系见[技术方案设计](design/README.md)的「现在看哪份」一列。已交付能力和开发命令见[项目 README](../README.zh-CN.md)，仍有效的限制见[已知限制](known-issues.md)。
