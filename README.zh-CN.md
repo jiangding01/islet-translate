@@ -169,8 +169,9 @@ npm run dev
 | `npm run check:size` | 按入口检查 gzip 体积预算（见下文） |
 | `npm run check:contrast` | 校验颜色 token 的对比度：文字 ≥ 4.5:1，控件与焦点环 ≥ 3:1，亮暗各一套 |
 | `npm run check:i18n` | 各语言文件的键与占位符一致；源码不允许出现中文硬编码，界面文案只写在 `src/locales/*.yml`，豁免用 `i18n-ignore` 注释。基线已清零 |
+| `npm run check:docs` | 文档里的相对链接都有效；两份 README 的标题、表格、项目结构一致，且与实际文件、npm 脚本对得上 |
 | `npm run build:icons` | 重新生成 `public/icon` 与 `docs/assets/icon` 中的扩展图标 |
-| `npm run check` | 依次执行 lint、typecheck、check:i18n、check:contrast、test、build、check:build、check:size |
+| `npm run check` | 依次执行 lint、typecheck、check:i18n、check:docs、check:contrast、test、build、check:build、check:size |
 
 ### 体积预算
 
@@ -244,7 +245,8 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 ├── .github/
 │   ├── workflows/               # CI（ci.yml）与 CodeQL（codeql.yml）
 │   ├── codeql/                  # CodeQL 配置
-│   └── dependabot.yml           # 每周依赖更新
+│   ├── dependabot.yml           # 每周依赖更新
+│   └── pull_request_template.md # PR 正文模板
 ├── docs/
 │   ├── assets/                  # 图标 SVG 源文件与 README 截图
 │   ├── design/                  # 早期设计文档（功能参考）
@@ -256,7 +258,8 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   └── dom-contract.md          # 扩展留在网页里的标记，供第三方工具读取
 ├── public/
 │   ├── icon/                    # 扩展图标
-│   └── dict/                    # 音标分片（gb/、us/）、中文释义分片（zh/）、来源与许可文件
+│   ├── dict/                    # 音标分片（gb/、us/）、中文释义分片（zh/）、来源与许可文件
+│   └── THIRD_PARTY_NOTICES.txt  # 随扩展发布的第三方许可
 ├── scripts/
 │   ├── audit-allowlist.json     # 运行时依赖审计的限期豁免清单
 │   ├── build-icons.mjs          # 生成扩展图标
@@ -265,6 +268,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   ├── check-audit.mjs          # 运行时依赖审计，拦截高危公告
 │   ├── check-build.mjs          # 校验构建产物中的 manifest、入口资源与语言文件
 │   ├── check-contrast.mjs       # 颜色 token 对比度校验
+│   ├── check-docs.mjs           # 检查失效链接，以及两份 README 的结构与实际是否一致
 │   ├── check-i18n.mjs           # 语言文件一致性，以及源码不得有中文硬编码
 │   ├── check-size.mjs           # 按入口检查 gzip 体积预算
 │   ├── i18n-baseline.json       # 尚未迁移的硬编码文案基线（现已清零）
@@ -339,9 +343,11 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 ├── tests/
 │   ├── e2e/                     # 冒烟 e2e（真实 Chrome，翻译请求用 mock）
 │   └── fixtures/                # 测试页：e2e 用的文章、输入框、公式、YouTube 播放器等，以及几张手动验收页
+├── .gitignore                   # 不进版本库的文件
 ├── .npmrc                       # 固定使用 npm 官方源
 ├── .nvmrc                       # Node.js 版本（24）
 ├── biome.json                   # Biome 配置
+├── package-lock.json            # 锁定的依赖版本
 ├── package.json                 # 脚本与依赖
 ├── tsconfig.json                # TypeScript 配置（继承 WXT 生成的配置）
 ├── vitest.config.ts             # Vitest 配置

@@ -169,8 +169,9 @@ Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, an
 | `npm run check:size` | Gzip size budget per entry (see below) |
 | `npm run check:contrast` | Contrast of the color tokens: text at least 4.5:1, controls and focus rings at least 3:1, in light and dark |
 | `npm run check:i18n` | Locale files have the same keys and placeholders. Source code may not contain hard-coded Chinese, so interface copy lives only in `src/locales/*.yml`. Opt out with an `i18n-ignore` comment. The baseline is at zero. |
+| `npm run check:docs` | Relative links in the docs work. Both READMEs have the same headings, tables and project tree, and match the actual files and npm scripts |
 | `npm run build:icons` | Regenerates the extension icons in `public/icon` and `docs/assets/icon` |
-| `npm run check` | Runs everything: lint, typecheck, check:i18n, check:contrast, test, build, check:build, check:size |
+| `npm run check` | Runs everything: lint, typecheck, check:i18n, check:docs, check:contrast, test, build, check:build, check:size |
 
 ### Size budget
 
@@ -244,7 +245,8 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 ├── .github/
 │   ├── workflows/               # CI (ci.yml) and CodeQL (codeql.yml)
 │   ├── codeql/                  # CodeQL configuration
-│   └── dependabot.yml           # Weekly dependency updates
+│   ├── dependabot.yml           # Weekly dependency updates
+│   └── pull_request_template.md # Pull request template
 ├── docs/
 │   ├── assets/                  # Icon SVG sources and README screenshots
 │   ├── design/                  # Original design docs (feature reference)
@@ -256,7 +258,8 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   └── dom-contract.md          # Markup the extension leaves in pages, for third-party tools
 ├── public/
 │   ├── icon/                    # Extension icons
-│   └── dict/                    # Phonetic shards (gb/, us/), Chinese sense shards (zh/), sources and licenses
+│   ├── dict/                    # Phonetic shards (gb/, us/), Chinese sense shards (zh/), sources and licenses
+│   └── THIRD_PARTY_NOTICES.txt  # Third-party licenses shipped with the extension
 ├── scripts/
 │   ├── audit-allowlist.json     # Time-limited exceptions for the runtime dependency audit
 │   ├── build-icons.mjs          # Generates the extension icons
@@ -265,6 +268,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   ├── check-audit.mjs          # Runtime dependency audit that blocks high-severity advisories
 │   ├── check-build.mjs          # Validates the manifest, entry files and locales in the build
 │   ├── check-contrast.mjs       # Contrast check for color tokens
+│   ├── check-docs.mjs           # Checks links in the docs, and both READMEs against the repository
 │   ├── check-i18n.mjs           # Locale consistency and no hard-coded Chinese in source
 │   ├── check-size.mjs           # Gzip size budget per entry
 │   ├── i18n-baseline.json       # Hard-coded copy not yet migrated (now empty)
@@ -339,9 +343,11 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 ├── tests/
 │   ├── e2e/                     # Smoke end-to-end tests (real Chrome, mocked translation)
 │   └── fixtures/                # Test pages: articles, text boxes, formulas, a YouTube player and more for e2e, and a few for checks by hand
+├── .gitignore                   # Files kept out of the repository
 ├── .npmrc                       # Pins the official npm registry
 ├── .nvmrc                       # Node.js version (24)
 ├── biome.json                   # Biome config
+├── package-lock.json            # Locked dependency versions
 ├── package.json                 # Scripts and dependencies
 ├── tsconfig.json                # TypeScript config (extends the one WXT generates)
 ├── vitest.config.ts             # Vitest config
