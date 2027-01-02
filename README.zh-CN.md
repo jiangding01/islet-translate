@@ -50,7 +50,9 @@
 
 已完成和计划中的功能见[路线图](#-路线图)，每个版本的改动见[更新日志](CHANGELOG.md)。
 
-| 功能 | 说明 | 示例 |
+<!-- 最后一个表头里的空格用来撑宽这一列，否则 GitHub 会把图片压成缩略图。 -->
+
+| 功能 | 说明 | 示例&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; |
 | --- | --- | --- |
 | 整页双语翻译 | 译文出现在原文下方，沿用网页自己的字体。先翻眼前的段落，往下读时继续。<br>可以切换「双语 / 仅译文」，重试没译出的段落，或点「显示原文」还原网页。<br>打开「总是翻译此站」后，每次访问该站都自动翻译。链接等行内格式在译文里保留。<br>用 AI 引擎时，模型每写完一段就先显示这一段；如果一批译文校验出错位，已显示的段会自动撤下重译。段落等待译文超过约 0.6 秒时，段末会显示一个小圆点。文本输入框和 `translate="no"` 区域不会被翻译，之后动态新增的内容也一样。<br>过长（超过 5000 字符）无法翻译的段落会在原处标出，面板显示段数。 | <img src="docs/assets/readme/zh-page-isle.png" width="240" alt="英文文章译成中文"> |
 | 控制条（灵岛） | 翻译时，一个小条贴在网页边缘。<br>可以切换显示方式、重试没译出的段落，并只为本页更换引擎；末尾的 ⌘ 按钮打开指令台。<br>可停靠在右侧、左侧或底部。 | <img src="docs/assets/readme/zh-isle.png" width="240" alt="停靠在右侧的控制条"> |

@@ -50,7 +50,9 @@
 
 See the [roadmap](#-roadmap) for what is done and what is planned, and the [changelog](CHANGELOG.md) for what each version changed.
 
-| Feature | What it does | Preview |
+<!-- The spaces in the last heading keep its column wide: GitHub would shrink the pictures to thumbnails. -->
+
+| Feature | What it does | Preview&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; |
 | --- | --- | --- |
 | Whole-page translation | Translations appear below the original text and keep the page's own font. The visible paragraphs are translated first, and the rest follows as you read down.<br>Switch between **Bilingual** and **Translation only**, retry paragraphs that were not translated, or choose **Show original** to restore the page.<br>Turn on **Always translate this site** to translate a site on every visit. Inline formatting such as links is kept.<br>With an AI engine, each paragraph shows as soon as the model has written it; if a batch turns out misaligned, the paragraphs already shown are taken down and translated again. A paragraph that waits more than about 0.6 seconds for its translation shows a small dot at its end. Text fields and `translate="no"` areas are never translated, including content added later.<br>A paragraph that is too long to translate (over 5000 characters) is marked in place, and the panel shows how many. | <img src="docs/assets/readme/en-page-isle.png" width="240" alt="A Chinese article translated into English"> |
 | Control bar | While a page is being translated, a small bar docks to the edge of the page.<br>It switches the display mode, retries paragraphs that were not translated, and changes the engine for this page only; the ⌘ button at its end opens the command palette.<br>It can dock on the right, on the left or at the bottom. | <img src="docs/assets/readme/en-isle.png" width="240" alt="The control bar docked on the right"> |
