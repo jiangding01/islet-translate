@@ -66,7 +66,8 @@ See the [roadmap](#-roadmap) for what is done and what is planned, and the [chan
 | Chrome on-device translation | Uses the translation built into Chrome, on your computer: page text is never uploaded. Download a language pack for each language first (about 80 MB, in Settings → Translation services); after that it works offline too.<br>When Google fails, one click switches the current page or card to it; it never switches on its own. Translates between Chinese (Simplified and Traditional), English, Japanese and Korean. Quality is below Google and the AI engines, and it cannot polish text. Needs Chrome 138 or later on desktop. | <sub>Coming soon</sub> |
 | Bilingual YouTube captions | Watch a YouTube video with CC on, and a translation appears under the original. Captions cut off mid-sentence are joined into whole sentences where possible.<br>Only about the next minute is translated, and nothing is sent while the video is paused or the tab is in the background. Your default engine is used, so an AI service will use up quota; turn it off with the "Turn off bilingual captions" button to the left of CC in the player, or in Settings → General.<br>Works with uploaded and automatic captions; live streams and Shorts stay as YouTube shows them. | <sub>Screenshot to come</sub> |
 | YouTube transcript | With CC on, click "Show transcript" in the player (left of the bilingual captions button), and every sentence is listed beside the video with its translation. The list follows playback, and a click on a sentence jumps to it.<br>Only the lines on view and a few after them are translated, as you scroll. It works while the video is paused and with bilingual captions off. It uses your default engine too, so an AI service will use up quota.<br>Keyboard: ↑↓ to move, Enter to jump, Esc to close. In a narrow window or theater mode it covers part of the video on the right; it hides in full screen. | <sub>Screenshot to come</sub> |
-| Privacy and keys | API keys stay on your computer, and pages only ever see the last 4 characters of a key.<br>There are no accounts and no analytics or tracking code. Page text is sent only to the translation engine you choose; YouTube captions go to your default engine while CC is on or the transcript is open.<br>Translations are cached on your computer, and entries older than 7 days are removed every day. | |
+| YouTube captions as an article | In the transcript, switch to "Article" and click "Start": AI turns all the captions into an article in paragraphs. A click on any sentence takes you back to that point in the video; sentences that could not be translated show the original and can be retried.<br>Before it starts you see which engine it uses, how many sentences there are and about how many requests that takes: about 8 for a 10-minute video. Stop whenever you like and continue with the rest later. For 7 days, what was translated costs nothing to open again.<br>Needs an AI engine; if your default engine is not one, the first one that is set up is used. | <sub>Screenshot to come</sub> |
+| Privacy and keys | API keys stay on your computer, and pages only ever see the last 4 characters of a key.<br>There are no accounts and no analytics or tracking code. Page text is sent only to the translation engine you choose; YouTube captions go to your default engine while CC is on or the transcript is open, and all of them to the AI engine named there when you start an article.<br>Translations are cached on your computer, and entries older than 7 days are removed every day. | |
 
 <!-- Preview images: add screenshots or GIFs to the Preview column and keep them in docs/assets/readme/. -->
 
@@ -285,7 +286,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── input-runtime.ts     # On-demand module: loaded by the text box shortcut or menu items, wires up text box translation and polishing
 │   │   ├── youtube-bridge.content.ts # YouTube only: reads the captions the player receives, in the page's own world
 │   │   ├── youtube.content.ts   # YouTube only: keeps the captions, loads the module below once there are some
-│   │   ├── captions-runtime.ts  # On-demand module: wires up bilingual YouTube captions and the transcript
+│   │   ├── captions-runtime.ts  # On-demand module: wires up bilingual YouTube captions, the transcript and the article
 │   │   ├── popup/               # Toolbar panel
 │   │   └── options/             # Settings: General, Translation services, Styles, Glossary, and the welcome page
 │   ├── content/                 # Page side
@@ -314,7 +315,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   │   ├── viewport.ts          # Viewport visibility and priority
 │   │   ├── isle/                # Control bar: springs, geometry, hover intent, probing, shadow host
 │   │   ├── palette/             # Command palette: command registry, keys, focus hand-back, placement, shadow host
-│   │   ├── captions/            # YouTube captions: capture, parsing, sentences, translating ahead, caption box, transcript, buttons in the player
+│   │   ├── captions/            # YouTube captions: capture, parsing, sentences, translating ahead, caption box, transcript, article, buttons in the player
 │   │   ├── hold/                # Hold a modifier key to translate one paragraph: keys and pointer
 │   │   ├── input/               # Text box translation and polishing: target box, writing back, restoring, bubble
 │   │   ├── paragraph/           # Retranslate one paragraph or switch its engine: button and panel
@@ -322,6 +323,7 @@ It finds the newest Playwright Chrome for Testing, or takes a path from `CHROME`
 │   ├── components/              # Shared UI: Select dropdown, ProviderIcon
 │   ├── lib/
 │   │   ├── action-icon.ts       # Status dot on the toolbar icon
+│   │   ├── article-text.ts      # Paragraph marks and misplacement check for articles
 │   │   ├── context-menu.ts      # Right-click menu entry
 │   │   ├── endpoint.ts          # API URL normalizing and host permission checks
 │   │   ├── engine-view.ts       # Engine list and readiness, shared by Settings and the panel
@@ -403,8 +405,8 @@ Unit tests sit next to the source they cover and are named `*.test.ts`.
 | ✅ Done | v0.9.0 as a GitHub Release: retranslate one paragraph or switch its engine, add glossary terms from the selection card |
 | ✅ Done | v0.10.0 as a GitHub Release: one-line titles, YouTube captions translated by whole sentences, easier-to-read Chinese translations |
 | ✅ Done | v0.11.0 as a GitHub Release: dictionary senses in the selection card, no more repeated numbers |
-| ✅ Done | YouTube transcript: the first step of turning captions into an article, out with the next release |
-| Later | Captions as an article: translated by AI into paragraphs, with copy and Markdown export |
+| ✅ Done | YouTube transcript and article: sentence by sentence with jumps into the video, and captions turned into paragraphs by AI, out with the next release |
+| Later | Copy and Markdown export for the transcript and the article |
 | Later | Vocabulary list |
 | Later | M6 TikTok and subtitle files |
 | Later | M7 optional polish |
@@ -433,7 +435,7 @@ Design docs and the changelog are in Chinese.
 | [M3e Chrome on-device translation](docs/plans/m3e-local-engine.md) | Language packs, use from the background and the one-click switch |
 | [M4 overview](docs/plans/m4.md) | Styles, glossary, text box translation, polishing and the welcome page; each part has its own plan |
 | [M5 bilingual YouTube captions](docs/plans/m5-youtube-captions.md), [whole sentences](docs/plans/captions-whole-sentence.md) | Reading captions, sentences, translating ahead and display |
-| [Transcript and captions as an article](docs/plans/subtitle-article.md) | Design and test results of the transcript; design of the AI article, copy and export |
+| [Transcript and captions as an article](docs/plans/subtitle-article.md), [the AI article](docs/plans/subtitle-article-pr2.md) | Design and test results of the transcript and the AI article; design of copy and export |
 | [Provider icons](docs/plans/provider-icons.md) | Icon data, delivery and size |
 | [English phonetics](docs/plans/phonetics-en.md) | Data sources, notation, sharding and the speech fix |
 | [Dictionary senses and vocabulary list](docs/plans/vocabulary-and-dictionary.md) | Sense data and cleaning, lookup, the card; design of the vocabulary list |
@@ -446,7 +448,7 @@ Design docs and the changelog are in Chinese.
 
 Keys are stored only on your computer and are never exported or synced. The translation cache also stays on your computer, and entries older than 7 days are removed every day.
 
-While you watch YouTube with CC on, caption text is sent to your default translation engine automatically, which may let its provider infer what you are watching. This includes private, unlisted and paid videos. To avoid it, turn captions off with the "Turn off bilingual captions" button to the left of CC in the player or in Settings → General ("Bilingual YouTube captions"), or make Chrome's on-device translation your default engine, which uploads nothing. While the transcript is open, the lines on view and a few after them go to your default engine even with bilingual captions off; closing it stops that.
+While you watch YouTube with CC on, caption text is sent to your default translation engine automatically, which may let its provider infer what you are watching. This includes private, unlisted and paid videos. To avoid it, turn captions off with the "Turn off bilingual captions" button to the left of CC in the player or in Settings → General ("Bilingual YouTube captions"), or make Chrome's on-device translation your default engine, which uploads nothing. While the transcript is open, the lines on view and a few after them go to your default engine even with bilingual captions off; closing it stops that. Clicking "Start" under "Article" sends all the captions, in parts, to the AI engine named there, which may not be your default engine; after "Stop", or once the transcript is closed, no further parts are sent.
 
 To report a security issue, do not open a public issue. Use **Report a vulnerability** on the repository's Security page. See [SECURITY.md](SECURITY.md).
 

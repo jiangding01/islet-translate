@@ -720,3 +720,18 @@ captions:
   toCurrent: Back to current
   close: Close
   retry: Retry
+  article: Article
+  # $1：引擎名。$2：句数。$3：请求次数。
+  articleIntro: "Turn the captions into an article with $1. Sentences: $2. Requests: about $3."
+  articleStart: Start
+  # $1：百分比。
+  articleRunning: "Translating: $1%"
+  articleWaiting: Too many requests. Continuing shortly
+  articleStop: Stop
+  # $1：百分比。
+  articlePaused: "$1% translated"
+  articleResume: Continue
+  # $1：句数。
+  articleMissing: "Not translated: $1"
+  articleNeedsAi: Articles need an AI engine
+  articleSetUp: Set up an AI engine

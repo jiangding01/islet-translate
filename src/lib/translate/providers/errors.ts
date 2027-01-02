@@ -178,6 +178,8 @@ export async function errorFromResponse(response: Response): Promise<AppError> {
   if (status === 401 || status === 403) {
     return appError('provider', 'provider/unauthorized', `HTTP ${status}`);
   }
+  // Payment required: DeepSeek, for one, when the balance is used up.
+  if (status === 402) return appError('provider', 'provider/quota-exceeded', 'HTTP 402');
   if (status === 404) return appError('provider', 'provider/not-found', 'HTTP 404');
   if (status === 429) {
     const limit = readLimit(await readBodyText(response));

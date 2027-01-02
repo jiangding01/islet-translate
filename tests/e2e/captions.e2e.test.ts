@@ -675,4 +675,197 @@ describe('the transcript', () => {
       message: 'the list to follow again',
     });
   });
+
+  describe('the article', () => {
+    /** An AI engine is set up; Google stays the default unless `changes` says otherwise. */
+    const engine = async (changes: unknown[]) => {
+      const options = await h.extPage('options.html');
+      await options.send('secrets.set', { provider: 'openai', key: 'sk-e2e-test' });
+      await options.send('config.patch', [
+        { path: 'providers.openai.model', value: 'gpt-e2e' },
+        { path: 'translation.engine', value: 'google' },
+        ...changes,
+      ]);
+      await options.close();
+    };
+    const article = <T>(fn: string) => list<T>(fn);
+    const text = () => article<string>(`(root) => root.querySelector('.t').textContent`);
+    const foot = () =>
+      article<string | null>(
+        `(root) => { const f = root.querySelector('.f'); return f.hidden ? null : f.textContent; }`,
+      );
+    const intro = () => article<string>(`(root) => root.querySelector('.e').textContent`);
+    /** What the model says: sentence `n` in Chinese, a new paragraph at every fifth. */
+    const said = (source: string) => {
+      const n = Number(/number (\d+)/.exec(source)?.[1]);
+      return `${n % 5 === 0 ? '¶' : ''}这是演讲里的第${n}句话，讲得很清楚。`;
+    };
+    const reply = (texts: string[], change: (source: string) => string = said) =>
+      JSON.stringify(texts.map((source, i) => ({ i, t: change(source) })));
+    async function openArticle() {
+      await openList();
+      await h.evaluate(`document.querySelector('video').pause()`);
+      await h.trustedClick(await point('#article'));
+      await waitFor(async () => /开始$/.test(await intro()), { message: 'the way to start' });
+    }
+    const act = async (selector: string) => h.trustedClick(await point(selector));
+
+    it('is written once asked for, one request a block, and leads back into the video', async () => {
+      await engine([]);
+      h.mockLlm(({ texts }) => reply(texts));
+      await openArticle();
+      expect(await intro()).toContain('80 句，约 4 次请求');
+      await moment();
+      expect(h.llm.count).toBe(0);
+      await act('.e button');
+      await waitFor(async () => (await text()).includes('第79句'), { message: 'all of it' });
+      expect(h.llm.count).toBe(4);
+      expect(h.llm.requests.map(({ texts }) => texts.length)).toEqual([20, 20, 20, 20]);
+      expect(h.llm.requests[0]?.system).toContain('¶');
+      expect(h.llm.requests.some(({ user }) => user.includes('Alpha number 19 here.'))).toBe(true);
+      expect(await text()).not.toContain('¶');
+      await waitFor(async () => (await foot()) === null, { message: 'the foot to go' });
+      expect(await article<number>(`(root) => root.querySelectorAll('.t p').length`)).toBe(16);
+      // On its first line: the middle of its box may belong to another sentence.
+      await h.trustedClick(
+        await article<{ x: number; y: number }>(
+          `(root) => {
+            const r = root.querySelector('.s[data-i="2"]').getClientRects()[0];
+            return { x: r.x + 6, y: r.y + r.height / 2 };
+          }`,
+        ),
+      );
+      await waitFor(
+        async () =>
+          Math.abs((await h.evaluate<number>(`document.querySelector('video').currentTime`)) - 10) <
+          2,
+        { message: 'the jump' },
+      );
+      // Closed and opened again, it is where the reader left it.
+      const down = () => article<number>(`(root) => root.querySelector('.t').scrollTop`);
+      await article(`(root) => root.querySelector('.t').scrollTo(0, 500)`);
+      await act('.x');
+      await waitFor(async () => !(await isOpen()), { message: 'the transcript to close' });
+      await h.trustedClick(LIST_BUTTON);
+      await waitFor(isOpen, { message: 'the transcript' });
+      await moment();
+      expect(await down()).toBe(500);
+      // On a page of its own, it comes from the cache.
+      await openArticle();
+      await act('.e button');
+      await waitFor(async () => (await text()).includes('第79句'), { message: 'all of it again' });
+      expect(h.llm.count).toBe(4);
+    });
+
+    it('stops when told to, and goes on with the rest', async () => {
+      await engine([]);
+      const waiting: (() => void)[] = [];
+      let held = true;
+      h.mockLlm(async ({ texts }) => {
+        if (held) await new Promise<void>((done) => waiting.push(done));
+        return reply(texts);
+      });
+      await openArticle();
+      await act('.e button');
+      await waitFor(() => Promise.resolve(waiting.length === 2), { message: 'two requests' });
+      expect(await foot()).toBe('正在翻译 0%停止');
+      await act('.f button');
+      held = false;
+      for (const go of waiting) go();
+      await waitFor(async () => (await foot()) === '已译 50%继续', { message: 'the two to end' });
+      await moment();
+      expect(h.llm.count).toBe(2);
+      await act('.f button');
+      await waitFor(async () => (await text()).includes('第79句'), { message: 'the rest' });
+      expect(h.llm.count).toBe(4);
+    });
+
+    it('shows the original of a block that fails, and the rest as ever', async () => {
+      await engine([]);
+      let broken = true;
+      h.mockLlm(({ texts }) =>
+        broken && texts.some((source) => /number (2\d|3\d) /.test(source))
+          ? 'no array at all'
+          : reply(texts),
+      );
+      await openArticle();
+      await act('.e button');
+      await waitFor(
+        async () => (await text()).includes('第79句') && (await text()).includes('有 20 句没译出'),
+        { timeout: 60_000, message: 'the others' },
+      );
+      expect(await text()).toContain('Alpha number 20 here.');
+      broken = false;
+      await article(`(root) => root.querySelector('.q').scrollIntoView({ block: 'center' })`);
+      await act('.q button');
+      await waitFor(async () => (await text()).includes('第20句'), { message: 'the missing ones' });
+      expect(await text()).not.toContain('没译出');
+    });
+
+    it('has to be started again for another video', async () => {
+      await engine([]);
+      h.mockLlm(({ texts }) => reply(texts));
+      await openArticle();
+      await act('.e button');
+      await waitFor(async () => (await text()).includes('第79句'), { message: 'all of it' });
+      const before = h.llm.count;
+      await goTo(B);
+      await waitFor(async () => (await intro()).includes('约 4 次请求'), { message: 'the start' });
+      expect(await article<boolean>(`(root) => root.querySelector('.t').hidden`)).toBe(true);
+      await moment();
+      expect(h.llm.count).toBe(before);
+    });
+
+    it('leaves selected words alone until they are let go, also while paused', async () => {
+      await engine([]);
+      let broken = true;
+      h.mockLlm(({ texts }) =>
+        reply(texts, (source) => (broken && source.includes('number 2 ') ? '' : said(source))),
+      );
+      await openArticle();
+      await act('.e button');
+      await waitFor(async () => (await text()).includes('有 1 句没译出'), {
+        timeout: 30_000,
+        message: 'a sentence that did not come',
+      });
+      await waitFor(async () => (await foot()) === null, { timeout: 30_000, message: 'the end' });
+      broken = false;
+      const before = h.llm.count;
+      await article(`(root) => {
+        root.querySelector('.q').scrollIntoView({ block: 'center' });
+        const words = root.querySelector('.s[data-i="1"]').firstChild;
+        root.getSelection().setBaseAndExtent(words, 0, words, 6);
+      }`);
+      await act('.q button');
+      await waitFor(() => Promise.resolve(h.llm.count > before), { message: 'the request' });
+      await moment();
+      expect(await article<string>('(root) => root.getSelection().toString()')).toBe(
+        '这是演讲里的',
+      );
+      expect(await text()).toContain('Alpha number 2 here.');
+      await article('(root) => root.getSelection().removeAllRanges()');
+      await waitFor(async () => (await text()).includes('第2句'), { message: 'the sentence' });
+    });
+
+    it('does not hold up the captions, which use the same engine', async () => {
+      await engine([{ path: 'translation.engine', value: 'openai' }]);
+      const isArticle = (system: string) => system.includes('¶');
+      h.mockLlm(async ({ system, texts }) => {
+        if (isArticle(system)) await new Promise((done) => setTimeout(done, 4000));
+        return isArticle(system) ? reply(texts) : undefined;
+      });
+      await openArticle();
+      await act('.e button');
+      await waitFor(() => Promise.resolve(h.llm.requests.some(({ system }) => isArticle(system))), {
+        message: 'the article to begin',
+      });
+      await h.evaluate(`(() => {
+        const video = document.querySelector('video');
+        video.currentTime = 200;
+        return video.play();
+      })()`);
+      await waitShown('Alpha', 40, 3500);
+      await engine([]);
+    });
+  });
 });

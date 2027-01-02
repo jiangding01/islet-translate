@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultConfig } from '@/lib/config/defaults';
-import type { ConfigV1 } from '@/lib/config/types';
+import type { ConfigV1, Engine } from '@/lib/config/types';
+import type { EngineOptions } from '@/lib/messaging/protocol';
 import type { CaptionsRuntime } from '../runtime-contract';
 import {
   ASK_EVENT,
@@ -42,6 +43,9 @@ let runtime: CaptionsRuntime | undefined;
 let pushConfig: (change: (config: ConfigV1) => void) => void;
 const unwatch = vi.fn();
 const setEnabled = vi.fn();
+const listEngines = vi.fn<() => Promise<EngineOptions>>();
+const openSettings = vi.fn();
+const lent = { listEngines, openSettings };
 
 const answer = () => {
   if (state)
@@ -82,6 +86,7 @@ function shown(): string[] | undefined {
 
 async function start(files = [file()]) {
   const { port, sent } = fakePort();
+  const { port: articlePort, sent: asked } = fakePort();
   const store = createCaptionsStore();
   for (const one of files) store.put(one);
   const listeners = new Set<(config: ConfigV1) => void>();
@@ -99,13 +104,15 @@ async function start(files = [file()]) {
         return unwatch;
       },
       setEnabled,
+      ...lent,
       alive: () => alive,
     },
     port,
+    articlePort,
     env: { win: window as Window & typeof globalThis, shadowMode: 'open', trusted: () => true },
   });
   await settle();
-  return { port, sent, store };
+  return { port, sent, store, articlePort, asked };
 }
 
 beforeEach(() => {
@@ -118,6 +125,8 @@ beforeEach(() => {
   alive = true;
   unwatch.mockReset();
   setEnabled.mockReset().mockResolvedValue(undefined);
+  listEngines.mockReset().mockResolvedValue({ configured: 'google', options: [] });
+  openSettings.mockReset();
   document.addEventListener(ASK_EVENT, answer);
 });
 afterEach(() => {
@@ -723,9 +732,11 @@ describe('the end', () => {
         getConfig: async () => config,
         watchConfig: () => unwatch,
         setEnabled,
+        ...lent,
         alive: () => true,
       },
       port,
+      articlePort: fakePort().port,
       env: { win: window as Window & typeof globalThis, shadowMode: 'open' },
     });
     await settle();
@@ -880,9 +891,11 @@ describe('the switch in the player', () => {
         getConfig: async () => config,
         watchConfig: () => unwatch,
         setEnabled,
+        ...lent,
         alive: () => true,
       },
       port: fakePort().port,
+      articlePort: fakePort().port,
       env: { win: window as Window & typeof globalThis, shadowMode: 'open' },
     });
     await settle();
@@ -1227,6 +1240,266 @@ describe('the transcript', () => {
     expect(host()).toBeNull();
     expect(listButton()).toBeNull();
   });
+
+  describe('the article', () => {
+    const engines = (...ids: Engine[]): EngineOptions => ({
+      configured: config.translation.engine,
+      options: (['google', ...ids] as Engine[]).map((id) => ({
+        id,
+        name: `name-${id}`,
+        short: id,
+        ready: true,
+      })),
+    });
+    const tab = () => root().querySelector<HTMLElement>('#article');
+    const text = () => root().querySelector('.t')?.textContent ?? '';
+    const foot = () => {
+      const element = root().querySelector<HTMLElement>('.f');
+      return element?.hidden ? undefined : element?.textContent;
+    };
+    const clickOn = async (selector: string) => {
+      root().querySelector<HTMLElement>(selector)?.click();
+      await settle();
+      await settle();
+    };
+    async function openArticle(files?: CapturedCaptions[], enabled = false) {
+      const started = await startOpen(files, enabled);
+      await clickOn('#article');
+      return started;
+    }
+    async function write(enabled = false) {
+      const started = await openArticle(undefined, enabled);
+      await clickOn('.e button');
+      return started;
+    }
+
+    beforeEach(() => {
+      listEngines.mockImplementation(async () => engines('openai', 'deepseek'));
+    });
+
+    it('sends nothing before it is started, and says what that will take', async () => {
+      const { asked, sent } = await openArticle();
+      expect(empty()).toBe('用 name-openai 把字幕译成文章。60 句，约 3 次请求。开始');
+      expect(asked).toHaveLength(0);
+      const before = sent.length;
+      await clickOn('.e button');
+      expect(asked.map(({ payload }) => payload.task)).toEqual(['article', 'article']);
+      expect(asked[0]?.payload).toMatchObject({ engine: 'openai', source: 'en', target: 'zh-CN' });
+      expect(foot()).toBe('正在翻译 0%停止');
+      await asked[0]?.answer();
+      expect(text()).toContain('T:Line 0.');
+      expect(foot()).toBe('正在翻译 33%停止');
+      // The lines of the other tab are not on view.
+      expect(sent).toHaveLength(before);
+    });
+
+    it('takes the default engine when that is an AI engine', async () => {
+      config.translation.engine = 'deepseek';
+      await openArticle();
+      expect(empty()).toContain('name-deepseek');
+    });
+
+    it('needs an AI engine, and looks again when the reader comes back', async () => {
+      listEngines.mockImplementation(async () => engines());
+      await openArticle();
+      expect(empty()).toBe('文章需要 AI 引擎配置 AI 引擎');
+      await clickOn('.e button');
+      expect(openSettings).toHaveBeenCalledOnce();
+      listEngines.mockImplementation(async () => engines('openai'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      expect(empty()).toContain('name-openai');
+    });
+
+    it('says when the engines cannot be read, and ignores an answer that is late', async () => {
+      listEngines.mockRejectedValue({ ...error('internal/unexpected'), userMessage: '出错了' });
+      await openArticle();
+      expect(empty()).toBe('出错了重试');
+      let late: (list: EngineOptions) => void = () => {};
+      listEngines.mockReturnValueOnce(
+        new Promise((resolve) => {
+          late = resolve;
+        }),
+      );
+      await clickOn('.e button');
+      listEngines.mockImplementation(async () => engines('openai'));
+      await clickOn('.e button');
+      late(engines());
+      await settle();
+      expect(empty()).toContain('name-openai');
+    });
+
+    it('is not there for captions in the target language, or of sounds only', async () => {
+      state = { ...(state as State), track: { ...EN, lang: 'zh-Hans' } };
+      await startOpen([file({ lang: 'zh-Hans' })]);
+      expect(tab()?.parentElement?.hidden).toBe(true);
+    });
+
+    it('stops, goes on, and stops with the transcript', async () => {
+      const { asked } = await write();
+      await clickOn('.f button');
+      expect(foot()).toBe('已译 0%继续');
+      await asked[0]?.answer();
+      await asked[1]?.answer();
+      expect(foot()).toBe('已译 66%继续');
+      expect(asked).toHaveLength(2);
+      await clickOn('.f button');
+      expect(asked).toHaveLength(3);
+      await press();
+      expect(host()).toBeNull();
+      await press();
+      expect(foot()).toBe('已译 66%继续');
+      await asked[2]?.answer();
+      expect(foot()).toBeUndefined();
+    });
+
+    it('does not go on when stopped again while the engines are looked up', async () => {
+      const { asked } = await write();
+      await clickOn('.f button');
+      await asked[0]?.answer();
+      await asked[1]?.answer();
+      root().querySelector<HTMLElement>('.f button')?.click();
+      await press();
+      await settle();
+      expect(asked).toHaveLength(2);
+    });
+
+    it('goes back to the start when its engine is gone, and not before', async () => {
+      const { asked } = await write();
+      await asked[0]?.fail(error('config/provider-missing'));
+      listEngines.mockImplementation(async () => engines('deepseek'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      expect(foot()).toContain('重试');
+      await clickOn('.f button');
+      expect(foot()).toBeUndefined();
+      expect(empty()).toContain('name-deepseek');
+      expect(asked).toHaveLength(2);
+    });
+
+    it('keeps its engine, whatever else is set up; another choice starts over', async () => {
+      const { asked } = await write();
+      await asked[0]?.answer();
+      listEngines.mockImplementation(async () => engines('deepseek', 'openai'));
+      pushConfig(({ providers }) => {
+        providers.deepseek.model = 'x';
+      });
+      await settle();
+      pushConfig(({ translation }) => {
+        translation.engine = 'openai';
+      });
+      await settle();
+      expect(text()).toContain('T:Line 0.');
+      pushConfig(({ translation }) => {
+        translation.engine = 'deepseek';
+      });
+      await settle();
+      expect(text()).toBe('');
+      expect(asked[1]?.cancel).toHaveBeenCalledOnce();
+      expect(empty()).toContain('name-deepseek');
+    });
+
+    it('starts over for another style or language', async () => {
+      const { asked } = await write();
+      pushConfig(({ translation }) => {
+        translation.style = 'tech';
+      });
+      await settle();
+      expect(asked[0]?.cancel).toHaveBeenCalledOnce();
+      expect(empty()).toContain('开始');
+      await clickOn('.e button');
+      expect(asked).toHaveLength(4);
+      pushConfig(({ language }) => {
+        language.target = 'ja';
+      });
+      await settle();
+      expect(asked[2]?.cancel).toHaveBeenCalledOnce();
+      expect(asked).toHaveLength(4);
+    });
+
+    it('goes on with every block asked for, however fast the clicks', async () => {
+      const { asked } = await write();
+      for (const n of [0, 1, 2]) await asked[n]?.fail(error('validation/bad-response'));
+      for (const block of [0, 1]) {
+        root().querySelector<HTMLElement>(`[data-retry="${block}"]`)?.click();
+      }
+      await settle();
+      await settle();
+      expect(asked.slice(3).map(({ ids }) => ids[0])).toEqual(['0', '20']);
+    });
+
+    it('goes by the engines as they are now, not as they were, however fast the clicks', async () => {
+      const { asked } = await write();
+      for (const n of [0, 1, 2]) await asked[n]?.fail(error('validation/bad-response'));
+      listEngines.mockImplementation(async () => engines('deepseek'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      // The key is back.
+      let late: (list: EngineOptions) => void = () => {};
+      listEngines.mockResolvedValueOnce(engines('openai')).mockReturnValueOnce(
+        new Promise((resolve) => {
+          late = resolve;
+        }),
+      );
+      for (const block of [0, 1]) {
+        root().querySelector<HTMLElement>(`[data-retry="${block}"]`)?.click();
+      }
+      await settle();
+      expect(asked.slice(3).map(({ ids }) => ids[0])).toEqual(['0']);
+      late(engines('openai'));
+      await settle();
+      expect(asked.slice(3).map(({ ids }) => ids[0])).toEqual(['0', '20']);
+    });
+
+    it('ends with the video, and the next one has to be started', async () => {
+      const { asked, store } = await write();
+      store.put(file({ videoId: OTHER, body: many() }));
+      state = { ...(state as State), videoId: OTHER };
+      await playTo(3);
+      expect(asked.every(({ cancel }) => cancel.mock.calls.length === 1)).toBe(true);
+      expect(text()).toBe('');
+      expect(empty()).toContain('开始');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toHaveLength(2);
+    });
+
+    it('ends with the video, even when an advertisement hides the change', async () => {
+      const { asked } = await write();
+      player().classList.add('ad-showing');
+      await settle();
+      await asked[0]?.answer();
+      // An advertisement in the middle is no reason to stop.
+      expect(asked).toHaveLength(3);
+      at(`/watch?v=${OTHER}`);
+      await playTo(3);
+      expect(asked.slice(1).every(({ cancel }) => cancel.mock.calls.length === 1)).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toHaveLength(3);
+    });
+
+    it('asks for one block at a time while the captions need the engine, too', async () => {
+      config.translation.engine = 'openai';
+      const { asked, sent } = await write(true);
+      expect(sent.length).toBeGreaterThan(0);
+      expect(asked).toHaveLength(1);
+    });
+
+    it('jumps to a sentence', async () => {
+      const { asked } = await write();
+      await asked[0]?.answer();
+      setVideo({ paused: true });
+      root().querySelector<HTMLElement>('.s[data-i="7"]')?.click();
+      expect(video().currentTime).toBeCloseTo(35.01);
+      expect(play).toHaveBeenCalledOnce();
+    });
+
+    it('is gone with the extension', async () => {
+      const { asked, articlePort } = await write();
+      await asked[0]?.finish({ status: 'error', error: error('internal/context-invalidated') });
+      expect(host()).toBeNull();
+      expect(articlePort.dispose).toHaveBeenCalledOnce();
+    });
+  });
 });
 
 describe('the resident watcher', () => {
@@ -1237,6 +1510,7 @@ describe('the resident watcher', () => {
       getConfig: async () => config,
       watchConfig: () => unwatch,
       setEnabled,
+      ...lent,
       alive: () => alive,
       loadFactory,
     });

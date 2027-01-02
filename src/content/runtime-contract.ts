@@ -210,12 +210,16 @@ export type InputRuntimeFactory = (deps: InputRuntimeDeps) => InputRuntime;
 /** The captions runtime (M5, YouTube only) registers its factory under this key. */
 export const CAPTIONS_RUNTIME_KEY = 'islet-translate.captions-runtime';
 
-/** What the YouTube content script lends the captions runtime. The runtime opens its own Port. */
+/** What the YouTube content script lends the captions runtime. The runtime opens its own Ports. */
 export interface CaptionsRuntimeDeps {
   getConfig(): Promise<ConfigV1>;
   watchConfig(callback: (config: ConfigV1) => void): () => void;
   /** Saves the switch in the player. Settles once done; if it fails, the page keeps its state. */
   setEnabled(enabled: boolean): Promise<unknown>;
+  /** Engines and whether they are ready; rejects when the background cannot answer. */
+  listEngines(): Promise<EngineOptions>;
+  /** Opens the settings at the engines. Never throws. */
+  openSettings(): void;
   /** False once the extension is updated or reloaded: time to clean up. */
   alive(): boolean;
   /** Every caption file received so far; new ones arrive through its `onChange`. */

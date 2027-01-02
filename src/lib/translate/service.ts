@@ -1,3 +1,4 @@
+import { ARTICLE_CONTEXT_LIMITS, hasRepeats, withoutMark } from '@/lib/article-text';
 import { takesApiKey } from '@/lib/config/engine-fields';
 import { type ConfigV1, type Engine, engineFamily, isEngineId } from '@/lib/config/types';
 import { type AppError, appError, type Result } from '@/lib/errors';
@@ -238,7 +239,15 @@ export function parseTranslateRequest(payload: unknown): TranslateRequest {
     }
     request.redo = redo;
   }
-  if (payload.task !== undefined) {
+  if (payload.task === 'article') {
+    if (request.stream || request.noCache || phonetic !== undefined) throw invalidPayloadError();
+    request.task = 'article';
+    request.context = parseContext(payload.context);
+    if (payload.accept !== undefined && payload.accept !== true) throw invalidPayloadError();
+    if (payload.accept) request.accept = true;
+  } else if (payload.context !== undefined || payload.accept !== undefined) {
+    throw invalidPayloadError();
+  } else if (payload.task !== undefined) {
     // A polish is a text box draft: one streamed item, never cached (M4-E2).
     if (payload.task !== 'polish' || !request.stream || !request.noCache) {
       throw invalidPayloadError();
@@ -246,6 +255,17 @@ export function parseTranslateRequest(payload: unknown): TranslateRequest {
     request.task = 'polish';
   }
   return request;
+}
+
+function parseContext(context: unknown): string[] {
+  if (context === undefined) return [];
+  if (!Array.isArray(context) || !context.every((text) => typeof text === 'string')) {
+    throw invalidPayloadError();
+  }
+  const { maxItems, maxChars } = ARTICLE_CONTEXT_LIMITS;
+  const chars = context.reduce((sum, text) => sum + text.length, 0);
+  if (context.length > maxItems || chars > maxChars) throw payloadTooLargeError();
+  return context.map(preprocessText).filter((text) => text !== '');
 }
 
 /** A label a polish reply may start with ("Polished:", "润色后："). */
@@ -423,6 +443,9 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
     if (polish && adapter.kind === 'mt') {
       throw appError('config', 'config/polish-needs-ai', 'Polishing needs an AI engine');
     }
+    const article = request.task === 'article';
+    // The page offers AI engines only.
+    if (article && adapter.kind === 'mt') throw invalidPayloadError();
 
     // 2. Same-language skip (only when the source is detected, and not when forced).
     let candidates = pending;
@@ -686,7 +709,48 @@ export function createTranslateService(deps: TranslateServiceDeps): TranslateSer
         if (rest.length > 0) await deliver(rest, submitPlain(rest));
       };
 
+      /**
+       * The sentences of an article in one submission, with and without terms: apart, they would
+       * lose each other as context. What may be one sentence off is not cached, or asking again
+       * would only bring it back; the answer to that is.
+       */
+      const submitArticle = (items: readonly { id: string; key: string; text: string }[]) => {
+        const keys = new Map(items.map((item) => [item.id, item.key]));
+        const sources = request.items.map((item) => item.text);
+        return scheduler.submit({
+          ...shared,
+          whole: true,
+          context: {
+            ...context,
+            prompt: buildPrompt({
+              source,
+              target,
+              style,
+              task: 'article',
+              glossary: glossaryPairs(termMisses.map((item) => item.terms)),
+              context: request.context,
+            }),
+          },
+          segments: items.map((item) => ({ key: item.key, text: item.text })),
+          persist: (entries) => {
+            const texts = new Map(entries.map((entry) => [entry.key, entry.text]));
+            const inOrder = request.items.map(({ id }) => texts.get(keys.get(id) ?? ''));
+            if (!request.accept && hasRepeats(sources, inOrder)) return undefined;
+            const kept = entries.filter((entry) => withoutMark(entry.text) !== '');
+            return kept.length > 0 ? cache.put(kept) : undefined;
+          },
+        });
+      };
+
       const runs: Promise<unknown>[] = [];
+      if (article) {
+        const place = new Map(request.items.map((item, index) => [item.id, index]));
+        const all: (Pending & { key: string; terms?: TermHit[] })[] = [...misses, ...termMisses];
+        all.sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+        await deliver(all, submitArticle(all));
+        throwIfAborted(signal);
+        return done();
+      }
       if (misses.length > 0) {
         runs.push(
           deliver(

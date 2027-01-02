@@ -26,7 +26,7 @@ const RETRY_MS = 30_000;
 const MAX_STRIKES = 3;
 
 /** Errors about the text of one sentence; the engine itself works. */
-const CONTENT_ERRORS: ReadonlySet<string> = new Set([
+export const CONTENT_ERRORS: ReadonlySet<string> = new Set([
   'validation/bad-response',
   'validation/empty-translation',
   'provider/content-blocked',
