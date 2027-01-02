@@ -1,5 +1,6 @@
 import { message, type NoArgKey } from '../i18n';
 import { keepTyping } from '../layer';
+import { COPIED_PATH, COPY_PATH, SVG_NS } from '../svg-icon';
 import { type ArticleText, createArticleView } from './article-view';
 import type { Range } from './feed';
 import { formatTime } from './format-time';
@@ -25,6 +26,7 @@ const OVER_WIDTH = 360;
 const CONTROLS = 64;
 const MIN_HEIGHT = 240;
 const SETTLE_MS = 200;
+const COPIED_MS = 1500;
 const HOUR_MS = 3_600_000;
 
 /**
@@ -55,6 +57,12 @@ button:focus-visible,[role=tab]:focus-visible{outline:2px solid var(--ai);outlin
 .h [aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ac)}
 .x{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--mu)}
 .x:hover{background:var(--hv);color:var(--tx)}
+.h .v{gap:0;align-self:center}
+.x svg{fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+.x.y{color:var(--ai)}
+.x.z{color:var(--wa)}
+.x.y svg,.x.z svg{stroke-width:1.6}
+.i{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .l{flex:1;min-height:0;position:relative;overflow-y:auto;overscroll-behavior:contain;padding:8px 0}
 .r{display:flex;gap:8px;padding:8px 16px 8px 14px;border-left:2px solid transparent;cursor:pointer}
 .r:hover{background:var(--hv)}
@@ -134,6 +142,9 @@ export interface PanelEvents {
   onTab(): void;
   onArticle(action: ArticleAction): void;
   onRetryBlock(block: number): void;
+  /** Whether all of the tab in front is on the clipboard now. */
+  onCopy(): Promise<boolean>;
+  onExport(): void;
   onClose(): void;
 }
 
@@ -170,6 +181,14 @@ const ACTIONS = {
   reload: 'captions.retry',
 } as const satisfies Record<ArticleAction, NoArgKey>;
 
+/** How the last copy went: the icon, and what the button says of it. */
+const COPY = {
+  ready: { name: 'x', path: COPY_PATH, label: 'captions.copyAll' },
+  copied: { name: 'x y', path: COPIED_PATH, label: 'captions.copied' },
+  failed: { name: 'x z', path: 'M8 3.6v5.2M8 11.9v.1', label: 'captions.copyFailed' },
+} as const satisfies Record<string, { name: string; path: string; label: NoArgKey }>;
+const EXPORT_PATH = 'M8 2.5v7.5M4.9 7.1 8 10.2l3.1-3.1M2.8 12.9h10.4';
+
 export function createCaptionsPanel(
   doc: Document,
   events: PanelEvents,
@@ -194,6 +213,10 @@ export function createCaptionsPanel(
   let read = 0;
   let introAction: ArticleAction | undefined;
   let noteAction: ArticleAction | undefined;
+  /** Counts the copies, and what ended one: an answer that comes after that says nothing. */
+  let copies = 0;
+  let copyShown: keyof typeof COPY | undefined;
+  let copying: number | undefined;
   const article = createArticleView(doc, {
     onJump: events.onJump,
     onRetry: events.onRetryBlock,
@@ -240,9 +263,15 @@ export function createCaptionsPanel(
       tabs[name].setAttribute('role', 'tab');
       tabs[name].id = name;
     }
-    const close = button(head, 'x', '✕', closePanel);
-    close.title = message('captions.close');
-    close.setAttribute('aria-label', close.title);
+    const tools = add(head, 'div', 'v');
+    const copy = button(tools, 'x', '', () => void onCopy());
+    const save = button(tools, 'x', '', () => events.onExport());
+    setIcon(save, EXPORT_PATH);
+    setLabel(save, message('captions.exportMarkdown'));
+    const close = button(tools, 'x', '✕', closePanel);
+    setLabel(close, message('captions.close'));
+    const said = add(panel, 'span', 'i');
+    said.setAttribute('aria-live', 'polite');
     const list = add(panel, 'div', 'l');
     panel.append(article.element);
     for (const [name, element] of [
@@ -292,6 +321,9 @@ export function createCaptionsPanel(
       title,
       bar,
       tabs,
+      copy,
+      save,
+      said,
       close,
       list,
       empty,
@@ -302,6 +334,52 @@ export function createCaptionsPanel(
       problem,
       act,
     };
+  }
+
+  function setLabel(element: HTMLElement, label: string) {
+    element.title = label;
+    element.setAttribute('aria-label', label);
+  }
+
+  function setIcon(element: HTMLElement, d: string) {
+    const icon = doc.createElementNS(SVG_NS, 'svg');
+    for (const [name, value] of Object.entries({
+      width: '16',
+      height: '16',
+      viewBox: '0 0 16 16',
+      'aria-hidden': 'true',
+    })) {
+      icon.setAttribute(name, value);
+    }
+    const path = doc.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    icon.append(path);
+    element.replaceChildren(icon);
+  }
+
+  // ------------------------------------------------------------ taking it along
+
+  function showCopy(state: keyof typeof COPY) {
+    if (!made) return;
+    copies += 1;
+    if (state === copyShown) return;
+    copyShown = state;
+    win.clearTimeout(copying);
+    const { copy, said } = made;
+    const { name, path, label } = COPY[state];
+    copy.className = name;
+    setIcon(copy, path);
+    setLabel(copy, message(label));
+    said.textContent = state === 'ready' ? '' : message(label);
+    // Why it failed stays to be read.
+    if (state === 'copied') copying = win.setTimeout(() => showCopy('ready'), COPIED_MS);
+  }
+
+  async function onCopy() {
+    showCopy('ready');
+    const mine = copies;
+    const copied = await events.onCopy();
+    if (mine === copies) showCopy(copied ? 'copied' : 'failed');
   }
 
   // ------------------------------------------------------------ the tabs
@@ -522,6 +600,7 @@ export function createCaptionsPanel(
     win.clearTimeout(settling);
     settling = undefined;
     if (!article.element.hidden) read = article.element.scrollTop;
+    showCopy('ready');
     made.host.remove();
     if (focused) opener?.focus();
     events.onClose();
@@ -561,6 +640,8 @@ export function createCaptionsPanel(
     const before = front;
     front = view.article && chosen === 'article' ? 'article' : 'captions';
     behind ||= before !== front;
+    // What was copied is not what is there now.
+    const other = before !== front || sentences !== shown;
     if (sentences !== shown) {
       shown = sentences;
       current = -1;
@@ -573,6 +654,7 @@ export function createCaptionsPanel(
       list.scrollTop = 0;
     }
     showTabs(view);
+    if (other || made.copy.hidden) showCopy('ready');
     showBack();
     fill(view);
     article.update(
@@ -597,7 +679,7 @@ export function createCaptionsPanel(
   /** What is in front, and what stands in for it while there is nothing. */
   function showTabs(view: PanelView) {
     if (!made) return;
-    const { title, bar, tabs, list, empty, words, begin, foot, problem, act } = made;
+    const { title, bar, tabs, copy, save, list, empty, words, begin, foot, problem, act } = made;
     title.hidden = !!view.article;
     bar.hidden = !view.article;
     for (const name of ['captions', 'article'] as const) {
@@ -609,6 +691,9 @@ export function createCaptionsPanel(
     list.hidden = isArticle || !view.sentences;
     article.element.hidden = !isArticle || !text;
     empty.hidden = isArticle ? !!text : !!view.sentences;
+    const isThere = isArticle ? text?.parts.some((part) => 'sentences' in part) : view.sentences;
+    copy.hidden = !isThere;
+    save.hidden = !isThere;
     const nothing = message(view.loading ? 'captions.listLoading' : 'captions.listEmpty');
     setText(words, isArticle ? (intro?.text ?? '') : nothing);
     introAction = intro?.action;
@@ -627,7 +712,10 @@ export function createCaptionsPanel(
 
   return {
     open(player, from) {
-      made ??= make();
+      if (!made) {
+        made = make();
+        showCopy('ready');
+      }
       opener = from;
       place(player);
       // Not in <body>: its z-index counts against YouTube's own only out here.

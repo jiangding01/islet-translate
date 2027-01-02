@@ -4,7 +4,7 @@ import type { ArticleGap, ArticlePart } from './article';
 import { formatTime } from './format-time';
 import { type CaptionsPanel, createCaptionsPanel, type PanelView } from './panel';
 import type { Sentence } from './sentences';
-import { error, layOut } from './test-utils';
+import { error, layOut, settle } from './test-utils';
 
 // The transcript by itself. happy-dom lays nothing out: every line is given 50 px, the list 200.
 
@@ -22,6 +22,8 @@ const events = {
   onTab: vi.fn(),
   onArticle: vi.fn(),
   onRetryBlock: vi.fn(),
+  onCopy: vi.fn<() => Promise<boolean>>(),
+  onExport: vi.fn(),
   onClose: vi.fn(),
 };
 let panel: CaptionsPanel;
@@ -45,6 +47,9 @@ const find = <T extends HTMLElement>(selector: string) => root().querySelector(s
 const row = (index: number) => root().querySelectorAll<HTMLElement>('.r')[index] as HTMLElement;
 const list = () => find('.l');
 const back = () => find('.c');
+const named = (...labels: string[]) =>
+  find<HTMLButtonElement>(labels.map((label) => `[aria-label^="${label}"]`).join());
+const close = () => named('关闭');
 const key = (name: string) =>
   root().activeElement?.dispatchEvent(
     new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true, cancelable: true }),
@@ -315,7 +320,7 @@ describe('the reader', () => {
     panel.update(view({ sentences: lines(5), current: 1 }));
     expect(root().activeElement).toBe(row(1).querySelector('button'));
     panel.update(view({ sentences: undefined }));
-    expect(root().activeElement).toBe(find('.x'));
+    expect(root().activeElement).toBe(close());
     panel.update(view({ current: 4, problem: '坏了' }));
     find('.f button').focus();
     panel.update(view({ current: 4 }));
@@ -358,7 +363,7 @@ describe('the reader', () => {
     expect(events.onClose).toHaveBeenCalledOnce();
     opener.blur();
     panel.open(undefined, opener);
-    find('.x').click();
+    close().click();
     expect(document.activeElement).not.toBe(opener);
     opener.remove();
   });
@@ -633,5 +638,128 @@ describe('the article', () => {
     expect(foot().textContent).toBe('字幕的重试');
     foot().querySelector('button')?.click();
     expect(events.onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe('taking it along', () => {
+  const copy = () => named('复制全文', '已复制', '没能复制');
+  const save = () => named('导出 Markdown');
+  const label = () => copy().title;
+  const said = () => find('.i').textContent;
+  const paragraph: ArticlePart = { sentences: [{ index: 0, text: '一。', missing: false }] };
+  const article = (...parts: ArticlePart[]) => ({ article: { text: { parts } } });
+  /** Answers the last click. */
+  let answer: (copied: boolean) => Promise<void>;
+
+  beforeEach(() => {
+    events.onCopy.mockImplementation(
+      () =>
+        new Promise((done) => {
+          answer = async (copied) => {
+            done(copied);
+            await settle();
+          };
+        }),
+    );
+  });
+
+  it('is offered where there is something to take', () => {
+    const hidden = () => [copy().hidden, save().hidden];
+    open({ sentences: undefined, loading: true });
+    expect(hidden()).toEqual([true, true]);
+    panel.update(view({ article: {} }));
+    expect(hidden()).toEqual([false, false]);
+    find('#article').click();
+    expect(hidden()).toEqual([true, true]);
+    // Of its first block nothing came.
+    panel.update(view(article({ block: 0, missing: 20 })));
+    expect(hidden()).toEqual([true, true]);
+    panel.update(view(article(paragraph)));
+    expect(hidden()).toEqual([false, false]);
+    expect([...root().querySelectorAll('.v button')].map((e) => e.getAttribute('title'))).toEqual([
+      '复制全文',
+      '导出 Markdown',
+      '关闭',
+    ]);
+  });
+
+  it('says for a moment that it was copied', async () => {
+    open();
+    const icon = copy().innerHTML;
+    copy().click();
+    expect([label(), said()]).toEqual(['复制全文', '']);
+    await answer(true);
+    expect([label(), said()]).toEqual(['已复制', '已复制']);
+    expect(copy().getAttribute('aria-label')).toBe('已复制');
+    expect(copy().innerHTML).not.toBe(icon);
+    panel.update(view({ current: 3 }));
+    expect(label()).toBe('已复制');
+    vi.advanceTimersByTime(1500);
+    expect([label(), said()]).toEqual(['复制全文', '']);
+    expect(copy().innerHTML).toBe(icon);
+  });
+
+  it('says what to do when it was not, until the next click', async () => {
+    open();
+    copy().click();
+    await answer(false);
+    vi.advanceTimersByTime(60_000);
+    panel.update(view({ current: 3 }));
+    expect([label(), said()]).toEqual(['没能复制，请选中文字复制', '没能复制，请选中文字复制']);
+    copy().click();
+    expect([label(), said()]).toEqual(['复制全文', '']);
+    await answer(true);
+    expect(label()).toBe('已复制');
+  });
+
+  it('goes by the last click', async () => {
+    open();
+    copy().click();
+    const first = answer;
+    copy().click();
+    await first(false);
+    expect(label()).toBe('复制全文');
+    await answer(true);
+    expect(label()).toBe('已复制');
+    // A second copy has its own moment.
+    vi.advanceTimersByTime(1000);
+    copy().click();
+    await answer(true);
+    vi.advanceTimersByTime(1000);
+    expect(label()).toBe('已复制');
+  });
+
+  const changes: [string, () => void][] = [
+    ['another tab', () => find('#captions').click()],
+    ['another video', () => panel.update(view({ sentences: lines(2), ...article(paragraph) }))],
+    ['no article any more', () => panel.update(view())],
+    ['an article to start anew', () => panel.update(view({ article: {} }))],
+    ['being closed', () => panel.close()],
+  ];
+  it.each(changes)('forgets it with %s, and what comes after that', async (_name, change) => {
+    for (const late of [false, true]) {
+      open(article(paragraph));
+      find('#article').click();
+      copy().click();
+      if (!late) await answer(false);
+      change();
+      if (late) await answer(false);
+      open(article(paragraph));
+      expect([label(), said()]).toEqual(['复制全文', '']);
+    }
+  });
+
+  it('exports with a click, which says nothing', () => {
+    open();
+    save().click();
+    expect(events.onExport).toHaveBeenCalledOnce();
+    expect(said()).toBe('');
+  });
+
+  it('hands the focus on when there is nothing to take any more', () => {
+    open();
+    save().focus();
+    panel.update(view({ sentences: undefined }));
+    expect(root().activeElement).toBe(close());
   });
 });

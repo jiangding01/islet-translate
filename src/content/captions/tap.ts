@@ -12,15 +12,21 @@ import {
 // (signature, token) is never passed on.
 
 const CAPTIONS_PATH = '/api/timedtext';
+/** YouTube's own limit. An answer that is too long would not be read at all. */
+const MAX_TITLE = 100;
 
 /** The player methods we rely on. YouTube's own, with no promise to stay: all optional. */
 interface Player extends Element {
-  getPlayerResponse?(): { videoDetails?: { videoId?: unknown; isLive?: unknown } } | undefined;
+  getPlayerResponse?():
+    | { videoDetails?: { videoId?: unknown; title?: unknown; isLive?: unknown } }
+    | undefined;
   isSubtitlesOn?(): unknown;
   getOption?(module: string, option: string): unknown;
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
+/** No character is cut in two: each takes two places at most. */
+const cut = (value: string) => [...value.slice(0, 2 * MAX_TITLE)].slice(0, MAX_TITLE).join('');
 
 function quietly(run: () => void) {
   try {
@@ -66,6 +72,7 @@ function playerState(doc: Document): PlayerState | undefined {
   const translation = track?.translationLanguage as Record<string, unknown> | undefined;
   return {
     videoId: text(details?.videoId),
+    title: cut(text(details?.title)),
     on: player.isSubtitlesOn?.() === true,
     live: details?.isLive === true,
     track: {

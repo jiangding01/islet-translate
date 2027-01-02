@@ -32,7 +32,7 @@ import type {
   SelectionRuntimeDeps,
   SelectionSnapshot,
 } from '../runtime-contract';
-import { engineMark, SVG_NS, showMark } from '../svg-icon';
+import { COPIED_PATH, COPY_PATH, engineMark, SVG_NS, showMark } from '../svg-icon';
 import { swallowKey } from '../swallow-key';
 import { extractText } from './extract';
 import {
@@ -178,8 +178,8 @@ const PATH = {
   down: 'M2.5 4l2.5 2.5L7.5 4',
   chevron: 'M3 4.5L6 7.5 9 4.5',
   arrow: 'M2 6h8M7 3l3 3-3 3',
-  copy: 'M7.3 5.5h4.4a1.8 1.8 0 0 1 1.8 1.8v4.4a1.8 1.8 0 0 1-1.8 1.8H7.3a1.8 1.8 0 0 1-1.8-1.8V7.3a1.8 1.8 0 0 1 1.8-1.8zM10.5 5.5V4.3a1.8 1.8 0 0 0-1.8-1.8H4.3a1.8 1.8 0 0 0-1.8 1.8v4.4a1.8 1.8 0 0 0 1.8 1.8h1.2',
-  copied: 'M3.5 8.4l3 3 6-6.4',
+  copy: COPY_PATH,
+  copied: COPIED_PATH,
   speak:
     'M2.8 6.2h2.4L8.6 3.4v9.2L5.2 9.8H2.8zM10.8 6a2.8 2.8 0 0 1 0 4M12.6 4.2a5.3 5.3 0 0 1 0 7.6',
   term: 'M12.8 11.1H4.5a1.3 1.3 0 0 0 0 2.4h8.3v-11H4.6a1.4 1.4 0 0 0-1.4 1.4v8.4M8.1 4.9v3.6M6.3 6.7h3.6',

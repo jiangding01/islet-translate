@@ -9,6 +9,15 @@ import type { CaptionsRuntime, CaptionsRuntimeDeps } from '../runtime-contract';
 import { type Article, createArticle, isText, toBlocks } from './article';
 import { askPlayer, type CapturedCaptions, captionsKey, textLanguage } from './bridge';
 import { createCaptionsButton, createListButton } from './button';
+import {
+  type Entry,
+  percentOf,
+  type TakenVideo,
+  toFileName,
+  toMarkdown,
+  toParagraph,
+  toText,
+} from './export';
 import { type CaptionsPort, createFeed, type Feed, type Range } from './feed';
 import { createCaptionsLayer } from './layer';
 import { type ArticleAction, type ArticlePanel, createCaptionsPanel } from './panel';
@@ -22,6 +31,7 @@ import { partOf, type Sentence, sentenceAt, toSentences, toWhole, type Whole } f
 // The transcript (docs/plans/subtitle-article.md) shows the same sentences and translations, and
 // goes its own way in `updatePanel`: it stays while the caption box is off, and the other way round.
 // Its article (docs/plans/subtitle-article-pr2.md) is asked for by the reader only.
+// Either can be taken along as it is (docs/plans/subtitle-export.md): that asks for nothing.
 
 const PLAYER = '#movie_player';
 const CC_BUTTON = '.ytp-subtitles-button';
@@ -42,6 +52,8 @@ const PAGE_EVENTS = ['yt-navigate-finish', 'fullscreenchange'];
 /** Screens translated as one. Chinese keeps to two lines or so; English runs much longer. */
 const MAX_SCREENS = 3;
 const MAX_SCREENS_ENGLISH = 2;
+/** How long the browser has to take over a file. */
+const DOWNLOAD_MS = 1000;
 
 export interface CaptionsSessionOptions {
   deps: CaptionsRuntimeDeps;
@@ -72,6 +84,15 @@ interface Current {
   article?: Article;
 }
 
+/** What is in front in the transcript, to be taken along. */
+interface Taken {
+  video: TakenVideo;
+  isArticle: boolean;
+  entries: Entry[];
+  /** Says that it is not all of it. */
+  rest?: string;
+}
+
 /** A change here makes the translations we have the wrong ones. */
 const settingsOf = ({ language, translation }: ConfigV1) =>
   JSON.stringify([language.target, translation.engine, translation.style]);
@@ -99,6 +120,8 @@ export function createCaptionsSession({
       onTab,
       onArticle,
       onRetryBlock: (block) => void askArticle((article) => article.retry(block)),
+      onCopy,
+      onExport,
       onClose: onPanelClosed,
     },
     env.shadowMode,
@@ -114,6 +137,8 @@ export function createCaptionsSession({
   let button: Element | undefined;
   let inAd = false;
   let current: Current | undefined;
+  /** Not in `current`, which is made anew with every file: in a pause nobody would ask again. */
+  let named: TakenVideo | undefined;
   let captionsOn = false;
   let live = false;
   /** Our captions are up: the last check passed. */
@@ -236,7 +261,8 @@ export function createCaptionsSession({
    */
   function follow(): boolean {
     const state = askPlayer(doc);
-    const { videoId, track } = state ?? {};
+    const { videoId, title, track } = state ?? {};
+    if (videoId && title) named = { id: videoId, title };
     if (videoId && current && videoId !== current.videoId) {
       drop();
       explained.clear();
@@ -668,6 +694,87 @@ export function createCaptionsSession({
         return;
     }
     updatePanel();
+  }
+
+  // ------------------------------------------------------------ taking it along
+
+  /** What is there already. Nothing is asked of the player: it may be busy with an advertisement. */
+  function take(): Taken | undefined {
+    if (disposed) return undefined;
+    if (!deps.alive()) {
+      dispose();
+      return undefined;
+    }
+    const shown = isStale() ? undefined : listed();
+    if (!shown?.file || !config) return undefined;
+    const { videoId, file, article } = shown;
+    const sentences = sentencesOf(shown, config);
+    const video = named?.id === videoId ? named : { id: videoId, title: videoId };
+    const sayRest = (count: number) => {
+      const percent = percentOf(count, sentences.filter(isText).length);
+      return percent === undefined ? undefined : message('captions.articlePaused', String(percent));
+    };
+    if (panel.tab() === 'captions') {
+      const feed = isTarget(file) ? undefined : shown.feed;
+      const entries = sentences.map(({ start, text }, index) => ({
+        start,
+        text,
+        translation: feed?.translation(index),
+      }));
+      // Not by what there is to show: a name that stays as it is was dealt with, too.
+      const done = sentences.filter((one, i) => isText(one) && feed?.status(i) === 'done').length;
+      return { video, isArticle: false, entries, rest: sayRest(done) };
+    }
+    const paragraphs = (article?.parts() ?? []).flatMap((part) =>
+      'sentences' in part ? [part.sentences] : [],
+    );
+    const last = paragraphs.at(-1)?.at(-1);
+    if (!article || !last) return undefined;
+    return {
+      video,
+      isArticle: true,
+      entries: paragraphs.map((paragraph) => ({
+        start: sentences[paragraph[0]?.index ?? 0]?.start ?? 0,
+        text: toParagraph(paragraph.map(({ text }) => text)),
+      })),
+      // By how far it goes: filler is left out, and what comes early is not there yet.
+      rest:
+        article.state() === 'done'
+          ? undefined
+          : sayRest(sentences.slice(0, last.index + 1).filter(isText).length),
+    };
+  }
+
+  async function onCopy(): Promise<boolean> {
+    const taken = take();
+    if (!taken) return false;
+    try {
+      // Within the click, which is what allows it: nothing may be awaited before.
+      await win.navigator.clipboard.writeText(toText(taken.entries, !taken.isArticle, taken.rest));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function onExport() {
+    const taken = take();
+    if (!taken) return;
+    const { video, isArticle, entries, rest } = taken;
+    const text = toMarkdown(video, entries, rest);
+    const url = win.URL.createObjectURL(
+      new win.Blob([text], { type: 'text/markdown;charset=utf-8' }),
+    );
+    // Not in the page: its click listeners need not know. (Chrome still tells the page of a
+    // download, by the Navigation API.)
+    const link = doc.createElement('a');
+    link.href = url;
+    link.download = toFileName(
+      video.title,
+      message(isArticle ? 'captions.article' : 'captions.list'),
+    );
+    link.click();
+    win.setTimeout(() => win.URL.revokeObjectURL(url), DOWNLOAD_MS);
   }
 
   function onList(event: MouseEvent) {

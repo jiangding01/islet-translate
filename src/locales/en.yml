@@ -719,6 +719,10 @@ captions:
   listEmpty: No captions here, or captions (CC) are off
   toCurrent: Back to current
   close: Close
+  copyAll: Copy all
+  copied: Copied
+  copyFailed: Could not copy. Select the text to copy it
+  exportMarkdown: Export Markdown
   retry: Retry
   article: Article
   # $1：引擎名。$2：句数。$3：请求次数。

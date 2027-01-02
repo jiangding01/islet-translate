@@ -36,6 +36,8 @@ export interface CapturedCaptions extends CaptionTrack {
 
 export interface PlayerState {
   videoId?: string;
+  /** Of that video. */
+  title?: string;
   /** Captions are switched on (the CC button). */
   on: boolean;
   live: boolean;
@@ -78,6 +80,9 @@ function readTrack(value: unknown): CaptionTrack | undefined {
 const readVideoId = (value: unknown) =>
   typeof value === 'string' && VIDEO_ID.test(value) ? value : undefined;
 
+const readTitle = (value: unknown) =>
+  typeof value === 'string' && value.length <= MAX_FIELD_CHARS && value.trim() ? value : undefined;
+
 export function readCaptions(detail: unknown): CapturedCaptions | undefined {
   // The JSON around the body adds escapes: the string is bounded before it is parsed.
   if (typeof detail !== 'string' || detail.length > MAX_CAPTIONS_CHARS * 2) return undefined;
@@ -98,6 +103,7 @@ export function readPlayer(detail: unknown): PlayerState | undefined {
   if (!message) return undefined;
   return {
     videoId: readVideoId(message.videoId),
+    title: readTitle(message.title),
     on: message.on === true,
     live: message.live === true,
     track: readTrack(message.track),

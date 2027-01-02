@@ -455,6 +455,68 @@ describe('the transcript', () => {
     }
   };
 
+  const act = async (selector: string) => h.trustedClick(await point(selector));
+  const tool = (label: string) => `[title="${label}"]`;
+  const isThere = (selector: string) =>
+    list<boolean>(`(root) => root.querySelector('${selector}')?.hidden === false`);
+  const copied = async () => {
+    await act(tool('复制全文'));
+    await waitFor(() => isThere(tool('已复制')), { message: 'the copy' });
+  };
+  const clipboard = async () => {
+    await h.grantClipboard('https://www.youtube.com');
+    return h.evaluate<string>('navigator.clipboard.readText()');
+  };
+  /** The file as the browser got it: its name from the browser, its text from our own world. */
+  async function exported() {
+    await h.evalInContentWorld(`(() => {
+      const make = URL.createObjectURL;
+      URL.createObjectURL = (blob) => {
+        URL.createObjectURL = make;
+        globalThis.lastFile = blob;
+        return make.call(URL, blob);
+      };
+    })()`);
+    const before = h.downloads.length;
+    await act(tool('导出 Markdown'));
+    await waitFor(() => Promise.resolve(h.downloads.length > before), { message: 'the file' });
+    return {
+      name: h.downloads.at(-1),
+      text: await h.evalInContentWorld<string>('globalThis.lastFile.text()'),
+    };
+  }
+
+  // The first of these tests: once the clipboard is granted, a copy would also succeed without
+  // the click that has to allow it.
+  it('is copied and exported as far as it goes, under the title of its own video', async () => {
+    await openList();
+    await h.evaluate(`document.querySelector('video').pause()`);
+    await waitRow('Alpha', 0);
+    const asked = h.google.count;
+    await copied();
+    const text = await clipboard();
+    const first = line('Alpha', 0);
+    expect(text.startsWith(`0:00 ${first}\n${mockTranslate(first)}\n\n0:05 `)).toBe(true);
+    expect(text).toContain(`6:35 ${line('Alpha', 79)}`);
+    expect(text).toMatch(/\n\n已译 \d+%$/);
+    const file = await exported();
+    expect(file.name).toBe(`Talk ${A} - 字幕.md`);
+    expect(file.text.startsWith(`# Talk ${A}\n\n<https://www.youtube.com/watch?v=${A}>\n\n`)).toBe(
+      true,
+    );
+    expect(file.text).toContain(`[0:05](https://www.youtube.com/watch?v=${A}&t=5s) `);
+    expect(h.google.count).toBe(asked);
+    await waitFor(() => isThere(tool('复制全文')), { message: 'the button to be as before' });
+    await goTo(B);
+    await waitFor(async () => (await row(0).catch(() => []))[0] === line('Beta', 0), {
+      message: 'the next video',
+    });
+    const next = await exported();
+    expect(next.name).toBe(`Talk ${B} - 字幕.md`);
+    expect(next.text).toContain(`<https://www.youtube.com/watch?v=${B}>`);
+    h.assertNoErrors();
+  });
+
   it('lists both languages beside the video, and jumps to a line', async () => {
     await openList();
     await waitRow('Alpha', 0);
@@ -708,8 +770,6 @@ describe('the transcript', () => {
       await h.trustedClick(await point('#article'));
       await waitFor(async () => /开始$/.test(await intro()), { message: 'the way to start' });
     }
-    const act = async (selector: string) => h.trustedClick(await point(selector));
-
     it('is written once asked for, one request a block, and leads back into the video', async () => {
       await engine([]);
       h.mockLlm(({ texts }) => reply(texts));
@@ -726,6 +786,11 @@ describe('the transcript', () => {
       expect(await text()).not.toContain('¶');
       await waitFor(async () => (await foot()) === null, { message: 'the foot to go' });
       expect(await article<number>(`(root) => root.querySelectorAll('.t p').length`)).toBe(16);
+      const file = await exported();
+      expect(file.name).toBe(`Talk ${A} - 文章.md`);
+      expect(file.text.match(/^\[\d+:\d\d\]\(/gm)).toHaveLength(16);
+      expect(file.text).toContain('第79句话，讲得很清楚。\n');
+      expect(file.text).not.toMatch(/已译|¶/);
       // On its first line: the middle of its box may belong to another sentence.
       await h.trustedClick(
         await article<{ x: number; y: number }>(
@@ -744,7 +809,7 @@ describe('the transcript', () => {
       // Closed and opened again, it is where the reader left it.
       const down = () => article<number>(`(root) => root.querySelector('.t').scrollTop`);
       await article(`(root) => root.querySelector('.t').scrollTo(0, 500)`);
-      await act('.x');
+      await act('[title="关闭"]');
       await waitFor(async () => !(await isOpen()), { message: 'the transcript to close' });
       await h.trustedClick(LIST_BUTTON);
       await waitFor(isOpen, { message: 'the transcript' });

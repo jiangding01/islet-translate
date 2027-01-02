@@ -137,13 +137,15 @@ export interface Harness {
     targets: string[];
     samples: { text: string; target: string }[];
   };
+  /** The names of the files pages asked the browser to save; none is ever written. */
+  downloads: string[];
   /** Replaces the Google handler; no argument restores the default. */
   mockGoogle(handler?: GoogleHandler): void;
   /** OpenAI chat requests seen (POST /v1/chat/completions), in order, as the mock read them. */
   llm: { count: number; requests: LlmRequest[] };
   /** Replaces the OpenAI handler; no argument restores the default. */
   mockLlm(handler?: LlmHandler): void;
-  /** Clears errors, unmocked requests, the worker log and the Google and OpenAI counters. */
+  /** Clears errors, unmocked requests, downloads, the worker log and the Google and OpenAI counters. */
   resetLogs(): void;
   /** Loads tests/fixtures/<fixture> in the test tab (a new document even for the same URL). */
   openPage(fixture: string): Promise<void>;
@@ -176,8 +178,11 @@ export interface Harness {
    * requires the attribute (the text box bubble is a `div[data-et]`), `tag[attr=value]` its value.
    */
   shadow<T = unknown>(tagName: string, fn: string): Promise<T>;
-  /** Lets the fixture origin read and write the clipboard (CDP Browser.grantPermissions). */
-  grantClipboard(): Promise<void>;
+  /**
+   * Lets `at` (by default the fixture origin) read and write the clipboard, for as long as the
+   * browser runs (CDP Browser.grantPermissions). It allows writing without a click, too.
+   */
+  grantClipboard(at?: string): Promise<void>;
   /** Stops the worker; the next event restarts it, interception included. */
   stopServiceWorker(): Promise<void>;
   /**
@@ -475,6 +480,7 @@ async function start(
   const errors: string[] = [];
   const unmocked: string[] = [];
   const swLog: string[] = [];
+  const downloads: string[] = [];
   const google = {
     count: 0,
     texts: [] as string[],
@@ -642,6 +648,7 @@ async function start(
       if (heard(params.sessionId ?? sessionId)) errors.push(`${method}: ${error.message}`);
     };
     if (method === 'Target.attachedToTarget') onAttached(params).catch(report);
+    else if (method === 'Browser.downloadWillBegin') downloads.push(params.suggestedFilename);
     else if (method === 'Target.detachedFromTarget') {
       sessions.delete(params.sessionId);
       if (params.sessionId === swSession) swReady = false;
@@ -687,8 +694,8 @@ async function start(
     flatten: true,
   });
   // No test ever writes to the machine's download folder (the glossary export, M4-D, stubs the
-  // download in the page and checks the file there).
-  await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+  // download in the page and checks the file there); the name is told all the same.
+  await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', eventsEnabled: true });
   const page = () => {
     if (!pageSession) throw new Error('the test page is gone');
     return pageSession;
@@ -846,6 +853,7 @@ async function start(
     extensionId,
     tabId,
     google,
+    downloads,
     errors,
     unmocked,
     mockGoogle(next) {
@@ -856,7 +864,15 @@ async function start(
       llmHandler = next;
     },
     resetLogs() {
-      const lists = [errors, unmocked, swLog, google.texts, google.targets, llm.requests];
+      const lists = [
+        errors,
+        unmocked,
+        downloads,
+        swLog,
+        google.texts,
+        google.targets,
+        llm.requests,
+      ];
       for (const list of [...lists, google.samples]) list.length = 0;
       google.count = 0;
       llm.count = 0;
@@ -871,7 +887,8 @@ async function start(
       const contextId = await waitFor(
         async () => {
           const { frameTree } = await cdp.send('Page.getFrameTree', {}, page());
-          return [...contentWorlds].find(([, frameId]) => frameId === frameTree.frame.id)?.[0];
+          // The newest: after a reload of the extension, the world of the old one is still listed.
+          return [...contentWorlds].findLast(([, id]) => id === frameTree.frame.id)?.[0];
         },
         { message: "the content script's world" },
       );
@@ -977,9 +994,9 @@ async function start(
       }
       return reply.result?.value as T;
     },
-    async grantClipboard() {
+    async grantClipboard(at = origin) {
       await cdp.send('Browser.grantPermissions', {
-        origin,
+        origin: at,
         permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
       });
     },
