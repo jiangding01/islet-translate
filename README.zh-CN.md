@@ -77,7 +77,7 @@
 
 **从 GitHub Release 下载**
 
-1. 打开 [Releases](https://github.com/jiangding01/islet-translate/releases) 页面，在最新版本里下载 `Islet-Translate-v<版本号>-chrome.zip`（例如 `Islet-Translate-v0.11.0-chrome.zip`）。
+1. 打开 [Releases](https://github.com/jiangding01/islet-translate/releases) 页面，在最新版本里下载 `Islet-Translate-v<版本号>-chrome.zip`（例如 `Islet-Translate-v0.12.0-chrome.zip`）。
 2. 解压后打开 `chrome://extensions`，启用「开发者模式」，点击「加载已解压的扩展程序」，选择解压出的文件夹。
 3. 可选：每个版本还附带一个 `.sha256` 文件。在 zip 所在目录运行 `sha256sum -c Islet-Translate-v<版本号>-chrome.zip.sha256`（macOS 用 `shasum -a 256 -c`）即可校验下载。
 
@@ -405,7 +405,8 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 | ✅ 已完成 | v0.9.0（GitHub Release）：单段重新翻译与换引擎、划词加入术语库 |
 | ✅ 已完成 | v0.10.0（GitHub Release）：单行标题翻译、YouTube 字幕整句翻译、中文译文排版 |
 | ✅ 已完成 | v0.11.0（GitHub Release）：划词卡片的词典释义、不再重复显示数字 |
-| ✅ 已完成 | YouTube 字幕列表与文章：逐句对照、点句跳转，用 AI 把字幕译成分段的文章，都能复制或导出 Markdown，随下一版发布 |
+| ✅ 已完成 | YouTube 字幕列表与文章：逐句对照、点句跳转，用 AI 把字幕译成分段的文章，都能复制或导出 Markdown |
+| ✅ 已完成 | v0.12.0（GitHub Release）：YouTube 字幕列表、字幕文章、复制与导出 |
 | 之后 | 生词本 |
 | 之后 | M6 TikTok 与字幕文件 |
 | 之后 | M7 可选打磨 |
