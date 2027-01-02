@@ -31,6 +31,10 @@
     <td width="50%"><img src="docs/assets/readme/zh-options-general.png" width="100%" alt="设置页，通用"><br><sub>设置页「通用」：语言、外观与译文样式</sub></td>
     <td width="50%"><img src="docs/assets/readme/zh-options-services.png" width="100%" alt="设置页，翻译服务"><br><sub>设置页「翻译服务」：引擎、密钥与自定义服务</sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/readme/zh-transcript.png" width="100%" alt="视频旁边的字幕列表，逐句列出原文和译文"><br><sub>YouTube 字幕列表：逐句对照，点一句就跳过去（演示画面）</sub></td>
+    <td width="50%"><img src="docs/assets/readme/zh-captions-article.png" width="100%" alt="视频旁边的字幕文章，当前一句高亮"><br><sub>YouTube 字幕文章：用 AI 把整份字幕译成分好段的文章（演示画面，译文为预先写好的示例）</sub></td>
+  </tr>
 </table>
 
 ## 🌿 设计理念
@@ -64,9 +68,9 @@
 | 设置页 · 术语库 | 最多 500 条术语（原文 → 译文）：所有引擎都按你的译法翻译这些词，译文留空则保持原样（例如「Sonnet」不再被译成「十四行诗」）。指定的译法只对一种目标语言生效；默认不区分大小写，可勾选「区分大小写」。AI 引擎只收到本次翻译的段落里命中的术语；Google 翻译和 Chrome 本地翻译把术语原样保护在句中，偶尔没保住时这段自动退回不带术语的译文，词不会消失。整段只有术语的（如导航栏里的「GitHub」）直接在本机出结果，不发请求。没有命中术语的段落，请求和缓存都与以前相同。<br>「导入」「导出」用 CSV（可用 Excel、Numbers 打开编辑）或 JSON（适合备份）搬运术语库。导入前先预览新增、覆盖、不变、无效的行，无效行列出行号和原因，确认后才写入；能读 UTF-8、UTF-16、GB18030、Big5、Shift_JIS 编码的文件。列表上方的筛选框按原文或译文查找术语。 | <sub>示例图待补充</sub> |
 | 界面语言 | 跟随浏览器语言：English、简体中文和繁体中文，默认英文。中文按简体或繁体分别用对应的字形显示。 | <sub>示例图待补充</sub> |
 | Chrome 本地翻译 | 用 Chrome 自带的翻译在本机翻译，网页文字不上传。先在设置 → 翻译服务里为每种语言下载语言包（约 80 MB），之后断网也能用。<br>Google 出错时，可以一键改用它翻译当前页面或当前卡片，不会自动切换。支持中（简繁）、英、日、韩互译，质量不如 Google 和 AI 引擎，不能润色；需要桌面版 Chrome 138 以上。 | <sub>示例图待补充</sub> |
-| YouTube 双语字幕 | 在 YouTube 开着 CC 看视频，原文下方就有译文，断开的半句会尽量合并成整句。<br>只翻译接下来约 1 分钟的内容，暂停或切到别的标签页就停。用默认引擎，AI 服务会消耗用量；点播放器里 CC 左边的「关闭双语字幕」按钮，或在设置 → 通用里关掉。<br>上传的字幕和自动生成的字幕都支持，直播和 Shorts 保持 YouTube 原样。 | <sub>示例图待补充</sub> |
-| YouTube 字幕列表 | 开着 CC 时，点播放器里的「打开字幕列表」按钮（在双语字幕按钮左边），视频右侧会逐句列出原文和译文，跟着播放走，点一句就跳过去。<br>只翻译看得到的几句和紧接着的一小段，滚到哪里译到哪里；暂停时、关掉双语字幕后也能用。同样用默认引擎，AI 服务会消耗用量。<br>也可以用键盘：↑↓ 移动，Enter 跳转，Esc 关闭。窗口较窄或用影院模式时，列表会盖住视频右侧一部分；全屏时自动收起。<br>右上角可以复制全文，或导出成 Markdown 文件：带视频标题、链接和每句的时间链接。只带走已有的译文，没译完会在末尾写明比例。 | <sub>示例图待补充</sub> |
-| YouTube 字幕文章 | 在字幕列表里切到「文章」，点「开始」，用 AI 把整份字幕译成分好段的文章。点任一句就跳回视频里的那个地方，没译出的句子显示原文，可以单独重试。<br>开始之前会写明用哪个引擎、有多少句、大约几次请求；10 分钟的视频约 8 次，随时可以停止，之后接着译剩下的。7 天内再打开，译过的不重复消耗用量。<br>文章也能复制全文或导出 Markdown，每段带一个能点回视频的时间。<br>需要配置一个 AI 引擎；默认引擎不是 AI 时，用第一个配置好的。 | <sub>示例图待补充</sub> |
+| YouTube 双语字幕 | 在 YouTube 开着 CC 看视频，原文下方就有译文，断开的半句会尽量合并成整句。<br>只翻译接下来约 1 分钟的内容，暂停或切到别的标签页就停。用默认引擎，AI 服务会消耗用量；点播放器里 CC 左边的「关闭双语字幕」按钮，或在设置 → 通用里关掉。<br>上传的字幕和自动生成的字幕都支持，直播和 Shorts 保持 YouTube 原样。 | <img src="docs/assets/readme/zh-captions.png" width="240" alt="视频画面下方的双语字幕"> |
+| YouTube 字幕列表 | 开着 CC 时，点播放器里的「打开字幕列表」按钮（在双语字幕按钮左边），视频右侧会逐句列出原文和译文，跟着播放走，点一句就跳过去。<br>只翻译看得到的几句和紧接着的一小段，滚到哪里译到哪里；暂停时、关掉双语字幕后也能用。同样用默认引擎，AI 服务会消耗用量。<br>也可以用键盘：↑↓ 移动，Enter 跳转，Esc 关闭。窗口较窄或用影院模式时，列表会盖住视频右侧一部分；全屏时自动收起。<br>右上角可以复制全文，或导出成 Markdown 文件：带视频标题、链接和每句的时间链接。只带走已有的译文，没译完会在末尾写明比例。 | <img src="docs/assets/readme/zh-transcript.png" width="240" alt="视频旁边的字幕列表，逐句列出原文和译文"> |
+| YouTube 字幕文章 | 在字幕列表里切到「文章」，点「开始」，用 AI 把整份字幕译成分好段的文章。点任一句就跳回视频里的那个地方，没译出的句子显示原文，可以单独重试。<br>开始之前会写明用哪个引擎、有多少句、大约几次请求；10 分钟的视频约 8 次，随时可以停止，之后接着译剩下的。7 天内再打开，译过的不重复消耗用量。<br>文章也能复制全文或导出 Markdown，每段带一个能点回视频的时间。<br>需要配置一个 AI 引擎；默认引擎不是 AI 时，用第一个配置好的。 | <img src="docs/assets/readme/zh-captions-article.png" width="240" alt="视频旁边的字幕文章，当前一句高亮"><br><sub>译文为预先写好的示例</sub> |
 | 隐私与密钥 | 密钥只保存在本机，页面只能看到末 4 位。<br>没有账户，也没有统计或追踪代码。网页文字只会发给你选择的翻译引擎；YouTube 字幕在开着 CC 或打开字幕列表时会发给默认引擎，点「开始」生成文章时会整份发给写明的那个 AI 引擎。<br>译文缓存保存在本机，超过 7 天的条目每天清理。 | |
 
 <!-- 示例图：后续可在「示例」列补充截图或 GIF，放在 docs/assets/readme/ -->
@@ -221,15 +225,19 @@ npm run dev
 <details>
 <summary>README 截图</summary>
 
-`scripts/screenshots/shoot.mjs` 把构建产物加载进无头 Chrome for Testing，打开演示文章并驱动扩展，输出 2 倍图到 `docs/assets/readme`。两份 README 各用自己的界面语言，并从另一种语言翻译过来：英文 README 是中文文章译成英文，中文 README 反过来。
+`scripts/screenshots/shoot.mjs` 把构建产物加载进无头 Chrome for Testing，打开演示文章并驱动扩展，输出 2 倍图到 `docs/assets/readme`。两份 README 各用自己的界面语言，并从另一种语言翻译过来：英文 README 是中文文章译成英文，中文 README 反过来。YouTube 的三张图用的是自己做的演示页（`watch.html` 和 `talk.json`），不是真实的 YouTube。
 
 ```bash
 npm run build
 node scripts/screenshots/shoot.mjs --ui en --article zh --target en --word 每一次打断都有代价。
 node scripts/screenshots/shoot.mjs --ui zh_CN --article en
+
+# YouTube 的三张
+node scripts/screenshots/shoot.mjs --ui en --article zh --target en --shots captions,transcript,captions-article
+node scripts/screenshots/shoot.mjs --ui zh_CN --article en --target zh-CN --shots captions,transcript,captions-article
 ```
 
-浏览器默认用最新的 Playwright Chrome for Testing，也可以用 `CHROME` 指定路径。译文来自在线的 Google 引擎，每次结果可能不同，提交前逐张看一遍。
+浏览器默认用最新的 Playwright Chrome for Testing，也可以用 `CHROME` 指定路径。译文来自在线的 Google 引擎，每次结果可能不同，提交前逐张看一遍。只有字幕文章的译文是预先写好的，不发给 AI 服务。
 
 </details>
 
@@ -275,7 +283,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   ├── i18n-baseline.json       # 尚未迁移的硬编码文案基线（现已清零）
 │   ├── i18n-messages.mjs        # 读取语言文件并模拟 Chrome 的 getMessage（与单测共用）
 │   ├── lib/                     # 脚本共用工具，如 find-chrome.mjs
-│   └── screenshots/             # README 截图：shoot.mjs 与两篇演示文章（手动运行）
+│   └── screenshots/             # README 截图：shoot.mjs、两篇演示文章与演示视频页（手动运行）
 ├── src/
 │   ├── entrypoints/
 │   │   ├── background.ts        # 后台 Service Worker：配置唯一写入点、翻译服务、消息 handler
