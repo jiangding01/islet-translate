@@ -1,0 +1,226 @@
+<!doctype html>
+<!-- A made-up video page for the YouTube shots of shoot.mjs, which answers www.youtube.com with it
+     and fills in the __NAMES__. Not YouTube's design, and no logo of theirs: only the names that
+     the extension looks for are the same. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>__TITLE__</title>
+    <script>
+      document.documentElement.lang = '__LANG__';
+    </script>
+    <style>
+      body {
+        margin: 0;
+        background: #fff;
+        color: #1f1d1a;
+        font: 14px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif;
+        overflow: hidden;
+      }
+      #masthead {
+        position: fixed;
+        inset: 0 0 auto;
+        box-sizing: border-box;
+        height: 56px;
+        padding: 0 24px;
+        display: flex;
+        align-items: center;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: #6b655b;
+      }
+      #movie_player {
+        position: absolute;
+        top: 68px;
+        left: 24px;
+        width: 680px;
+        height: 382px;
+        border-radius: 12px;
+        overflow: hidden;
+        color: #fff;
+      }
+      .scene,
+      video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .ytp-chrome-bottom {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 0;
+        height: 51px;
+      }
+      .bar {
+        height: 3px;
+        border-radius: 2px;
+        background: #ffffff59;
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: #f2b04a;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        height: 48px;
+        font-size: 13px;
+      }
+      .ytp-right-controls {
+        display: flex;
+        margin-left: auto;
+      }
+      .ytp-button {
+        width: 48px;
+        height: 48px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: 700 11px/1 system-ui;
+      }
+      .cc {
+        display: inline-block;
+        padding: 3px 4px;
+        border: 2px solid;
+        border-radius: 4px;
+        box-shadow: 0 7px 0 -5px #f2b04a;
+      }
+      main {
+        position: absolute;
+        top: 466px;
+        left: 24px;
+        width: 680px;
+        color: #6b655b;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+        line-height: 30px;
+        color: #1f1d1a;
+      }
+      .by {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 8px 0 20px;
+      }
+      .by i {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: #e9c27f;
+      }
+      p {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="masthead">__BY__</div>
+    <div id="movie_player">
+      <svg class="scene" aria-hidden="true" viewBox="0 0 836 470" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#1d2a44" />
+            <stop offset=".6" stop-color="#7a5a63" />
+            <stop offset="1" stop-color="#e0a15c" />
+          </linearGradient>
+          <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#8c6257" />
+            <stop offset=".35" stop-color="#2b3146" />
+            <stop offset="1" stop-color="#121826" />
+          </linearGradient>
+        </defs>
+        <rect width="836" height="270" fill="url(#sky)" />
+        <circle cx="560" cy="196" r="34" fill="#ffd79a" />
+        <rect y="270" width="836" height="200" fill="url(#sea)" />
+        <!-- The island, and its reflection. -->
+        <path d="M210 270C250 226 300 214 340 190C372 172 404 176 436 204C470 232 520 244 566 270Z" fill="#1a1f2e" />
+        <path d="M210 270C260 292 320 304 380 306C450 304 520 290 566 270Z" fill="#1a1f2e" opacity=".45" />
+        <!-- The house with its light on, and a tree. -->
+        <path d="M330 198v-26l20-16 20 16v22z" fill="#141927" />
+        <rect x="343" y="174" width="13" height="13" rx="1.5" fill="#ffc86b" />
+        <path d="M394 190v-20m0 0c-9 0-13-8-9-15 1-9 17-9 18 0 4 7 0 15-9 15" stroke="#141927" stroke-width="3" fill="#141927" />
+        <g fill="#ffd79a" opacity=".55">
+          <rect x="520" y="290" width="80" height="3" rx="1.5" />
+          <rect x="536" y="306" width="50" height="3" rx="1.5" />
+        </g>
+      </svg>
+      <video muted></video>
+      <div class="ytp-caption-window-container"></div>
+      <div class="ytp-chrome-bottom">
+        <div class="bar"><i></i></div>
+        <div class="row">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="#fff"><path d="M5 3h4v14H5zM11 3h4v14h-4z" /></svg>
+          <span class="clock"></span>
+          <div class="ytp-right-controls">
+            <button type="button" class="ytp-subtitles-button ytp-button" aria-pressed="true"><span class="cc">CC</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <main>
+      <h1>__TITLE__</h1>
+      <div class="by"><i></i>__BY__</div>
+      <p>__ABOUT__</p>
+    </main>
+    <script>
+      const ID = new URLSearchParams(location.search).get('v');
+      const LANG = document.documentElement.lang;
+      const player = document.getElementById('movie_player');
+      const video = player.querySelector('video');
+      player.getPlayerResponse = () => ({ videoDetails: { videoId: ID, title: document.title } });
+      player.isSubtitlesOn = () => true;
+      player.getOption = () => ({ languageCode: LANG, kind: '', name: '' });
+
+      /** A silent WAV file, so that the video has a length to move in. */
+      function silence(seconds) {
+        const rate = 3000;
+        const bytes = new Uint8Array(44 + rate * seconds).fill(128);
+        const view = new DataView(bytes.buffer);
+        const tag = (at, text) => bytes.set(new TextEncoder().encode(text), at);
+        tag(0, 'RIFF');
+        view.setUint32(4, 36 + rate * seconds, true);
+        tag(8, 'WAVEfmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, rate, true);
+        view.setUint32(28, rate, true);
+        view.setUint16(32, 1, true);
+        view.setUint16(34, 8, true);
+        tag(36, 'data');
+        view.setUint32(40, rate * seconds, true);
+        return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+      }
+
+      const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+      /** Stands still at `at`, of `length` seconds, and loads the captions as the player does. */
+      window.standAt = async (at, length) => {
+        player.querySelector('.clock').textContent = `${clock(at)} / ${clock(length)}`;
+        player.querySelector('.bar i').style.width = `${(100 * at) / length}%`;
+        const there = new Promise((done, reject) => {
+          video.addEventListener('seeked', done, { once: true });
+          video.addEventListener(
+            'error',
+            () => reject(new Error(`the video did not load: ${video.error?.message}`)),
+            { once: true },
+          );
+        });
+        video.src = silence(length);
+        video.currentTime = at;
+        await there;
+        const request = new XMLHttpRequest();
+        request.open('GET', `/api/timedtext?v=${ID}&lang=${LANG}&fmt=json3`);
+        request.send();
+      };
+    </script>
+  </body>
+</html>
