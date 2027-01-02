@@ -704,6 +704,10 @@ captions:
   listEmpty: 没有可用的字幕，或字幕（CC）还没开启
   toCurrent: 回到当前
   close: 关闭
+  copyAll: 复制全文
+  copied: 已复制
+  copyFailed: 没能复制，请选中文字复制
+  exportMarkdown: 导出 Markdown
   retry: 重试
   article: 文章
   # $1：引擎名。$2：句数。$3：请求次数。

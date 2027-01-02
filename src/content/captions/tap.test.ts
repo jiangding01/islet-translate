@@ -174,7 +174,9 @@ describe('asking the player', () => {
 
   it('answers with the video, the switch and the track', () => {
     addPlayer({
-      getPlayerResponse: () => ({ videoDetails: { videoId: 'AAAAAAAAAAA', isLive: true } }),
+      getPlayerResponse: () => ({
+        videoDetails: { videoId: 'AAAAAAAAAAA', title: 'A talk', isLive: true },
+      }),
       isSubtitlesOn: () => true,
       getOption: () => ({
         languageCode: 'en',
@@ -185,6 +187,7 @@ describe('asking the player', () => {
     });
     expect(askPlayer(document)).toEqual({
       videoId: 'AAAAAAAAAAA',
+      title: 'A talk',
       on: true,
       live: true,
       track: { lang: 'en', kind: '', name: 'English', tlang: 'zh-Hans' },
@@ -208,6 +211,27 @@ describe('asking the player', () => {
     expect(askPlayer(document)).toMatchObject({ videoId: undefined, on: false });
     document.body.innerHTML = '';
     expect(askPlayer(document)).toBeUndefined();
+  });
+
+  it.each([
+    ['😀'.repeat(5000), '😀'.repeat(100)],
+    ['"\u0001'.repeat(300), '"\u0001'.repeat(50)],
+    [' \n ', undefined],
+    [undefined, undefined],
+    [{ runs: [] }, undefined],
+  ])('takes the title as far as it goes, and never loses the rest for it', (title, expected) => {
+    addPlayer({
+      getPlayerResponse: () => ({ videoDetails: { videoId: 'AAAAAAAAAAA', title } }),
+      isSubtitlesOn: () => true,
+      getOption: () => ({ languageCode: 'en' }),
+    });
+    expect(askPlayer(document)).toEqual({
+      videoId: 'AAAAAAAAAAA',
+      title: expected,
+      on: true,
+      live: false,
+      track: { lang: 'en', kind: '', name: '', tlang: '' },
+    });
   });
 
   it('is undefined when the player throws', () => {
@@ -258,6 +282,12 @@ describe('what the page sends is checked', () => {
     }
     expect(readPlayer('null')).toBeUndefined();
     expect(readPlayer(JSON.stringify({ on: true, more: 'x'.repeat(3000) }))).toBeUndefined();
+    // The page can send what it likes: a title is text of a sensible length, or none.
+    const titleOf = (title: unknown) => readPlayer(JSON.stringify({ title }))?.title;
+    expect(titleOf('A talk')).toBe('A talk');
+    expect([5, { a: 1 }, ['x'], ' ', 'x'.repeat(201)].map(titleOf)).toEqual(
+      Array(5).fill(undefined),
+    );
     expect(readPlayer('{"on":1,"videoId":"x","track":{"lang":"en"}}')).toEqual({
       videoId: undefined,
       on: false,

@@ -62,9 +62,9 @@
       const player = document.getElementById('movie_player');
       const video = player.querySelector('video');
       const button = player.querySelector('.ytp-subtitles-button');
-      const state = { videoId: '', on: true, live: false, track: { lang: 'en', kind: '', name: '', tlang: '' } };
+      const state = { videoId: '', title: '', on: true, live: false, track: { lang: 'en', kind: '', name: '', tlang: '' } };
 
-      player.getPlayerResponse = () => ({ videoDetails: { videoId: state.videoId, ...(state.live && { isLive: true }) } });
+      player.getPlayerResponse = () => ({ videoDetails: { videoId: state.videoId, title: state.title, ...(state.live && { isLive: true }) } });
       player.isSubtitlesOn = () => state.on;
       player.getOption = (module, option) => {
         if (module !== 'captions' || option !== 'track' || !state.on) return {};
@@ -84,6 +84,7 @@
         requestCaptions,
         async load(videoId, at = 0) {
           state.videoId = videoId;
+          state.title = `Talk ${videoId}`;
           video.src = silence(400);
           video.currentTime = at;
           await video.play();

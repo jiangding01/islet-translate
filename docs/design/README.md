@@ -16,7 +16,7 @@
 | 03 | [划词悬停与输入交互](03-interactions.md) | 选区、弹窗、朗读、输入、浮球、快捷键及竞态 | 已实现；悬浮球改为灵岛 | [M3a](../plans/m3a-selection.md)、[M3b](../plans/m3b.md)、[M3c](../plans/m3c.md)、[输入翻译](../plans/m4e1-input-translate.md)、[灵岛](../plans/ui-isle-direction.md) |
 | 04 | [截图与内容分享](04-capture-and-sharing.md) | 选区拼接、尺寸预算、源文快照、编辑、PNG/ZIP及PDF入口 | 未做，M7 可选 | 只做简化版的截图分享 |
 | 05 | [YouTube字幕](05-youtube-subtitles.md) | 双世界桥、捕获、选轨、JSON3、窗口翻译、覆盖层、源SRT | 双语字幕已实现；SRT 下载未做 | [M5](../plans/m5-youtube-captions.md)、[整句翻译](../plans/captions-whole-sentence.md) |
-| 06 | [字幕阅读与文章模式](06-subtitle-reading.md) | 逐句调度、播放器恢复、50句/2并发文章、校验与回退、缓存 | 字幕列表、文章已实现；导出未做 | [字幕列表与文章精翻](../plans/subtitle-article.md)、[AI 文章](../plans/subtitle-article-pr2.md) |
+| 06 | [字幕阅读与文章模式](06-subtitle-reading.md) | 逐句调度、播放器恢复、50句/2并发文章、校验与回退、缓存 | 字幕列表、文章、导出 Markdown 已实现；SRT 导出未做 | [字幕列表与文章精翻](../plans/subtitle-article.md)、[AI 文章](../plans/subtitle-article-pr2.md)、[复制与导出](../plans/subtitle-export.md) |
 | 07 | [TikTok字幕与文稿](07-tiktok-captions.md) | 页面数据、受限抓取、首轨VTT、列表翻译、播放跟随、TXT | 未做，M6 | 本文 |
 | 08 | [配置与界面](08-configuration-and-ui.md) | schema、配置导入、仓库、revision、popup/options/引导 | 设置页与面板已实现 | [M0](../plans/m0-foundation.md)、[设置页重做](../plans/m4-settings-redesign.md)、[首次安装引导](../plans/m4f-onboarding.md) |
 | 09 | [账户与业务服务](09-account-and-services.md) | OAuth、回调、刷新、订阅、短码、Coco/文章客户端契约 | 未做，M8 待定 | 只保留扩展点，见[最终技术方案](../reviews/2026-11-13-final-plan.md) |

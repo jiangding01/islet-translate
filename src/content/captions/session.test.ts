@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultConfig } from '@/lib/config/defaults';
 import type { ConfigV1, Engine } from '@/lib/config/types';
-import type { EngineOptions } from '@/lib/messaging/protocol';
+import type { EngineOptions, TranslateDone } from '@/lib/messaging/protocol';
 import type { CaptionsRuntime } from '../runtime-contract';
 import {
   ASK_EVENT,
@@ -35,7 +35,13 @@ const file = (change: Partial<CapturedCaptions> = {}): CapturedCaptions => ({
   ...change,
 });
 
-type State = { videoId: string; on: boolean; live: boolean; track: CaptionTrack | object };
+type State = {
+  videoId: string;
+  title?: string;
+  on: boolean;
+  live: boolean;
+  track: CaptionTrack | object;
+};
 let state: State | undefined;
 let config: ConfigV1;
 let alive: boolean;
@@ -948,10 +954,28 @@ describe('the transcript', () => {
     restore = layOut();
     play = vi.fn(async () => undefined);
     Object.defineProperty(video(), 'play', { value: play, configurable: true });
+    state = { ...(state as State), title: 'A talk' };
+    saved.length = 0;
+    writeText.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    let blob: Blob | undefined;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((given) => {
+      blob = given as Blob;
+      return 'blob:one';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      const text = blob?.text() ?? Promise.resolve('');
+      saved.push({ name: this.download, text, connected: this.isConnected });
+    });
   });
   afterEach(() => {
     runtime?.dispose();
     restore();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, 'clipboard');
     Reflect.deleteProperty(document, 'fullscreenElement');
     (window as unknown as HappyWindow).happyDOM.setURL('about:blank');
   });
@@ -1241,6 +1265,150 @@ describe('the transcript', () => {
     expect(listButton()).toBeNull();
   });
 
+  /** What the browser was given to save. */
+  const saved: { name: string; text: Promise<string>; connected: boolean }[] = [];
+  const writeText = vi.fn<(text: string) => Promise<void>>();
+  const tool = (label: string) => root().querySelector<HTMLElement>(`[title="${label}"]`);
+  const shownTool = (label: string) => tool(label)?.hidden === false;
+  async function copy() {
+    writeText.mockClear();
+    root().querySelector<HTMLElement>('.v button')?.click();
+    await settle();
+    return writeText.mock.calls[0]?.[0];
+  }
+  async function save() {
+    saved.length = 0;
+    tool('导出 Markdown')?.click();
+    const [one] = saved;
+    return { name: one?.name, text: await one?.text };
+  }
+
+  describe('taken along', () => {
+    const plainLines = '0:00 One.\n\n0:05 Two.\n\n0:10 Three.';
+
+    it('is what there is, with how much of it is translated, and asks for nothing', async () => {
+      const { sent } = await startOpen();
+      expect(await copy()).toMatch(/^0:00 Line 0\.\n\n0:05 Line 1\./);
+      expect(await copy()).not.toContain('已译');
+      await sent[0]?.answer();
+      const before = sent.length;
+      const copied = await copy();
+      expect(copied).toMatch(/^0:00 Line 0\.\nT:Line 0\.\n\n0:05 Line 1\.\nT:Line 1\./);
+      expect(copied).toMatch(/4:55 Line 59\.\n\n已译 33%$/);
+      const { name, text } = await save();
+      expect(name).toBe('A talk - 字幕.md');
+      expect(text).toContain(
+        '[0:05](https://www.youtube.com/watch?v=AAAAAAAAAAA&t=5s) Line 1.\n\n> T:Line 1.\n\n',
+      );
+      expect(text).toMatch(/\n\n已译 33%\n$/);
+      expect(sent).toHaveLength(before);
+    });
+
+    it('is all of it once every sentence was dealt with, if only to stay as it is', async () => {
+      const { sent } = await startOpen([file({ body: body('One.', '[Music]', 'NASA.') })]);
+      const [request] = sent;
+      expect(request?.texts).toEqual(['One.', 'NASA.']);
+      const [one = '', two = ''] = request?.ids ?? [];
+      request?.chunk({ id: one, text: '一。', disposition: 'translated', cached: false });
+      request?.chunk({ id: two, text: 'NASA.', disposition: 'unchanged', cached: false });
+      await settle();
+      expect(await copy()).toBe('0:00 One.\n一。\n\n0:05 [Music]\n\n0:10 NASA.');
+    });
+
+    it('counts neither sound marks nor what failed as translated', async () => {
+      const texts = ['[Music]', ...Array.from({ length: 59 }, (_, i) => `Line ${i}.`)];
+      const { sent } = await startOpen([file({ body: body(...texts) })]);
+      const [request] = sent;
+      for (const id of request?.ids.slice(1) ?? []) {
+        request?.chunk({ id, text: '一句。', disposition: 'translated', cached: false });
+      }
+      request?.chunk({
+        id: request.ids[0] as string,
+        error: error('provider/content-blocked'),
+      });
+      await settle();
+      const done = (request?.ids.length ?? 0) - 1;
+      expect(done).toBeGreaterThan(5);
+      expect(await copy()).toContain(`\n\n已译 ${Math.floor((100 * done) / 59)}%`);
+    });
+
+    it('has the original alone in the target language', async () => {
+      const track = { ...EN, lang: 'zh-Hans' };
+      state = { ...(state as State), track };
+      await startOpen([file(track)]);
+      expect(await copy()).toBe(plainLines);
+    });
+
+    it('is written to the clipboard within the click', async () => {
+      await startOpen([file()]);
+      root().querySelector<HTMLElement>('.v button')?.click();
+      expect(writeText).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['refuses', () => writeText.mockRejectedValue(new Error('no'))],
+      ['is not there', () => Object.defineProperty(navigator, 'clipboard', { value: undefined })],
+    ])('says so when the clipboard %s', async (_name, arrange) => {
+      await startOpen([file()]);
+      arrange();
+      await copy();
+      expect(shownTool('没能复制，请选中文字复制')).toBe(true);
+    });
+
+    it('gives the browser its file without a trace in the page', async () => {
+      await startOpen([file()]);
+      await save();
+      expect(saved.map(({ connected }) => connected)).toEqual([false]);
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:one');
+    });
+
+    it('keeps the title when other captions come and the player does not say it again', async () => {
+      const { store } = await startOpen([file()]);
+      state = { ...(state as State), title: undefined };
+      store.put(file({ body: body('Four.') }));
+      await settle();
+      expect(await copy()).toBe('0:00 Four.');
+      expect((await save()).name).toBe('A talk - 字幕.md');
+    });
+
+    it('keeps the title through an advertisement', async () => {
+      await startOpen([file()]);
+      state = { ...(state as State), videoId: OTHER, title: 'Buy this' };
+      player().classList.add('ad-showing');
+      await settle();
+      const { name, text } = await save();
+      expect(name).toBe('A talk - 字幕.md');
+      expect(text).toContain(VIDEO);
+    });
+
+    it('never has the title of another video', async () => {
+      const { store } = await startOpen([file()]);
+      (window as unknown as HappyWindow).happyDOM.setURL(
+        `https://www.youtube.com/watch?v=${OTHER}`,
+      );
+      state = { ...(state as State), videoId: OTHER, title: undefined };
+      store.put(file({ videoId: OTHER }));
+      await playTo(1);
+      const { name, text } = await save();
+      expect(name).toBe(`${OTHER} - 字幕.md`);
+      expect(text).toContain(`# ${OTHER}\n\n<https://www.youtube.com/watch?v=${OTHER}>`);
+    });
+
+    it.each([
+      ['copy', () => copy()],
+      ['export', () => save()],
+    ])('closes on %s once the extension is gone', async (_name, act) => {
+      await startOpen([file()]);
+      alive = false;
+      await act();
+      expect(host()).toBeNull();
+      expect(writeText).not.toHaveBeenCalled();
+      expect(saved).toEqual([]);
+    });
+  });
+
   describe('the article', () => {
     const engines = (...ids: Engine[]): EngineOptions => ({
       configured: config.translation.engine,
@@ -1498,6 +1666,88 @@ describe('the transcript', () => {
       await asked[0]?.finish({ status: 'error', error: error('internal/context-invalidated') });
       expect(host()).toBeNull();
       expect(articlePort.dispose).toHaveBeenCalledOnce();
+    });
+
+    describe('taken along', () => {
+      it('has the paragraphs, and says how far it goes while there is more to come', async () => {
+        const { asked } = await write();
+        await asked[1]?.answer();
+        expect(foot()).toBe('正在翻译 33%停止');
+        // What came early is not there yet.
+        expect(shownTool('复制全文')).toBe(false);
+        await asked[0]?.answer();
+        const copied = await copy();
+        expect(copied).toMatch(/^T:Line 0\. T:Line 1\./);
+        expect(copied).toMatch(/T:Line 39\.\n\n已译 66%$/);
+        expect(copied).not.toMatch(/\d:\d\d/);
+        await asked[2]?.answer();
+        expect(foot()).toBeUndefined();
+        expect(await copy()).toMatch(/T:Line 59\.$/);
+        const { name, text } = await save();
+        expect(name).toBe('A talk - 文章.md');
+        // Eight sentences a paragraph, five seconds each.
+        expect(text).toContain('&t=40s) T:Line 8. ');
+        expect(text).toMatch(
+          /^# A talk\n\n<https:\/\/www\.youtube\.com\/watch\?v=AAAAAAAAAAA>\n\n\[0:00\]\(\S+&t=0s\) T:Line 0\. /,
+        );
+      });
+
+      /** Answers the first request, `change` saying what is different. */
+      async function answerWith(
+        request: Awaited<ReturnType<typeof write>>['asked'][number] | undefined,
+        change: (index: number) => string | undefined,
+      ) {
+        for (const [i, id] of (request?.ids ?? []).entries()) {
+          const said = change(i) ?? `第${i}句。`;
+          request?.chunk({ id, text: said, disposition: 'translated', cached: false });
+        }
+        await request?.finish({ status: 'done', data: {} as TranslateDone });
+      }
+
+      it('goes by where it ends, not by the sentences: filler is left out', async () => {
+        const { asked } = await write();
+        await answerWith(asked[0], (i) => (i === 5 ? '…' : undefined));
+        const copied = await copy();
+        expect(copied).not.toContain('…');
+        expect(copied).toMatch(/第19句。\n\n已译 33%$/);
+      });
+
+      it('goes by what there is to read, not by what came early', async () => {
+        const { asked } = await write();
+        await asked[0]?.answer();
+        await asked[2]?.answer();
+        expect(foot()).toBe('正在翻译 66%停止');
+        expect(await copy()).toMatch(/T:Line 19\.\n\n已译 33%$/);
+      });
+
+      it('is all of it when done, though it ends with filler and a sound', async () => {
+        const texts = ['One.', 'Two.', 'Uh.', '[Applause]'];
+        const { asked } = await openArticle([file({ body: body(...texts) })]);
+        await clickOn('.e button');
+        await answerWith(asked[0], (i) => (i === 2 ? '…' : undefined));
+        expect(foot()).toBeUndefined();
+        expect(await copy()).toBe('第0句。第1句。');
+      });
+
+      it('never says that all of it is part of it', async () => {
+        const { asked } = await openArticle([file()]);
+        await clickOn('.e button');
+        // The same twice in a row: shown, and asked for again.
+        await answerWith(asked[0], () => '这一句和上一句说的一模一样。');
+        expect(asked).toHaveLength(2);
+        expect(foot()).toBe('正在翻译 0%停止');
+        expect(await copy()).toBe('这一句和上一句说的一模一样。'.repeat(3));
+      });
+
+      it('says nothing of that after one block was asked for again', async () => {
+        const { asked } = await openArticle([file()]);
+        await clickOn('.e button');
+        await asked[0]?.fail(error('provider/content-blocked'));
+        expect(foot()).toBeUndefined();
+        await clickOn('[data-retry]');
+        expect(asked).toHaveLength(2);
+        expect(await copy()).toBe('One. Two. Three.');
+      });
     });
   });
 });
