@@ -9,13 +9,18 @@ import type { TranslateChunk, TranslateDone, TranslateRequest } from '@/lib/mess
 // Loaded on demand by youtube.content.ts, under the limits written in input-runtime.ts:
 // evaluating this file only registers the factory.
 
+/** Connects on the first request, not here. */
+const connect = () =>
+  createPortClient<TranslateRequest, TranslateChunk, TranslateDone>(() =>
+    browser.runtime.connect({ name: TRANSLATE_PORT_NAME }),
+  );
+
 const createRuntime: CaptionsRuntimeFactory = (deps) =>
   createCaptionsSession({
     deps,
-    // Connects on the first request, not here.
-    port: createPortClient<TranslateRequest, TranslateChunk, TranslateDone>(() =>
-      browser.runtime.connect({ name: TRANSLATE_PORT_NAME }),
-    ),
+    port: connect(),
+    // The background takes turns between ports: an article cannot hold up the captions.
+    articlePort: connect(),
     env: { win: window },
   });
 

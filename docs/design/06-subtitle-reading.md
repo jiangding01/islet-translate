@@ -1,6 +1,6 @@
 # 字幕阅读与文章模式
 
-状态：字幕列表已实现（#156），文章模式与导出未做。现行方案是[字幕列表与文章精翻](../plans/subtitle-article.md)，与本文冲突时以它为准：打开列表不暂停视频，也不移动播放器；译到哪由滚动位置决定；文章逐句翻译并标出分段，一块最多 20 句。输入来自 [YouTube 字幕](05-youtube-subtitles.md) 的当前视频 cue；普通翻译依赖 [01](01-translation-core.md)，账户状态依赖 [09](09-account-and-services.md)，会话与消息遵循 [13](13-protocols-and-data.md)。文章服务契约需独立实现和验证，旧服务可用性未知。
+状态：字幕列表（#156）与文章（#158）已实现，导出未做。现行方案是[字幕列表与文章精翻](../plans/subtitle-article.md)与 [AI 文章](../plans/subtitle-article-pr2.md)，与本文冲突时以它为准：打开列表不暂停视频，也不移动播放器；译到哪由滚动位置决定；文章逐句翻译并标出分段，一块最多 20 句。输入来自 [YouTube 字幕](05-youtube-subtitles.md) 的当前视频 cue；普通翻译依赖 [01](01-translation-core.md)，账户状态依赖 [09](09-account-and-services.md)，会话与消息遵循 [13](13-protocols-and-data.md)。文章服务契约需独立实现和验证，旧服务可用性未知。
 
 ## 目标与职责
 

@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type CaptionsPanel, createCaptionsPanel, formatTime, type PanelView } from './panel';
+import type { ArticleGap, ArticlePart } from './article';
+import { formatTime } from './format-time';
+import { type CaptionsPanel, createCaptionsPanel, type PanelView } from './panel';
 import type { Sentence } from './sentences';
-import { layOut } from './test-utils';
+import { error, layOut } from './test-utils';
 
 // The transcript by itself. happy-dom lays nothing out: every line is given 50 px, the list 200.
 
@@ -13,7 +15,15 @@ const lines = (count: number, every = 5000): Sentence[] =>
     text: `s${i}`,
     plain: false,
   }));
-const events = { onJump: vi.fn(), onSettled: vi.fn(), onRetry: vi.fn(), onClose: vi.fn() };
+const events = {
+  onJump: vi.fn(),
+  onSettled: vi.fn(),
+  onRetry: vi.fn(),
+  onTab: vi.fn(),
+  onArticle: vi.fn(),
+  onRetryBlock: vi.fn(),
+  onClose: vi.fn(),
+};
 let panel: CaptionsPanel;
 let sentences: Sentence[];
 let restore: () => void;
@@ -410,5 +420,218 @@ describe('its place', () => {
     panel.update(view({ dark: true }));
     expect(host()?.style.display).toBe('block');
     expect(find('.p').classList.contains('k')).toBe(true);
+  });
+});
+
+describe('the article', () => {
+  const words = (from: number, count: number, change = (text: string) => text): ArticlePart => ({
+    sentences: Array.from({ length: count }, (_, i) => ({
+      index: from + i,
+      text: change(`第 ${from + i} 句。`),
+      missing: false,
+    })),
+  });
+  const gap = (block: number, missing: number): ArticleGap => ({
+    block,
+    missing,
+    problem: { ...error('provider/unauthorized'), userMessage: '密钥无效' },
+  });
+  const tab = (name: string) => find<HTMLButtonElement>(`#${name}`);
+  const text = () => find('.t');
+  const times = () => [...text().querySelectorAll<HTMLButtonElement>('.m')];
+  const span = (index: number) => text().querySelector<HTMLElement>(`.s[data-i="${index}"]`);
+  const foot = () => find('.f');
+  const withParts = (...parts: ArticlePart[]) => ({ article: { text: { parts } } });
+  function openArticle(change: Partial<PanelView> = {}) {
+    open({ article: {}, ...change });
+    tab('article').click();
+  }
+  const select = (node: Node | null | undefined) => {
+    const selection = { type: node ? 'Range' : 'None', anchorNode: node };
+    Object.defineProperty(root(), 'getSelection', { value: () => selection, configurable: true });
+  };
+
+  it('has a tab only when there can be one, and is there again for the next video', () => {
+    const isShown = (selector: string) => getComputedStyle(find(selector)).display !== 'none';
+    open();
+    expect([isShown('[role=tablist]'), isShown('.h span')]).toEqual([false, true]);
+    panel.update(view({ article: {} }));
+    expect([isShown('[role=tablist]'), isShown('.h span')]).toEqual([true, false]);
+    tab('article').click();
+    expect(events.onTab).toHaveBeenCalledOnce();
+    expect([panel.tab(), list().hidden]).toEqual(['article', true]);
+    expect(tab('article').getAttribute('aria-selected')).toBe('true');
+    expect(panel.range()).toBeUndefined();
+    panel.update(view());
+    expect([panel.tab(), list().hidden]).toEqual(['captions', false]);
+    panel.update(view({ article: {} }));
+    expect(panel.tab()).toBe('article');
+  });
+
+  it('says what will happen before anything does', () => {
+    openArticle();
+    const button = find<HTMLButtonElement>('.e button');
+    expect([find('.e').hidden, button.hidden, text().hidden]).toEqual([false, true, true]);
+    panel.update(view({ article: { intro: { text: '用 X', action: 'start' } } }));
+    expect([find('.e span').textContent, button.textContent]).toEqual(['用 X', '开始']);
+    button.click();
+    expect(events.onArticle).toHaveBeenCalledWith('start');
+  });
+
+  it('puts the sentences in paragraphs, each a way into the video', () => {
+    openArticle(withParts(words(0, 2), words(4, 1)));
+    expect(times().map((time) => time.textContent)).toEqual(['0:00', '0:20']);
+    expect([...text().querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      '第 0 句。第 1 句。',
+      '第 4 句。',
+    ]);
+    span(1)?.click();
+    times()[1]?.click();
+    expect(events.onJump.mock.calls).toEqual([[1], [4]]);
+    select(span(1)?.firstChild);
+    span(1)?.click();
+    expect(events.onJump).toHaveBeenCalledTimes(2);
+  });
+
+  it('parts Latin sentences with a space, and takes text for text', () => {
+    const sentences = ['One.', '<b>Two.</b>'].map((text, index) => ({
+      index,
+      text,
+      missing: index === 1,
+    }));
+    openArticle(withParts({ sentences }));
+    expect(text().querySelector('p')?.textContent).toBe('One. <b>Two.</b>');
+    expect([span(0)?.lang, span(1)?.lang]).toEqual(['zh-CN', 'en']);
+  });
+
+  it('says how many did not come, and why', () => {
+    openArticle(withParts(words(0, 2), gap(1, 2)));
+    expect(text().querySelector('.q span')?.textContent).toBe('有 2 句没译出 · 密钥无效');
+    text().querySelector<HTMLElement>('.q button')?.click();
+    expect(events.onRetryBlock).toHaveBeenCalledWith(1);
+    expect(events.onJump).not.toHaveBeenCalled();
+  });
+
+  it('marks the sentence being spoken without going there, except when it comes in front', () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollTo');
+    open({ ...withParts(words(0, 9)), current: 3 });
+    scroll.mockClear();
+    tab('article').click();
+    expect(scroll.mock.contexts).toEqual([text()]);
+    expect(span(3)?.getAttribute('aria-current')).toBe('true');
+    scroll.mockClear();
+    panel.update(view({ ...withParts(words(0, 9)), current: 4 }));
+    expect(scroll).not.toHaveBeenCalled();
+    expect(span(3)?.hasAttribute('aria-current')).toBe(false);
+    // The captions went on meanwhile.
+    panel.update(view({ article: {}, current: 20 }));
+    tab('captions').click();
+    expect(list().scrollTop).toBe(20 * 50 - 200 / 3);
+  });
+
+  it('keeps what did not change, and the focus in what did', () => {
+    openArticle(withParts(words(0, 2), words(2, 2)));
+    const [before, growing] = [span(0), span(3)];
+    panel.focus();
+    key('ArrowDown');
+    const button = times()[1];
+    expect(root().activeElement).toBe(button);
+    // The last paragraph goes on, and then ends earlier after all.
+    panel.update(view(withParts(words(0, 2), words(2, 5))));
+    expect([span(0), span(3)]).toEqual([before, growing]);
+    expect(text().textContent).toContain('第 3 句。第 4 句。');
+    panel.update(view({ ...withParts(words(0, 2), words(2, 3), words(5, 2)), current: 5 }));
+    expect([...text().querySelectorAll('p')].map((p) => p.children.length)).toEqual([2, 3, 2]);
+    expect(span(5)?.getAttribute('aria-current')).toBe('true');
+    expect([span(0), root().activeElement]).toEqual([before, button]);
+    expect(times().map(({ tabIndex }) => tabIndex)).toEqual([-1, 0, -1]);
+  });
+
+  it('hands the focus on when what had it is gone', () => {
+    openArticle(withParts(words(0, 2), gap(0, 1), words(2, 2)));
+    panel.focus();
+    key('End');
+    // Retried: the two paragraphs are one.
+    panel.update(view({ ...withParts(words(0, 4)), current: 3 }));
+    expect(root().activeElement).toBe(times()[0]);
+    expect(span(3)?.getAttribute('aria-current')).toBe('true');
+    // From the button of a line to the paragraph before it.
+    panel.update(view(withParts(words(0, 2), words(2, 2), gap(0, 1), words(20, 2))));
+    text().querySelector<HTMLElement>('.q button')?.focus();
+    panel.update(view(withParts(words(0, 2), words(2, 2), words(20, 2))));
+    expect(root().activeElement).toBe(times()[1]);
+    expect(times().map(({ tabIndex }) => tabIndex)).toEqual([-1, 0, -1]);
+  });
+
+  it('puts what comes late where it belongs', () => {
+    openArticle(withParts(words(0, 2), words(6, 2)));
+    const late = span(6);
+    panel.update(view(withParts(words(0, 2), gap(0, 1), words(3, 3), words(6, 2))));
+    expect([...text().children].map((box) => box.textContent?.slice(0, 5))).toEqual([
+      '0:00第',
+      '有 1 句',
+      '0:15第',
+      '0:30第',
+    ]);
+    expect(span(6)).toBe(late);
+  });
+
+  it('waits with a change while words are selected, not with what goes on at the end', () => {
+    openArticle(withParts(words(0, 2)));
+    select(span(0)?.firstChild);
+    panel.update(view(withParts(words(0, 3), words(5, 1))));
+    expect([span(2)?.textContent, span(5)?.textContent]).toEqual(['第 2 句。', '第 5 句。']);
+    const change = (words: string) => words.replace('句', '行');
+    panel.update(view(withParts(words(0, 3, change), words(5, 1))));
+    expect(span(0)?.textContent).toBe('第 0 句。');
+    select(undefined);
+    document.dispatchEvent(new Event('selectionchange'));
+    expect(span(0)?.textContent).toBe('第 0 行。');
+  });
+
+  it('is where the reader left it when it is opened again, and at its top for another', () => {
+    openArticle(withParts(words(0, 30)));
+    const element = text();
+    element.scrollTop = 700;
+    panel.close();
+    // As a browser does, and happy-dom does not.
+    element.scrollTop = 0;
+    open({ ...withParts(words(0, 30)) });
+    expect(text().scrollTop).toBe(700);
+    sentences = lines(10);
+    panel.update(view(withParts(words(0, 2))));
+    expect(text().scrollTop).toBe(0);
+  });
+
+  it('is one stop for Tab; its tabs go by arrow', () => {
+    openArticle(withParts(words(0, 1), words(1, 1), words(2, 1)));
+    panel.focus();
+    key('End');
+    expect(times().map(({ tabIndex }) => tabIndex)).toEqual([-1, -1, 0]);
+    key('ArrowUp');
+    expect(root().activeElement).toBe(times()[1]);
+    tab('article').focus();
+    key('ArrowLeft');
+    expect([panel.tab(), root().activeElement]).toEqual(['captions', tab('captions')]);
+    expect([tab('captions').tabIndex, tab('article').tabIndex]).toEqual([0, -1]);
+  });
+
+  it('tells how far it is at the foot, and reads out only what went wrong', () => {
+    const note = { text: '正在翻译 40%', action: 'stop' as const, isProblem: false };
+    openArticle({ article: { text: { parts: [] }, note }, problem: '字幕的' });
+    expect([foot().textContent, foot().getAttribute('aria-live')]).toEqual([
+      '正在翻译 40%停止',
+      'off',
+    ]);
+    foot().querySelector('button')?.click();
+    expect(events.onArticle).toHaveBeenCalledWith('stop');
+    const failed = { text: '失败', action: 'retry' as const, isProblem: true };
+    panel.update(view({ article: { text: { parts: [] }, note: failed }, problem: '字幕的' }));
+    expect([foot().textContent, foot().getAttribute('aria-live')]).toEqual(['失败重试', 'polite']);
+    // The captions have their own.
+    tab('captions').click();
+    expect(foot().textContent).toBe('字幕的重试');
+    foot().querySelector('button')?.click();
+    expect(events.onRetry).toHaveBeenCalledOnce();
   });
 });

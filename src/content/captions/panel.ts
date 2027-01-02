@@ -1,12 +1,14 @@
-import { message } from '../i18n';
+import { message, type NoArgKey } from '../i18n';
 import { keepTyping } from '../layer';
+import { type ArticleText, createArticleView } from './article-view';
 import type { Range } from './feed';
+import { formatTime } from './format-time';
 import type { Sentence } from './sentences';
 
 // The transcript: every sentence of the captions with its translation, beside the video
 // (docs/plans/subtitle-article.md). It shows what it is given and reports what the reader does;
 // what is translated, and when, is the session's business. Everything from the page is put in as
-// text, never as markup.
+// text, never as markup. Its second tab is the article (docs/plans/subtitle-article-pr2.md).
 
 /** Plain element and closed root, as the caption box (layer.ts says why). */
 const NAME = 'captions-list';
@@ -45,8 +47,12 @@ const CSS = `
 .p.d{border-width:1px 1px 0;border-radius:12px 12px 0 0}
 .p.k{color-scheme:dark;--bg:oklch(.2 .007 70);--line:oklch(.31 .01 70);--tx:oklch(.94 .008 80);--mu:oklch(.72 .012 75);--hv:oklch(.25 .008 70);--ac:oklch(.82 .15 78);--ai:oklch(.84 .14 78);--as:oklch(.29 .05 72);--wa:oklch(.76 .14 32);--ws:oklch(.27 .04 32);--sk:oklch(.28 .008 70)}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
-button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px;border-radius:6px}
+button:focus-visible,[role=tab]:focus-visible{outline:2px solid var(--ai);outline-offset:-2px;border-radius:6px}
 .h{display:flex;align-items:center;justify-content:space-between;flex:none;height:44px;padding:0 8px 0 16px;border-bottom:1px solid var(--line);font-weight:600}
+.h div{display:flex;gap:16px;align-self:stretch}
+.h [role=tab]{position:relative;color:var(--mu);font-weight:600}
+.h [role=tab]:hover,.h [aria-selected=true]{color:var(--tx)}
+.h [aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ac)}
 .x{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--mu)}
 .x:hover{background:var(--hv);color:var(--tx)}
 .l{flex:1;min-height:0;position:relative;overflow-y:auto;overscroll-behavior:contain;padding:8px 0}
@@ -60,17 +66,43 @@ button:focus-visible{outline:2px solid var(--ai);outline-offset:-2px;border-radi
 .o{font-size:13px;line-height:20px;color:var(--mu)}
 .a .o{font-size:14px;line-height:22px;color:var(--tx)}
 .w .b::after{content:"";display:block;width:62%;height:8px;margin:7px 0;border-radius:4px;background:var(--sk)}
-.e{flex:1;display:flex;align-items:center;justify-content:center;padding:32px;text-align:center;color:var(--mu)}
+.t{flex:1;min-height:0;position:relative;overflow-y:auto;overscroll-behavior:contain;padding:16px 20px 24px}
+.t .m{display:block;width:auto}
+.t p{margin:0 0 20px;font-size:17px;line-height:1.65;overflow-wrap:anywhere}
+.s{cursor:pointer;border-radius:3px}
+.s:hover{background:var(--hv)}
+.s[aria-current]{background:var(--as)}
+.u{color:var(--mu)}
+.q{display:flex;align-items:center;gap:12px;margin:0 0 20px;padding:6px 6px 6px 12px;border-radius:8px;background:var(--ws);color:var(--wa);font-size:13px;line-height:20px}
+.q span,.f span{flex:1}
+.q button,.f button{height:28px;padding:0 12px;border-radius:8px;font-weight:600;white-space:nowrap}
+.q button:hover,.f button:hover{background:rgba(128,128,128,.16)}
+.e{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:32px;text-align:center;color:var(--mu)}
+.e span{text-wrap:balance}
+.e button{height:36px;padding:0 20px;border-radius:10px;background:var(--ac);color:oklch(.22 .012 70);font-weight:600}
+.e button:hover{filter:brightness(1.05)}
+.e button:focus-visible{border-radius:10px;outline-offset:2px}
 .c{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);height:32px;padding:0 14px;border-radius:16px;background:var(--tx);color:var(--bg);font-size:13px;white-space:nowrap;box-shadow:0 4px 14px -4px rgba(0,0,0,.35)}
 .c:focus-visible{border-radius:16px;outline-offset:2px}
 .f{flex:none;display:flex;align-items:center;gap:12px;padding:10px 8px 10px 16px;background:var(--ws);color:var(--wa);font-size:13px;line-height:20px}
-.f span{flex:1}
-.f button{height:28px;padding:0 12px;border-radius:8px;font-weight:600}
-.f button:hover{background:rgba(128,128,128,.16)}
-[hidden]{display:none}
+.f.n{background:var(--hv);color:var(--mu)}
+.f.n button{color:var(--tx)}
+[hidden]{display:none!important}
 @media (prefers-reduced-motion:no-preference){.p{animation:i 180ms cubic-bezier(.2,0,0,1)}}
 @keyframes i{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
 `;
+
+export type Tab = 'captions' | 'article';
+/** What the reader can have done about the article. */
+export type ArticleAction = 'start' | 'stop' | 'resume' | 'retry' | 'setUp' | 'reload';
+
+export interface ArticlePanel {
+  /** Before it is started: what would happen, or why it cannot. Empty while that is not known. */
+  intro?: { text: string; action?: ArticleAction };
+  text?: Pick<ArticleText, 'parts'>;
+  /** The line at the foot. */
+  note?: { text: string; action: ArticleAction; isProblem: boolean };
+}
 
 export interface PanelView {
   /** The same array again keeps the rows, and with them the place in the list. */
@@ -86,6 +118,8 @@ export interface PanelView {
   /** The sentence being spoken, or the last one; absent leaves the mark where it is. */
   current?: number;
   problem?: string;
+  /** Absent: there is no such tab. */
+  article?: ArticlePanel;
   dark: boolean;
   /** Something is in full screen: out of sight, and back after it. */
   covered: boolean;
@@ -96,6 +130,10 @@ export interface PanelEvents {
   /** The list stands still on other lines than before. */
   onSettled(): void;
   onRetry(): void;
+  /** Another tab is in front. */
+  onTab(): void;
+  onArticle(action: ArticleAction): void;
+  onRetryBlock(block: number): void;
   onClose(): void;
 }
 
@@ -106,6 +144,8 @@ export interface CaptionsPanel {
   focus(): void;
   close(): void;
   isOpen(): boolean;
+  /** What is in front. The reader's choice is kept for the next video that has an article. */
+  tab(): Tab;
   update(view: PanelView): void;
   /** Takes its place beside the player, which may have changed its size. */
   place(player: Element | undefined): void;
@@ -121,14 +161,14 @@ interface Row {
   translation: HTMLElement;
 }
 
-export function formatTime(ms: number): string {
-  const seconds = Math.floor(ms / 1000);
-  const two = (value: number) => String(value).padStart(2, '0');
-  const minutes = Math.floor(seconds / 60);
-  return minutes < 60
-    ? `${minutes}:${two(seconds % 60)}`
-    : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(seconds % 60)}`;
-}
+const ACTIONS = {
+  start: 'captions.articleStart',
+  stop: 'captions.articleStop',
+  resume: 'captions.articleResume',
+  retry: 'captions.retry',
+  setUp: 'captions.articleSetUp',
+  reload: 'captions.retry',
+} as const satisfies Record<ArticleAction, NoArgKey>;
 
 export function createCaptionsPanel(
   doc: Document,
@@ -146,6 +186,19 @@ export function createCaptionsPanel(
   let stop = -1;
   let following = true;
   let settling: number | undefined;
+  let chosen: Tab = 'captions';
+  /** What is in front: without an article, the captions whatever was chosen. */
+  let front: Tab = 'captions';
+  let last: PanelView | undefined;
+  /** How far down the article was when the panel closed: outside the page it forgets. */
+  let read = 0;
+  let introAction: ArticleAction | undefined;
+  let noteAction: ArticleAction | undefined;
+  const article = createArticleView(doc, {
+    onJump: events.onJump,
+    onRetry: events.onRetryBlock,
+    isSelected: () => selectedIn(article.element) !== undefined,
+  });
 
   function make() {
     const host = doc.createElement('div');
@@ -173,18 +226,44 @@ export function createCaptionsPanel(
     panel.setAttribute('role', 'complementary');
     panel.setAttribute('aria-label', message('captions.list'));
     const head = add(panel, 'div', 'h');
-    add(head, 'span').textContent = message('captions.list');
+    const title = add(head, 'span');
+    title.textContent = message('captions.list');
+    const bar = add(head, 'div');
+    bar.setAttribute('role', 'tablist');
+    bar.hidden = true;
+    const tabs = {} as Record<Tab, HTMLButtonElement>;
+    for (const [name, label] of [
+      ['captions', message('captions.list')],
+      ['article', message('captions.article')],
+    ] as const) {
+      tabs[name] = button(bar, '', label, () => choose(name));
+      tabs[name].setAttribute('role', 'tab');
+      tabs[name].id = name;
+    }
     const close = button(head, 'x', '✕', closePanel);
     close.title = message('captions.close');
     close.setAttribute('aria-label', close.title);
     const list = add(panel, 'div', 'l');
+    panel.append(article.element);
+    for (const [name, element] of [
+      ['captions', list],
+      ['article', article.element],
+    ] as const) {
+      element.setAttribute('role', 'tabpanel');
+      element.setAttribute('aria-labelledby', name);
+    }
     const empty = add(panel, 'div', 'e');
+    const words = add(empty, 'span');
+    const begin = button(empty, '', '', () => introAction && events.onArticle(introAction));
     const back = button(panel, 'c', `↓ ${message('captions.toCurrent')}`, follow);
     back.hidden = true;
     const foot = add(panel, 'div', 'f');
     foot.setAttribute('role', 'status');
     const problem = add(foot, 'span');
-    button(foot, '', message('captions.retry'), events.onRetry);
+    const act = button(foot, '', message('captions.retry'), () => {
+      if (noteAction) events.onArticle(noteAction);
+      else events.onRetry();
+    });
 
     list.addEventListener('click', onClick);
     // The button itself says no more than the time.
@@ -206,8 +285,38 @@ export function createCaptionsPanel(
     });
     panel.addEventListener('keydown', onKey);
     keepTyping(shadow);
-    return { host, shadow, panel, close, list, empty, back, foot, problem };
+    return {
+      host,
+      shadow,
+      panel,
+      title,
+      bar,
+      tabs,
+      close,
+      list,
+      empty,
+      words,
+      begin,
+      back,
+      foot,
+      problem,
+      act,
+    };
   }
+
+  // ------------------------------------------------------------ the tabs
+
+  function choose(tab: Tab) {
+    if (tab === front) return;
+    chosen = tab;
+    if (last) show(last);
+    if (tab === 'article') article.reveal();
+    events.onTab();
+  }
+
+  const setText = (element: HTMLElement, text: string) => {
+    if (element.textContent !== text) element.textContent = text;
+  };
 
   // ------------------------------------------------------------ the lines
 
@@ -269,7 +378,7 @@ export function createCaptionsPanel(
     rows[current]?.element.setAttribute('aria-current', 'true');
     if (!isInList()) setStop(Math.max(0, index));
     showBack();
-    if (following) toCurrent(true);
+    if (following && front === 'captions') toCurrent(true);
   }
 
   // ------------------------------------------------------------ the place in the list
@@ -277,18 +386,20 @@ export function createCaptionsPanel(
   const isInList = () => !!made?.list.contains(made.shadow.activeElement);
 
   /** Words of ours that are selected: about to be copied, perhaps. */
-  function selected(): Selection | undefined {
+  const selected = () => (made ? selectedIn(made.list) : undefined);
+
+  function selectedIn(element: HTMLElement): Selection | undefined {
     if (!made) return undefined;
     // Not in the standard, and the only way into a closed root.
     const { getSelection } = made.shadow as ShadowRoot & { getSelection?(): Selection | null };
     const selection = getSelection?.call(made.shadow);
-    const isOurs = selection?.type === 'Range' && made.list.contains(selection.anchorNode);
+    const isOurs = selection?.type === 'Range' && element.contains(selection.anchorNode);
     return isOurs ? selection : undefined;
   }
 
   /** The way back, once there is somewhere to go back to. */
   function showBack() {
-    if (made) made.back.hidden = following || current < 0;
+    if (made) made.back.hidden = following || current < 0 || front !== 'captions';
   }
 
   function unfollow() {
@@ -316,6 +427,11 @@ export function createCaptionsPanel(
 
   /** The list keeps its place: away from the current line, on the first one on view. */
   function focus() {
+    if (front === 'article') {
+      if (article.focus()) return;
+      const button = made?.begin.hidden === false ? made.begin : made?.tabs.article;
+      return button?.focus();
+    }
     const index = following || !made ? current : lineAt(made.list.scrollTop);
     if (rows[index]) focusLine(index);
     else made?.close.focus();
@@ -376,7 +492,15 @@ export function createCaptionsPanel(
       event.preventDefault();
       return closePanel();
     }
-    if (!isInList() || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (made?.bar.contains(made.shadow.activeElement)) {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      choose(front === 'article' ? 'captions' : 'article');
+      return made.tabs[front].focus();
+    }
+    if (front === 'article' && article.onKey(event.key)) return event.preventDefault();
+    if (!isInList()) return;
     if (event.key === 'PageUp' || event.key === 'PageDown') return unfollow();
     const to = {
       ArrowDown: stop + 1,
@@ -397,6 +521,7 @@ export function createCaptionsPanel(
     const focused = made.shadow.activeElement !== null;
     win.clearTimeout(settling);
     settling = undefined;
+    if (!article.element.hidden) read = article.element.scrollTop;
     made.host.remove();
     if (focused) opener?.focus();
     events.onClose();
@@ -423,6 +548,83 @@ export function createCaptionsPanel(
     made.host.style.setProperty('bottom', `${Math.round(bottom)}px`, 'important');
   }
 
+  function show(view: PanelView) {
+    if (!made) return;
+    last = view;
+    const { host, panel, list } = made;
+    const { sentences } = view;
+    const focused = hasFocus();
+    // Out of sight, the list could not go with playback.
+    let behind = host.style.display === 'none' && !view.covered;
+    host.style.setProperty('display', view.covered ? 'none' : 'block', 'important');
+    panel.classList.toggle('k', view.dark);
+    const before = front;
+    front = view.article && chosen === 'article' ? 'article' : 'captions';
+    behind ||= before !== front;
+    if (sentences !== shown) {
+      shown = sentences;
+      current = -1;
+      stop = -1;
+      following = true;
+      behind = true;
+      list.replaceChildren(build(sentences ?? [], view.lang, view.target));
+      list.classList.toggle('g', (sentences?.at(-1)?.start ?? 0) >= HOUR_MS);
+      setStop(0);
+      list.scrollTop = 0;
+    }
+    showTabs(view);
+    showBack();
+    fill(view);
+    article.update(
+      sentences &&
+        view.article?.text && {
+          sentences,
+          parts: view.article.text.parts,
+          lang: view.lang,
+          target: view.target,
+          current: view.current,
+        },
+    );
+    if (view.current !== undefined) {
+      // No gliding down from the top of the list.
+      behind ||= current < 0;
+      mark(view.current);
+    }
+    if (behind && following && front === 'captions') toCurrent(false);
+    if (focused) keepFocus();
+  }
+
+  /** What is in front, and what stands in for it while there is nothing. */
+  function showTabs(view: PanelView) {
+    if (!made) return;
+    const { title, bar, tabs, list, empty, words, begin, foot, problem, act } = made;
+    title.hidden = !!view.article;
+    bar.hidden = !view.article;
+    for (const name of ['captions', 'article'] as const) {
+      tabs[name].setAttribute('aria-selected', String(name === front));
+      tabs[name].tabIndex = name === front ? 0 : -1;
+    }
+    const isArticle = front === 'article';
+    const { intro, text, note } = (isArticle && view.article) || {};
+    list.hidden = isArticle || !view.sentences;
+    article.element.hidden = !isArticle || !text;
+    empty.hidden = isArticle ? !!text : !!view.sentences;
+    const nothing = message(view.loading ? 'captions.listLoading' : 'captions.listEmpty');
+    setText(words, isArticle ? (intro?.text ?? '') : nothing);
+    introAction = intro?.action;
+    begin.hidden = !introAction;
+    if (introAction) setText(begin, message(ACTIONS[introAction]));
+    noteAction = note?.action;
+    const isProblem = isArticle ? !!note?.isProblem : true;
+    // Progress is not read out every few seconds; what went wrong is.
+    foot.setAttribute('aria-live', isProblem ? 'polite' : 'off');
+    foot.classList.toggle('n', !isProblem);
+    const trouble = (isArticle ? note?.text : view.problem) ?? '';
+    setText(problem, trouble);
+    setText(act, message(ACTIONS[noteAction ?? 'retry']));
+    foot.hidden = !trouble;
+  }
+
   return {
     open(player, from) {
       made ??= make();
@@ -430,6 +632,7 @@ export function createCaptionsPanel(
       place(player);
       // Not in <body>: its z-index counts against YouTube's own only out here.
       doc.documentElement.append(made.host);
+      article.element.scrollTop = read;
       following = true;
       showBack();
       toCurrent(false);
@@ -437,47 +640,13 @@ export function createCaptionsPanel(
     focus,
     close: closePanel,
     isOpen,
-    update(view) {
-      if (!made) return;
-      const { host, panel, list, empty, foot, problem } = made;
-      const { sentences } = view;
-      const focused = hasFocus();
-      // Out of sight, the list could not go with playback.
-      let behind = host.style.display === 'none' && !view.covered;
-      host.style.setProperty('display', view.covered ? 'none' : 'block', 'important');
-      panel.classList.toggle('k', view.dark);
-      if (sentences !== shown) {
-        shown = sentences;
-        current = -1;
-        stop = -1;
-        following = true;
-        showBack();
-        behind = true;
-        list.replaceChildren(build(sentences ?? [], view.lang, view.target));
-        list.classList.toggle('g', (sentences?.at(-1)?.start ?? 0) >= HOUR_MS);
-        setStop(0);
-        list.scrollTop = 0;
-      }
-      list.hidden = !sentences;
-      empty.hidden = !!sentences;
-      const text = message(view.loading ? 'captions.listLoading' : 'captions.listEmpty');
-      if (empty.textContent !== text) empty.textContent = text;
-      fill(view);
-      if (view.current !== undefined) {
-        // No gliding down from the top of the list.
-        behind ||= current < 0;
-        mark(view.current);
-      }
-      if (behind && following) toCurrent(false);
-      const trouble = view.problem ?? '';
-      if (problem.textContent !== trouble) problem.textContent = trouble;
-      foot.hidden = !trouble;
-      if (focused) keepFocus();
-    },
+    tab: () => front,
+    update: show,
     place,
     follow,
     range() {
       if (!made || !isOpen() || settling !== undefined || rows.length === 0) return undefined;
+      if (front !== 'captions') return undefined;
       const { scrollTop, clientHeight } = made.list;
       if (clientHeight === 0) return undefined;
       const last = rows.length - 1;

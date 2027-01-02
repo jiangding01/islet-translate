@@ -705,3 +705,18 @@ captions:
   toCurrent: 回到当前
   close: 关闭
   retry: 重试
+  article: 文章
+  # $1：引擎名。$2：句数。$3：请求次数。
+  articleIntro: 用 $1 把字幕译成文章。$2 句，约 $3 次请求。
+  articleStart: 开始
+  # $1：百分比。
+  articleRunning: 正在翻译 $1%
+  articleWaiting: 请求太频繁，稍后自动继续
+  articleStop: 停止
+  # $1：百分比。
+  articlePaused: 已译 $1%
+  articleResume: 继续
+  # $1：句数。
+  articleMissing: 有 $1 句没译出
+  articleNeedsAi: 文章需要 AI 引擎
+  articleSetUp: 配置 AI 引擎

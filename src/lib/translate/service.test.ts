@@ -2315,3 +2315,175 @@ describe('translate service: polishing (task, M4-E2)', () => {
     expect(translated.byId.i0).toMatchObject({ text: 'Polished: the new floor.' });
   });
 });
+
+describe('translate service: articles (task)', () => {
+  const sentences = (count: number) =>
+    items(...Array.from({ length: count }, (_, i) => `Sentence number ${i} of the talk.`));
+  /** Without the source in it: an echo of that is never cached. */
+  const said = (text: string) => `这是演讲里的第${/\d+/.exec(text)?.[0]}句话。`;
+  /** As a model answers; `change` is what goes wrong with one item. */
+  const reply =
+    (change: (text: string, i: number) => string = (text) => said(text)): Handler =>
+    (texts) =>
+      openaiReply(texts.map((text, i) => ({ i, t: change(text, i) })));
+
+  function writing(overrides: Partial<TranslateServiceDeps> = {}) {
+    const harness = setup(overrides);
+    harness.config.translation.engine = 'openai';
+    harness.providers.handlers.openai = reply();
+    const ask = (wanted = sentences(20), more: Partial<TranslateRequest> = {}) =>
+      harness.run({ items: wanted, source: 'en', task: 'article', live: true, ...more });
+    const users = () =>
+      (
+        harness.providers.fetch as unknown as { mock: { calls: [string, RequestInit][] } }
+      ).mock.calls.map(
+        ([, init]) =>
+          (JSON.parse(String(init.body)) as { messages: { content: string }[] }).messages[1]
+            ?.content ?? '',
+      );
+    return { ...harness, ask, users };
+  }
+
+  it('takes the task with a little context, and nothing that does not go with it', () => {
+    const base = { items: items('a', 'b'), task: 'article' as const };
+    expect(parseTranslateRequest({ ...base, context: ['x', ' \u200B '] })).toMatchObject({
+      task: 'article',
+      context: ['x'],
+    });
+    for (const more of [
+      { noCache: true },
+      { phonetic: true },
+      { redo: 'fresh' },
+      { items: items('a'), stream: true },
+      { context: 'x' },
+      { context: [1] },
+      { context: ['a', 'b', 'c', 'd'] },
+      { context: ['x'.repeat(1501)] },
+      { accept: 'yes' },
+    ]) {
+      expect(() => parseTranslateRequest({ ...base, ...more })).toThrow();
+    }
+    expect(() => parseTranslateRequest({ items: items('a'), context: ['x'] })).toThrow();
+    expect(() => parseTranslateRequest({ items: items('a'), accept: true })).toThrow();
+  });
+
+  it('is refused on a machine engine', async () => {
+    const { ask, providers } = writing();
+    const { outcome } = await ask(sentences(2), { engine: 'google' });
+    expect(outcome).toMatchObject({ error: { code: 'validation/invalid-payload' } });
+    expect(providers.calls).toHaveLength(0);
+  });
+
+  it('asks once for twenty sentences, terms or not, in their order', async () => {
+    const entry = (source: string, target: string): GlossaryEntry => ({
+      id: `term-${source}`,
+      source,
+      target,
+      lang: '',
+      caseSensitive: false,
+    });
+    const { ask, providers, users } = writing({
+      getGlossary: async () => [entry('number 3', '三号'), entry('absent', '无')],
+    });
+    const wanted = sentences(20);
+    const { outcome, byId } = await ask(wanted, { context: ['Before.'] });
+    expect(outcome).toEqual({ status: 'done', data: { total: 20, failed: 0 } });
+    expect(providers.sent).toEqual(wanted.map(({ text }) => text));
+    expect(users()).toHaveLength(1);
+    expect(users()[0]).toContain('["Before."]');
+    expect(users()[0]).toContain('三号');
+    expect(users()[0]).not.toContain('absent');
+    expect(byId.i3).toMatchObject({ disposition: 'translated' });
+  });
+
+  it('keeps the context out of the cache key', async () => {
+    const { ask, cache, providers } = writing();
+    await ask(sentences(5), { context: ['One.'] });
+    await cached(cache, 5);
+    const { chunks } = await ask(sentences(5), { context: ['Another.'] });
+    expect(chunks.every((chunk) => 'cached' in chunk && chunk.cached)).toBe(true);
+    expect(providers.calls).toHaveLength(1);
+  });
+
+  it.each([0, 4, 11, 19])(
+    'delivers only what was checked: item %i empty costs a few requests, none is revoked',
+    async (empty) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const { request, providers } = writing();
+      providers.handlers.openai = reply((text) =>
+        text.includes(`number ${empty} `) ? '' : said(text),
+      );
+      const handle = request({ items: sentences(20), source: 'en', task: 'article', live: true });
+      let over = false;
+      void handle.outcome.then(() => {
+        over = true;
+      });
+      for (let i = 0; i < 1000 && !over; i += 1) {
+        await flush();
+        vi.advanceTimersByTime(100);
+      }
+      const { chunks } = handle;
+      expect(chunks).toHaveLength(20);
+      expect(chunks.some((chunk) => 'revoked' in chunk)).toBe(false);
+      expect(chunks.filter((chunk) => 'error' in chunk)).toMatchObject([
+        { id: `i${empty}`, error: { code: 'validation/bad-response' } },
+      ]);
+      expect(providers.calls.length).toBeGreaterThan(1);
+      expect(providers.calls.length).toBeLessThanOrEqual(11);
+    },
+  );
+
+  it('asks once when an item is nothing but filler', async () => {
+    const { ask, providers } = writing();
+    providers.handlers.openai = reply((text, i) => (i === 4 ? '…' : said(text)));
+    const { byId } = await ask();
+    expect(byId.i4).toMatchObject({ text: '…' });
+    expect(providers.calls).toHaveLength(1);
+  });
+
+  it('caches nothing of an answer that may be one sentence off', async () => {
+    const { ask, cache, providers } = writing();
+    providers.handlers.openai = reply((text, i) =>
+      i === 3 || i === 4 ? '这两句的译文一模一样。' : said(text),
+    );
+    const first = await ask();
+    expect(first.byId.i4).toMatchObject({ text: '这两句的译文一模一样。' });
+    await flush();
+    expect((await cache.stats()).count).toBe(0);
+    providers.handlers.openai = reply();
+    const second = await ask();
+    expect(providers.calls).toHaveLength(2);
+    expect(second.byId.i4).toMatchObject({ text: '这是演讲里的第4句话。' });
+    await cached(cache, 20);
+  });
+
+  it('caches it all the same once the page takes it as it is', async () => {
+    const { ask, cache, providers } = writing();
+    providers.handlers.openai = reply((text, i) =>
+      i === 3 || i === 4 ? '这两句的译文一模一样。' : said(text),
+    );
+    await ask();
+    await ask(sentences(20), { accept: true });
+    await cached(cache, 20);
+    await ask();
+    expect(providers.calls).toHaveLength(2);
+  });
+
+  it('compares only sentences that stand in a row', async () => {
+    const { ask, cache, providers } = writing();
+    // The one in between is there already.
+    await ask([{ id: 'i1', text: 'Sentence number 1 of the talk.' }]);
+    await cached(cache, 1);
+    providers.handlers.openai = reply(() => '这两句的译文一模一样。');
+    await ask(sentences(3));
+    await cached(cache, 3);
+  });
+
+  it('never caches a mark without words', async () => {
+    const { ask, cache, providers } = writing();
+    providers.handlers.openai = reply((text, i) => (i === 1 ? '¶' : `¶${said(text)}`));
+    const { byId } = await ask(sentences(3));
+    expect(byId.i1).toMatchObject({ text: '¶' });
+    await cached(cache, 2);
+  });
+});

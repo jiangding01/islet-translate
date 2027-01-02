@@ -66,7 +66,8 @@
 | Chrome 本地翻译 | 用 Chrome 自带的翻译在本机翻译，网页文字不上传。先在设置 → 翻译服务里为每种语言下载语言包（约 80 MB），之后断网也能用。<br>Google 出错时，可以一键改用它翻译当前页面或当前卡片，不会自动切换。支持中（简繁）、英、日、韩互译，质量不如 Google 和 AI 引擎，不能润色；需要桌面版 Chrome 138 以上。 | <sub>示例图待补充</sub> |
 | YouTube 双语字幕 | 在 YouTube 开着 CC 看视频，原文下方就有译文，断开的半句会尽量合并成整句。<br>只翻译接下来约 1 分钟的内容，暂停或切到别的标签页就停。用默认引擎，AI 服务会消耗用量；点播放器里 CC 左边的「关闭双语字幕」按钮，或在设置 → 通用里关掉。<br>上传的字幕和自动生成的字幕都支持，直播和 Shorts 保持 YouTube 原样。 | <sub>示例图待补充</sub> |
 | YouTube 字幕列表 | 开着 CC 时，点播放器里的「打开字幕列表」按钮（在双语字幕按钮左边），视频右侧会逐句列出原文和译文，跟着播放走，点一句就跳过去。<br>只翻译看得到的几句和紧接着的一小段，滚到哪里译到哪里；暂停时、关掉双语字幕后也能用。同样用默认引擎，AI 服务会消耗用量。<br>也可以用键盘：↑↓ 移动，Enter 跳转，Esc 关闭。窗口较窄或用影院模式时，列表会盖住视频右侧一部分；全屏时自动收起。 | <sub>示例图待补充</sub> |
-| 隐私与密钥 | 密钥只保存在本机，页面只能看到末 4 位。<br>没有账户，也没有统计或追踪代码。网页文字只会发给你选择的翻译引擎；YouTube 字幕在开着 CC 或打开字幕列表时会发给默认引擎。<br>译文缓存保存在本机，超过 7 天的条目每天清理。 | |
+| YouTube 字幕文章 | 在字幕列表里切到「文章」，点「开始」，用 AI 把整份字幕译成分好段的文章。点任一句就跳回视频里的那个地方，没译出的句子显示原文，可以单独重试。<br>开始之前会写明用哪个引擎、有多少句、大约几次请求；10 分钟的视频约 8 次，随时可以停止，之后接着译剩下的。7 天内再打开，译过的不重复消耗用量。<br>需要配置一个 AI 引擎；默认引擎不是 AI 时，用第一个配置好的。 | <sub>示例图待补充</sub> |
+| 隐私与密钥 | 密钥只保存在本机，页面只能看到末 4 位。<br>没有账户，也没有统计或追踪代码。网页文字只会发给你选择的翻译引擎；YouTube 字幕在开着 CC 或打开字幕列表时会发给默认引擎，点「开始」生成文章时会整份发给写明的那个 AI 引擎。<br>译文缓存保存在本机，超过 7 天的条目每天清理。 | |
 
 <!-- 示例图：后续可在「示例」列补充截图或 GIF，放在 docs/assets/readme/ -->
 
@@ -285,7 +286,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   │   ├── input-runtime.ts     # 按需模块：按输入翻译快捷键或右键菜单时加载，装配输入翻译与润色
 │   │   ├── youtube-bridge.content.ts # 只在 YouTube：在页面环境里读取播放器收到的字幕
 │   │   ├── youtube.content.ts   # 只在 YouTube：暂存字幕，有字幕时才加载下面的模块
-│   │   ├── captions-runtime.ts  # 按需模块：装配 YouTube 双语字幕与字幕列表
+│   │   ├── captions-runtime.ts  # 按需模块：装配 YouTube 双语字幕、字幕列表与文章
 │   │   ├── popup/               # 工具栏面板
 │   │   └── options/             # 设置页：通用、翻译服务、翻译风格、术语库，以及首次安装的欢迎页
 │   ├── content/                 # 网页侧
@@ -314,7 +315,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   │   ├── viewport.ts          # 视口可见性与优先级
 │   │   ├── isle/                # 控制条（灵岛）：弹簧、外形几何、悬停意图、探测、Shadow DOM 宿主
 │   │   ├── palette/             # 指令台：指令注册表、按键、焦点交还、定位、Shadow DOM 宿主
-│   │   ├── captions/            # YouTube 字幕：截取、解析、断句、预翻译、字幕层、字幕列表、播放器按钮
+│   │   ├── captions/            # YouTube 字幕：截取、解析、断句、预翻译、字幕层、字幕列表、文章、播放器按钮
 │   │   ├── hold/                # 按住修饰键翻译单段：按键与指针的判断
 │   │   ├── input/               # 输入翻译与润色：目标输入框、写回与还原、气泡
 │   │   ├── paragraph/           # 单段重新翻译与换引擎：按钮与面板
@@ -322,6 +323,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 │   ├── components/              # 共享界面组件：Select 下拉、ProviderIcon
 │   ├── lib/
 │   │   ├── action-icon.ts       # 工具栏图标的状态小点
+│   │   ├── article-text.ts      # 文章译文的分段标记与错位检查
 │   │   ├── context-menu.ts      # 右键菜单入口
 │   │   ├── endpoint.ts          # 接口地址规整与主机权限判断
 │   │   ├── engine-view.ts       # 引擎列表与就绪判断（设置页和面板共用）
@@ -403,8 +405,8 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 | ✅ 已完成 | v0.9.0（GitHub Release）：单段重新翻译与换引擎、划词加入术语库 |
 | ✅ 已完成 | v0.10.0（GitHub Release）：单行标题翻译、YouTube 字幕整句翻译、中文译文排版 |
 | ✅ 已完成 | v0.11.0（GitHub Release）：划词卡片的词典释义、不再重复显示数字 |
-| ✅ 已完成 | YouTube 字幕列表：字幕文章精翻的第一步，随下一版发布 |
-| 之后 | 字幕文章精翻：用 AI 把字幕译成分段的文章、复制与导出 Markdown |
+| ✅ 已完成 | YouTube 字幕列表与文章：逐句对照、点句跳转，用 AI 把字幕译成分段的文章，随下一版发布 |
+| 之后 | 字幕与文章的复制、导出 Markdown |
 | 之后 | 生词本 |
 | 之后 | M6 TikTok 与字幕文件 |
 | 之后 | M7 可选打磨 |
@@ -431,7 +433,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 | [M3e Chrome 本地翻译](docs/plans/m3e-local-engine.md) | 语言包、后台调用与一键改用 |
 | [M4 总方案](docs/plans/m4.md) | 翻译风格、术语库、输入翻译、润色与首次安装引导，各部分另有方案 |
 | [M5 YouTube 双语字幕](docs/plans/m5-youtube-captions.md)、[整句翻译](docs/plans/captions-whole-sentence.md) | 字幕的读取、断句、预翻译与显示 |
-| [字幕列表与文章精翻](docs/plans/subtitle-article.md) | 字幕列表的设计与实测；AI 文章、复制与导出的设计 |
+| [字幕列表与文章精翻](docs/plans/subtitle-article.md)、[AI 文章](docs/plans/subtitle-article-pr2.md) | 字幕列表与 AI 文章的设计和实测；复制与导出的设计 |
 | [引擎供应商图标](docs/plans/provider-icons.md) | 图标数据、下发方式与体积 |
 | [英文单词音标](docs/plans/phonetics-en.md) | 数据来源、写法转换、分片、朗读卡死修复 |
 | [词典态与生词本](docs/plans/vocabulary-and-dictionary.md) | 释义的数据与清洗、查询、卡片显示；生词本的设计 |
@@ -444,7 +446,7 @@ node scripts/screenshots/shoot.mjs --ui zh_CN --article en
 
 密钥只保存在本机，不导出也不同步。译文缓存同样只在本机，超过 7 天的条目每天清理。
 
-在 YouTube 开着 CC 看视频时，字幕文字会自动发给你的默认翻译引擎，对方因此可能推断出你在看什么；私享、不公开和付费视频的字幕也一样。不想这样，可以点播放器里 CC 左边的「关闭双语字幕」按钮，或在设置 → 通用里关掉「YouTube 双语字幕」，或把默认引擎换成不上传文字的 Chrome 本地翻译。打开字幕列表时，即使双语字幕关着，看得到的句子和紧接着的一小段也会发给默认引擎；关掉列表就停。
+在 YouTube 开着 CC 看视频时，字幕文字会自动发给你的默认翻译引擎，对方因此可能推断出你在看什么；私享、不公开和付费视频的字幕也一样。不想这样，可以点播放器里 CC 左边的「关闭双语字幕」按钮，或在设置 → 通用里关掉「YouTube 双语字幕」，或把默认引擎换成不上传文字的 Chrome 本地翻译。打开字幕列表时，即使双语字幕关着，看得到的句子和紧接着的一小段也会发给默认引擎；关掉列表就停。在「文章」里点「开始」，会把整份字幕分批发给那里写明的 AI 引擎，它不一定是默认引擎；点「停止」或关掉列表后不再发送新的部分。
 
 发现安全问题时，请不要公开提 issue，在仓库 Security 页点「Report a vulnerability」私下报告，详见 [SECURITY.md](SECURITY.md)。
 

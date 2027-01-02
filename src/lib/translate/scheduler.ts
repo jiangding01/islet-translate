@@ -127,6 +127,11 @@ export interface ScheduleRequest {
    * overwrites it. A batch caches all its items at its end, those it delivered early included.
    */
   renew?: boolean;
+  /**
+   * Nothing is delivered before the whole answer has been checked, so nothing is ever revoked
+   * (articles). Unlike a stream it runs as a batch and waits its turn.
+   */
+  whole?: boolean;
   /** Shorter deadline than the adapter kind's default, from submission (connection tests). */
   deadlineMs?: number;
   /**
@@ -189,6 +194,7 @@ interface Task {
   /** Its place among all submissions. */
   order: number;
   renew: boolean;
+  whole: boolean;
   /**
    * Someone waits for the answer (streams, connection tests, captions): one deadline from submission,
    * and no sitting out a long rate limit. Told apart from `stream`, which `promote` also sets
@@ -693,9 +699,9 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
         fetch: attemptFetch,
         idleTimeoutMs: limits.idleTimeoutMs,
       });
-      if (stream) {
+      if (stream || job.task.whole) {
         // Streams deliver only after their last increment, never early.
-        const data = await collectItems(events, texts.length, stream.push);
+        const data = await collectItems(events, texts.length, stream?.push);
         for (const [index, segment] of members.entries()) {
           const item = data[index];
           // A page batch a stream joined while queued holds others' segments as well.
@@ -900,6 +906,7 @@ export function createScheduler(deps: SchedulerDeps = {}): Scheduler {
       since: now(),
       order: submissions,
       renew: request.renew === true,
+      whole: request.whole === true,
       awaited,
       stream: interactive
         ? { signal, onDelta: request.onDelta, onReset: request.onReset }

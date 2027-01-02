@@ -19,6 +19,16 @@ export default defineContentScript({
       getConfig: async () => (await readConfig()).data,
       watchConfig: (callback) => watchConfig((snapshot) => callback(snapshot.data)),
       setEnabled: (enabled) => sendMessage('captions.setEnabled', enabled),
+      listEngines: async () => {
+        const result = await sendMessage('engine.options');
+        if (!result.ok) throw result.error;
+        return result.data;
+      },
+      openSettings: () => {
+        sendMessage('options.open', { page: 'services' }).catch(() => {
+          // Background unreachable: nothing more to do from the page.
+        });
+      },
       // `runtime.id` is unset once the extension is updated or reloaded.
       alive: () => browser.runtime?.id !== undefined,
       loadFactory: () =>

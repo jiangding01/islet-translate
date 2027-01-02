@@ -141,6 +141,7 @@ interface SubmitOptions {
   interactive?: boolean;
   renew?: boolean;
   awaited?: boolean;
+  whole?: boolean;
 }
 
 function setup(
@@ -176,6 +177,7 @@ function setup(
       deadlineMs: submitOptions.deadlineMs,
       awaited: submitOptions.awaited,
       renew: submitOptions.renew,
+      whole: submitOptions.whole,
       ...(submitOptions.interactive && { onReset: () => undefined }),
     });
     outcomes.forEach((outcome, index) => {
@@ -2386,5 +2388,55 @@ describe('scheduler: a rate limit while someone waits', () => {
     for (const call of net.calls.slice(1)) call.echo();
     await at(20_400);
     expect(page.results).toEqual([ok('T:a'), ok('T:b')]);
+  });
+});
+
+describe('scheduler: whole batches', () => {
+  const LLM4 = fakeAdapter('llm', 4);
+
+  it.each([
+    [true, []],
+    [false, ['T:a']],
+  ])('delivers nothing before the last item when whole is %s', async (whole, early) => {
+    let finish: () => void = () => {};
+    const slow: ProviderAdapter = {
+      ...LLM4,
+      async *translate() {
+        yield { type: 'item', index: 0, text: 'T:a' };
+        await new Promise<void>((done) => {
+          finish = done;
+        });
+        yield { type: 'item', index: 1, text: 'T:b' };
+      },
+    };
+    const { submit } = setup();
+    const { results } = submit(['a', 'b'], { adapter: slow, whole });
+    await at(300);
+    expect(results.flatMap((result) => (result?.ok ? [result.text] : []))).toEqual(early);
+    finish();
+    await at(400);
+    expect(results).toEqual([ok('T:a'), ok('T:b')]);
+  });
+
+  it('lets another caller in next, however much a failing batch is split', async () => {
+    const { net, submit } = setup();
+    const article = { adapter: LLM4, caller: 'article', whole: true, awaited: true };
+    submit(['a', 'b', 'c', 'd'], article);
+    submit(['e', 'f', 'g', 'h'], article);
+    await at(200);
+    for (const call of [...net.calls]) call.reply({ status: 200, texts: [] });
+    await at(400);
+    const before = net.calls.length;
+    const captions = submit(['x'], { adapter: LLM4, caller: 'captions', awaited: true });
+    for (let time = 600; captions.results[0] === undefined && time < 4000; time += 200) {
+      for (const call of net.calls.filter((call) => !call.settled)) {
+        if (call.texts.includes('x')) call.echo();
+        else call.reply({ status: 200, texts: [] });
+      }
+      await at(time);
+    }
+    expect(captions.results).toEqual([ok('T:x')]);
+    const turn = net.calls.slice(before).findIndex((call) => call.texts.includes('x'));
+    expect(turn).toBeLessThanOrEqual(2);
   });
 });

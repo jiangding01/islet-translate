@@ -82,6 +82,7 @@ interface ProviderContext {
 
 - **错误映射**到 M0 的 `AppError`：
   - 401、403 → `provider/unauthorized`（不可重试）
+  - 402（余额用完，例如 DeepSeek）→ `provider/quota-exceeded`（不可重试；#158 补上，之前落到 `provider/bad-request`）
   - 404（模型或路径错误）→ `provider/not-found`
   - 429 → `rate-limit/too-many-requests`，可重试，读取 `retry-after` 填入 `retryAfterMs`
   - **429 并且响应体 `error.code` 为 `insufficient_quota`（额度用尽）** → `provider/quota-exceeded`，**不可重试**。旧版验收用例要求区分配额和限流：OpenAI 在额度用尽时同样返回 429，如果照常重试，只会白白重试。

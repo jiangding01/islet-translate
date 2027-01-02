@@ -240,8 +240,19 @@ export interface TranslateRequest {
    * `polish` (M4-E2): rewrite the item in its own language with the polish prompt; AI engines
    * only (`config/polish-needs-ai`). Needs `stream`, `noCache` and a single item; no
    * same-language skip, glossary or style.
+   * `article` (docs/plans/subtitle-article-pr2.md): the items are sentences of one talk, in a
+   * row, translated together by an AI engine; a translation may start with `¶` (a new paragraph).
+   * Each is delivered once its whole batch has been checked, so none is ever revoked. Not with
+   * `stream`, `noCache`, `redo` or `phonetic`.
    */
-  task?: 'polish';
+  task?: 'polish' | 'article';
+  /** `article` only: what was said just before the items, for reference; never a cache key. */
+  context?: string[];
+  /**
+   * `article` only: asked for once more, as the first answer looked one sentence off. This one
+   * is taken and cached as it is: some sentences do have the same translation.
+   */
+  accept?: true;
 }
 
 /**

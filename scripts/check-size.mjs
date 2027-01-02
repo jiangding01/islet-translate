@@ -90,8 +90,9 @@ const entries = [
   },
   {
     name: 'captions-runtime',
-    // YouTube captions: parsing, sentences, translation ahead of playback, the caption box.
-    budget: 14 * KB,
+    // YouTube captions: parsing, sentences, translation ahead of playback, the caption box, the
+    // transcript, the article (18 KB; loaded only on YouTube, with the first captions).
+    budget: 27 * KB,
     files: runtimeFiles('captions-runtime'),
   },
   {

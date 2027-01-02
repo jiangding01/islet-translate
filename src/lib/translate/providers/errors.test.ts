@@ -23,6 +23,18 @@ describe('parseRetryAfter', () => {
   });
 });
 
+describe('errorFromResponse: 402', () => {
+  it('is an account without money left, not a request the engine refuses', async () => {
+    expect(await errorFromResponse(jsonResponse({}, 402))).toMatchObject({
+      code: 'provider/quota-exceeded',
+      retryable: false,
+    });
+    expect(await errorFromResponse(jsonResponse({}, 422))).toMatchObject({
+      code: 'provider/bad-request',
+    });
+  });
+});
+
 describe('errorFromResponse: Gemini 429', () => {
   const PER_DAY = 'GenerateRequestsPerDayPerProjectPerModel-FreeTier';
   const PER_MINUTE = 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier';

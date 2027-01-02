@@ -276,6 +276,8 @@ function readLlmRequest(body: Json): LlmRequest {
     } catch {}
     rest = lines.slice(2).join('\n');
   }
+  // What was said before the sentences of an article: two lines, too.
+  if (rest.startsWith('Earlier sentences')) rest = rest.split('\n').slice(2).join('\n');
   const text = /^-----BEGIN [^\n]*-----\n([\s\S]*)\n-----END [^\n]*-----$/.exec(rest);
   if (text) return { body, system, user, format: 'text', texts: [text[1] ?? ''], glossary };
   let items: unknown = [];
